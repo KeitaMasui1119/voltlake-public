@@ -8,7 +8,7 @@ readme = "README.md"
 license = { file = "LICENSE" }
 
 dependencies = [
-    'boto3==1.42.84',
+    'boto3==1.43.117',
     'dbt-core>=1.11.7',
     'dbt-duckdb>=1.10.1',
     # Direct dependency: the silver and gold transforms are built on DuckDB.
