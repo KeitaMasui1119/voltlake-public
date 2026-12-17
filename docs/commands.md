@@ -417,7 +417,7 @@ Bronze and silver only run when there is something to do (a snapshot was
 pending, or a range was named), so a run that finds nothing new reports three
 `skipped` steps. The design is in `docs/architecture/pl_jma_weather_forecast_design.md`.
 
-### 11) area_supply_demand (エリア需給実績): Hokkaido / Tokyo / Chubu / Kansai
+### 11) area_supply_demand (エリア需給実績): Hokkaido / Tohoku / Tokyo / Chubu / Hokuriku / Kansai / Chugoku / Shikoku
 
 Several companies publish one monthly CSV per area, `eria_jukyu_YYYYMM_NN.csv`
 (NN is the area number), with the same columns: the area's demand and its supply
@@ -432,7 +432,9 @@ company is a row in that table, not a new module. Design:
 
 The current month's file grows daily and a month's figures are corrected during
 the following month, so a scrape fetches this month and last month and saves only
-what changed; bronze appends only the rows that are new or whose values differ
+what changed (Tohoku publishes a month only weeks after it ends, so for Tohoku it
+goes back three months; a newest month the site does not have yet is reported as
+not published, not as a failure); bronze appends only the rows that are new or whose values differ
 (the history of a correction stays), and silver keeps the latest revision per
 slot. Every month stays published, so a missed run loses nothing.
 

@@ -4,9 +4,10 @@ Several power companies publish one monthly CSV per area, named
 ``eria_jukyu_YYYYMM_NN.csv`` (NN is the area number), with the same columns:
 the area's demand and its supply by source, in 30-minute slots, in MW (average
 over the slot). Each company differs only in where the file lives, from which
-month it exists, and small details of the file (encoding, full-width
-parentheses, zero padding, two columns added in 2026). Those differences are
-data, kept here, so that raw, bronze and silver are one implementation each.
+month it exists, how long after a month ends it appears, and small details of
+the file (encoding, full-width parentheses, zero padding, two columns added in
+2026). Those differences are data, kept here, so that raw, bronze and silver
+are one implementation each.
 
 Design: docs/design/area-supply-demand.md.
 """
@@ -66,6 +67,12 @@ class AreaConfig:
     # fiscal year (April start) the month falls in. The ZIP holds the same
     # eria_jukyu_YYYYMM_NN.csv files.
     zip_url_template: str | None = None
+    # How many months before the current one a run without a range fetches.
+    # 1 (last month and this one) covers a company that publishes during the
+    # month and corrects during the next. A company that publishes a month only
+    # weeks after it ends needs more, or a run would fetch only months that are
+    # not out yet.
+    lookback_months: int = 1
 
     @property
     def dataset_name(self) -> str:
@@ -96,6 +103,19 @@ AREAS: dict[str, AreaConfig] = {
             start_month="202404",
         ),
         AreaConfig(
+            area="tohoku",
+            area_no="02",
+            url_template=(
+                "https://setsuden.nw.tohoku-epco.co.jp/common/demand/"
+                "eria_jukyu_{ym}_02.csv"
+            ),
+            start_month="202402",
+            # On 2026-12-18 the newest file was 2026-10: a month appears weeks
+            # after it ends. Four months keep the two newest published ones in
+            # every run.
+            lookback_months=3,
+        ),
+        AreaConfig(
             area="tokyo",
             area_no="03",
             url_template=(
@@ -117,11 +137,35 @@ AREAS: dict[str, AreaConfig] = {
             ),
         ),
         AreaConfig(
+            area="hokuriku",
+            area_no="05",
+            url_template=(
+                "https://www.rikuden.co.jp/nw/denki-yoho/csv/eria_jukyu_{ym}_05.csv"
+            ),
+            start_month="202403",
+        ),
+        AreaConfig(
             area="kansai",
             area_no="06",
             url_template=(
                 "https://www.kansai-td.co.jp/interchange/denkiyoho/"
                 "area-performance/eria_jukyu_{ym}_06.csv"
+            ),
+            start_month="202403",
+        ),
+        AreaConfig(
+            area="chugoku",
+            area_no="07",
+            url_template=(
+                "https://www.energia.co.jp/nw/jukyuu/sys/eria_jukyu_{ym}_07.csv"
+            ),
+            start_month="202402",
+        ),
+        AreaConfig(
+            area="shikoku",
+            area_no="08",
+            url_template=(
+                "https://www.yonden.co.jp/nw/supply_demand/csv/eria_jukyu_{ym}_08.csv"
             ),
             start_month="202403",
         ),
