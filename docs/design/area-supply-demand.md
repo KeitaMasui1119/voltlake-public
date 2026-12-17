@@ -1,6 +1,6 @@
 # エリア需給実績(eria_jukyu)の月別 CSV を取り込む
 
-Status: changes-requested
+Status: approved
 
 関連: issue #141(未調査の電力会社)、#142(東京電力)、#137(でんき予報の拡張)、
 `docs/architecture/data_model.md` §3、`docs/design/dataset-scaffold.md`(暦年 CSV 型の雛形。今回は対象外の形)。
@@ -161,13 +161,20 @@ Status: changes-requested
 
 | # | 重要度 | 箇所 | 指摘(要約) | 対応 |
 |---|---|---|---|---|
-| 1 | blocking | tests/pipeline/test_area_supply_demand_common.py:121 | 4 社の URL を完全一致で固定していない。`https://` で始まりファイル名で終われば、ホストやパスが違っても通る(受け入れ条件 2 が未検証) | 修正: 4 社の URL を完全一致で比べる(e56b103 の次のコミット) |
-| 2 | advisory | tests/pipeline/raw/test_source_to_raw_area_supply_demand.py:279 | 未公表の振り分けのテストが、古い順の月だけで、別の理由で失敗した月と未公表の月が同じ run にある場合を扱っていない(実装は一貫しているが、退行を拾えない) | 修正: 新しい順に渡すテストと、HTML で失敗した月と未公表の月が同じ run にあるテストを追加 |
-| 3 | advisory | src/cli/commands/area_supply_demand.py:102 | 未公表の月だけのとき、CLI の終了コードが 0 になることをテストしていない | 修正: `tests/cli/commands/test_area_supply_demand.py`(未公表だけなら終了コード 0、失敗があれば 1) |
+| 1 | blocking | tests/pipeline/test_area_supply_demand_common.py:121 | 4 社の URL を完全一致で固定していない。`https://` で始まりファイル名で終われば、ホストやパスが違っても通る(受け入れ条件 2 が未検証) | 修正: 4 社の URL を完全一致で比べる(e56b103 の次のコミット)。済(第3回で確認) |
+| 2 | advisory | tests/pipeline/raw/test_source_to_raw_area_supply_demand.py:279 | 未公表の振り分けのテストが、古い順の月だけで、別の理由で失敗した月と未公表の月が同じ run にある場合を扱っていない(実装は一貫しているが、退行を拾えない) | 修正: 新しい順に渡すテストと、HTML で失敗した月と未公表の月が同じ run にあるテストを追加。済(第3回で確認) |
+| 3 | advisory | src/cli/commands/area_supply_demand.py:102 | 未公表の月だけのとき、CLI の終了コードが 0 になることをテストしていない | 修正: `tests/cli/commands/test_area_supply_demand.py`(未公表だけなら終了コード 0、失敗があれば 1)。済(第3回で確認) |
 
 > The test does not pin the four new URLs as acceptance criterion 2 requires. A wrong host or path would still pass if the URL starts with `https://` and ends with the expected filename.
 
 未検証: 受け入れ条件 5(dev への過去分の取り込み。マージ後に行う)
+
+### 第3回 (2026-12-18) — Codex: approved / Status: approved
+
+第2回の修正(0a0da6c)だけを再レビュー。この変更に対する Codex の 2 回目(第1回は 2026-11-28 の別の差分)。
+ゲート: `uv run nox` 全成功(test 1524 件・カバレッジ 87.69%)
+
+指摘なし。第2回の 3 件はどれも解消と判断された。
 
 ## 追加: 東北・北陸・中国・四国(2026-12-18)
 
