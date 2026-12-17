@@ -1,0 +1,130 @@
+# でんき予報(power_usage)を北陸から中部・沖縄へ広げる
+
+Status: approved
+
+関連: issue #141(未調査の電力会社)、#137(でんき予報の拡張)、`docs/architecture/data_model.md` §3.1、
+`docs/design/area-supply-demand.md`(別形式の月別ファイル `eria_jukyu`)。
+
+## 背景
+
+北陸の `power_usage_hokuriku`(日別スナップショット `juyo_05_YYYYMMDD.csv`)は、需要の実績と予想、供給力、
+**5 分値の需要と太陽光の実績**を持つ。`eria_jukyu`(30 分、電源別)には無い粒度と予想値で、他エリアにも欲しい。
+
+2026-11-28 の調査で、中部(`juyo_04_YYYYMMDD.csv`)と沖縄(`juyo_10_YYYYMMDD.csv`)が同じレポートを出していると分かった。
+3 社の 2026-11-27 のファイルは、どれも 343 行で、ブロックの順序と行数が同じ。既存の北陸のパーサー(`parse_snapshot`)が、
+**両社のファイルを変更なしで読めた**(日次まとめ 44 項目、1 時間 98、5 分 578。0 時の需要: 北陸 281、中部 1,364、
+沖縄 72 万kW)。中部の 2019-04 の月別 ZIP の中身も、同じブロック構造で読めた。東京・関西・九州は別形式なので対象外。
+
+## 設計
+
+**既存を会社の設定で回す**(ユーザー確認済み)。重複コードを作らない。**北陸のテーブル名・raw のキー・データセット名・
+コマンド名は変えない**(保存済みのデータと手順がそのまま使える)。
+
+### 会社の設定(`src/pipeline/power_usage_common.py`)
+
+| area | NN | 日別の URL | 最古の日 | 過去分 |
+|---|---|---|---|---|
+| hokuriku | 05 | `https://www.rikuden.co.jp/nw/denki-yoho/csv/juyo_05_{YYYYMMDD}.csv` | 2020-04-01 | 日別のみ |
+| chubu | 04 | `https://powergrid.chuden.co.jp/denki_yoho_content_data/juyo_04_{YYYYMMDD}.csv` | 2019-04-01 | 日別は 2024-09-23〜。それ以前は月別 ZIP `.../download_csv/{YYYYMM}_power_usage.zip` の `{YYYYMM}_power_usage/{YYYYMMDD}_power_usage.csv` |
+| okinawa | 10 | `https://www.okiden.co.jp/denki2/juyo_10_{YYYYMMDD}.csv` | 2016-04-01(200 を確認。下限は未確認) | 日別のみ |
+
+行は `area` と `area_no`、URL、最古の日、任意の ZIP を持ち、`dataset_name`(`power_usage_<area>`)、`object_prefix`
+(`raw/power_usage/<area>`)、ファイル名(`juyo_NN_YYYYMMDD.csv`)、テーブル名、スキーマのパスを導く。
+北陸の値は、以前のモジュールの定数と同じ(テストで固定)。
+
+### 層ごと
+
+- **raw**(`source_to_raw_power_usage.py`、旧 `..._hokuriku.py` を改名): `PowerUsageScraper(area)`。中部の 2024-09-23 より
+  前の日は、日別 URL が **404 のときだけ**月別 ZIP から取り出す(500 などは失敗のまま)。ZIP はスクレイパーの中で月ごとに
+  1 回だけ取る。取り出した CSV は、日別と同じキー名で保存する(bronze から見て区別が無い)。metadata の `source_url` は
+  `ZIP の URL!メンバー名`。
+- **bronze**(`source_to_bronze_power_usage.py`): `parse_snapshot` は変えない(ブロックの順序と位置で読み、見出しの文字には
+  依存しない)。テーブル名を `area` から作る。`catalog_name` は必須にした(直書きの `dlh_dev` を削除)。
+- **silver**(`bronze_to_silver_power_usage.py`): bronze の場所を `table_location()` で導く(直書きの
+  `s3://jp-power-grid-dev/...` 3 つと `dlh_dev` を削除。`tests/test_no_hardcoded_environment_names.py` の表からも外した)。
+- **CLI**(`cli/commands/power_usage.py`): 会社の表から 3 コマンドずつ生成。北陸の 3 コマンドは名前・引数・既定値とも不変。
+- **スキーマ CSV**: 中部・沖縄の 3+3 本を、北陸と同一内容で足す。**会社間で同一であること**をテストで守る。
+
+定期実行は、当初は行わなかった。2026-12-05 から `docs/design/power-usage-scheduled-pipeline.md` のとおり毎日実行する。
+
+## 実装メモ(計画からの逸脱)
+
+- **スキーマ CSV の置き場**: 計画では `configuration/iceberg/schema/{bronze,silver}/power_usage/` に集める予定だったが、
+  `CLAUDE.md` の「データセットごとに 1 フォルダ」の規則に合わせ、`power_usage_<area>/` の会社ごとのフォルダにした。
+  北陸の既存ファイルは動かしていないので、北陸の `--schema-dir` の既定値も変わらない。
+- **実ファイルはコミットしない**: 中部の利用条件に「私的使用以外の複製は不可」とあるため。北陸と沖縄も私的使用を
+  超える複製を認めていない(2026-12-17 確認)ので、北陸のフィクスチャも、実ファイルの形式のまま数値を作り替えた合成データ
+  (`tests/fixtures/power_usage_hokuriku/`)に替えた。中部・沖縄は、その北陸のフィクスチャの見出し行だけを、両社(と 2026 年の北陸)の書き方に差し替えたテストで、見出しに依存しないことを固定した。
+  実ファイルで読めることは、2026-11-28 に手で確認した(背景を参照)。
+
+## 既知のリスク
+
+- **改名の波及**: モジュール名が変わった。import していたのは CLI とテストだけ。北陸のデータ・キー・テーブル名は不変。
+- **中部の ZIP のメンバー名**: `YYYYMM_power_usage/YYYYMMDD_power_usage.csv`。2019-04、2024-08、2024-09、2026-11 の ZIP で
+  同じだった。
+- **各社の利用条件**: 中部は私的使用以外の複製・二次利用は不可。北陸・沖縄も私的使用を超える複製を認めていない
+  (2026-12-17 確認)。個人の分析に留め、再配布しない。
+- **取り込みログは排他なし**(既存の制約)。手動実行は JMA の窓と JEPX の 13:20 / 21:20 JST を避ける。
+
+## タスク
+
+- [x] 設計メモ(このファイル)
+- [x] 会社の設定(`power_usage_common.py`)と、北陸の値が不変であることのテスト
+- [x] raw / bronze / silver / CLI の改名と、会社の設定での駆動
+- [x] 中部の月別 ZIP のフォールバックとテスト
+- [x] スキーマ CSV(中部・沖縄)と同一性のテスト、直書きのラチェットの更新
+- [x] README §8、`CLAUDE.md`
+- [ ] 実機で、中部(日別の日と ZIP の日を 1 日ずつ)と沖縄 1 日を dev に取り込む。北陸を 1 日取り直して、何も増えないことを確認する
+
+## 受け入れ条件
+
+1. `uv run nox` が成功する。改名前からある北陸のテストが、内容を変えずに通る(import と、会社を渡す部分だけを変えた)。
+2. 北陸の設定値(URL、キー、データセット名、テーブル名、スキーマのパス)が、以前の定数と同じ(テストで固定)。
+3. 中部の 2024-09-23 より前の日は月別 ZIP から取り、ZIP は月ごとに 1 回だけ取得する。404 以外では ZIP に切り替えない。
+4. 3 社のスキーマ CSV が同一(テストで固定)。
+5. (実機)中部・沖縄の 1 日分が、silver で 1 時間 24 行、5 分 288 行、日次 1 行になる。北陸の取り直しで、北陸の表に何も増えない。
+
+## レビュー指摘
+
+### 第1回 (2026-11-28) — VERDICT: changes-requested
+
+- スコープ: `git diff -M main...HEAD` の全体(会社の設定、改名した raw / bronze / silver、CLI、中部・沖縄のスキーマ CSV、
+  改名したテストと新しいテスト、`tests/test_main_cli.py`、直書きのラチェット、README、`CLAUDE.md`、本設計書)。範囲外: なし。
+- 品質ゲート: `uv run nox` 全成功(lint、format_check、typecheck、test 921 件、worker、audit)。`AGENTS.md` は無い。
+
+**指摘**
+
+1. **blocking** — `src/pipeline/raw/source_to_raw_power_usage.py:101`
+   > Chubu falls back to a monthly ZIP on any 404, including dates on or after 2024-09-23. The design limits ZIP fallback to earlier dates. If a recent daily file is temporarily unavailable but the monthly ZIP contains an older copy of that member, the scraper can ingest stale data for the requested date instead of failing. Gate ZIP fallback on the target date being before 2024-09-23.
+
+   対応状況: 対応済み(第2回で再確認)。`PowerUsageArea` に `daily_files_from`(日別ファイルがある最初の日。中部は
+   2024-09-23)を足し、`monthly_zip()` はその日以降に `None` を返す。最近の日が日別 URL で 404 なら、ZIP を見ずに失敗する。
+   テスト: 境界の日(2024-09-22 は ZIP あり、2024-09-23 は無し)と、2026-11-27 が 404 のとき ZIP を要求しないこと。
+
+**受け入れ条件**: 1〜4 はテストで確認済み(2 は設定とテストで裏付け、保存済みのデータでの確認は実機待ち)。5(実機)は未実施。
+
+**Codex が検証できなかったこと**: 受け入れ条件 5。北陸の挙動が保存済みのデータでも変わらないことの、実機での確認。
+
+**前回の修正への判断**: 初回のため無し。
+
+**Claude Code の追記**
+
+- 指摘 1 は妥当。設計書の「2024-09-23 より前の日は、404 のときだけ ZIP」という文面と、実装(日付を見ずに 404 なら ZIP)が
+  食い違っている。月別 ZIP は日別ファイルより更新が遅い可能性があり、最近の日に ZIP の古い版を取り込むと、同じ日の
+  raw に古い版と新しい版が混ざる(bronze は `file_updated_at` の新しい方を採るので、最終的な値は直るが、黙って古い版を
+  取り込むのは望ましくない)。会社の設定に「日別ファイルがある最初の日」を持たせ、それより前の日だけ ZIP に切り替える。
+- Status は blocking が 1 件あるため `changes-requested`。Codex の VERDICT と一致。
+
+### 第2回 (2026-11-28) — VERDICT: approved
+
+- スコープ: 第1回の修正(HEAD の 1 コミット)と、それを含む `git diff -M main...HEAD`。範囲外: なし。
+- 品質ゲート: `uv run nox` 全成功(test 923 件)。
+
+**指摘**: なし。
+
+**前回の修正への判断(Codex)**: 指摘 1 は解決。中部の月別 ZIP は 2024-09-23 以降の日には使われず、最近の日の 404 は
+ZIP を要求せずに失敗する。境界と最近の 404 のテストが、その挙動を覆っている。修正による新しい問題は無い。
+
+**Codex が検証できなかったこと**: 受け入れ条件 5(実機)。
+
+**Claude Code の追記**: Status は blocking が無いため `approved`。Codex の VERDICT と一致。

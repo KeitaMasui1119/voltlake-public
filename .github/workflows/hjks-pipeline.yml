@@ -1,0 +1,105 @@
+name: HJKS pipeline
+
+# Collects the HJKS outage list (発電情報公開システム 停止情報) once a day, raw to
+# silver. The CSV is the whole history on every download and only ever gains
+# rows, so a missed run loses nothing: the next download carries everything the
+# missed one would have. Raw saves a snapshot only when the file changed.
+# Design: docs/design/hjks-outages.md (issue #205).
+#
+# Runs against the dev bucket with the DEV_R2_* secrets, like the OCCTO job. The
+# Iceberg catalog DB is local state, so the job restores it from the newest
+# backup first; the CLI backs it up again after each catalog-writing command.
+
+on:
+  schedule:
+    # 23:40 JST. Updates to the list cluster in the daytime (15:00-16:00 JST
+    # most of all), so one run late in the evening picks up the day. Clear of
+    # the JEPX runs (13:20 / 21:20 JST), OCCTO (16:40), the JMA pipeline (19:20)
+    # and the Sunday 02:50 maintenance, which share the concurrency group below.
+    # Do not run HJKS commands by hand within 30 minutes of this time: the WSL
+    # and CI copies of the catalog would collide.
+    - cron: "40 14 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Shared with every workflow that restores and backs up the dlh_dev catalog
+  # DB (see jepx-pipeline.yml): two such runs at once would erase one's catalog
+  # updates.
+  group: dlh-dev-catalog
+  cancel-in-progress: false
+
+env:
+  # Stated rather than left to the stage 1 default, so stage 2 (an unset
+  # VOLTLAKE_CATALOG is an error) needs no change here.
+  VOLTLAKE_CATALOG: dlh_dev
+
+jobs:
+  pipeline:
+    name: HJKS outages and units raw to silver (R2 dev)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The secrets are set on the steps that use them, not on the job: the token
+    # can write to the dev bucket, and checkout and setup-uv (third-party
+    # code) have no need to see it.
+    steps:
+      - name: Require the R2 secrets
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+        run: |
+          missing=()
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secrets not set: ${missing[*]}"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - name: Restore the catalog DB
+        id: restore
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py restore-catalog
+      - name: Raw, bronze and silver
+        # One download of each list per run, a minute apart: a second download
+        # within about 25 seconds got a 403 from the site, so the unit list waits
+        # behind the outage list. Silver is rebuilt whole every run (a new version
+        # flips an older row's flag), which takes seconds for about 60,000 rows.
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: |
+          uv run --locked python src/main.py scrape-hjks-outages
+          uv run --locked python src/main.py ingest-hjks-outages-raw-to-bronze --catalog "$VOLTLAKE_CATALOG"
+          uv run --locked python src/main.py ingest-hjks-outages-bronze-to-silver --catalog "$VOLTLAKE_CATALOG"
+          sleep 60
+          uv run --locked python src/main.py scrape-hjks-units
+          uv run --locked python src/main.py ingest-hjks-units-raw-to-bronze --catalog "$VOLTLAKE_CATALOG"
+          uv run --locked python src/main.py ingest-hjks-units-bronze-to-silver --catalog "$VOLTLAKE_CATALOG"
+      - name: Back up the catalog DB
+        # Also after a failed step: bronze may have appended before silver
+        # failed, and the backup must not fall behind storage.
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py backup-catalog
+      - name: Check the R2 token's expiry
+        # Last, after the pipeline and the catalog backup: from two weeks before
+        # the DEV_R2_* token expires this fails the run, and GitHub's failure
+        # email is the reminder. The date lives in the action (issue #169).
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/check-r2-token-expiry

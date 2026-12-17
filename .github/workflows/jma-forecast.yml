@@ -1,0 +1,94 @@
+name: JMA forecast
+
+# The JMA forecast API returns only the newest snapshot and keeps no archive,
+# so an issuance that is not collected is lost for good. This job is the only
+# thing that collects it; see docs/plan_jma_weather_forecast.md (Phase 1).
+#
+# Writes raw snapshots to the dev bucket with a token scoped to that bucket
+# (the DEV_R2_* secrets). Not the R2_* secrets: those belong to the shared
+# verification bucket and cannot write here.
+
+on:
+  schedule:
+    # A sparse backup. The collection itself is done by the Cloudflare Worker
+    # in infra/cloudflare/jma-dispatch/ (issue #178), every ten minutes for the
+    # hour after each issuance: it saves the forecast to R2 itself and
+    # dispatches this workflow only when its own scrape fell short. It was seen
+    # getting all three windows for three days running (2026-11-20 to 22)
+    # before this was cut down.
+    # This stays so that a dead Worker or an expired token does not stop
+    # collection altogether.
+    #
+    # JMA issues at 05:00 / 11:00 / 17:00 JST; run at :10 and :40 of each
+    # issuance hour. cron is UTC, so the hours are 20 (previous day), 02 and
+    # 08. GitHub starts scheduled runs late and, under load, drops many
+    # altogether (issue #173), which is why this cannot be the primary: it
+    # lost the 11:00 issuance every day from 2026-10-31. An issuance stays the
+    # newest for about six hours, so a late run still gets it, and a run after
+    # the Worker's only finds unchanged bodies and is skipped. 6 runs a day.
+    - cron: "10,40 20,2,8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One scrape at a time, so two runs do not both save the same issuance
+  # (the ingestion log itself is safe to write concurrently since issue #210).
+  # Never cancel the running one: a cancelled run can be a lost issuance.
+  # Not the dlh-dev-catalog group: this job never touches the catalog, and
+  # sharing a group would let a catalog run cancel a pending scrape. GitHub keeps one pending run per group and cancels an older
+  # pending one when a newer arrives, so the dense schedule cannot pile up;
+  # the newer run fetches the same newest issuance.
+  group: jma-forecast
+  cancel-in-progress: false
+
+env:
+  # Stated rather than left to the stage 1 default, so stage 2 (an unset
+  # VOLTLAKE_CATALOG is an error) needs no change here.
+  VOLTLAKE_CATALOG: dlh_dev
+
+jobs:
+  scrape:
+    name: Scrape JMA forecast (R2 dev)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The secrets are set on the two steps that use them, not on the job: the
+    # token can write to the dev bucket, and checkout and setup-uv (third-party
+    # code) have no need to see it. The pipeline reads the AWS_* names; the
+    # secrets are named DEV_R2_* so they cannot be mistaken for the
+    # verification bucket's R2_*.
+    steps:
+      - name: Require the R2 secrets
+        # Without this, a missing secret surfaces as a boto3 error deep in the
+        # run instead of naming the secret to set.
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+        run: |
+          missing=()
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secrets not set: ${missing[*]}"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - name: Scrape the ten offices
+        # Exits non-zero if any office failed, so the run goes red and GitHub
+        # emails the failure; the other offices are still saved.
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py scrape-jma-forecast
+      - name: Check the R2 token's expiry
+        # Last, after the scrape has saved everything: from two weeks before the
+        # DEV_R2_* token expires this fails the run, and GitHub's failure email
+        # is the reminder. The date lives in the action (issue #169).
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/check-r2-token-expiry

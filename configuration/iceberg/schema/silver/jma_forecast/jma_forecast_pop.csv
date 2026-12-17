@@ -1,0 +1,7 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,area_name,string,TRUE,TRUE,"Power area, JEPX spelling (e.g. tokyo)",,,From JMA_OFFICES by office_code.
+2,valid_from,timestamptz,TRUE,TRUE,Start of the six-hour period,,time_define,
+3,report_datetime,timestamptz,TRUE,TRUE,Issuance time of the forecast,,report_datetime,
+4,forecast_date,date,FALSE,TRUE,JST date of valid_from,year,time_define,Window and partition column shared with the other two forecast tables.
+5,class10_code,string,FALSE,TRUE,"Forecast area code, e.g. 130010",,area_code,
+6,pop_pct,int,FALSE,FALSE,Probability of precipitation (%),,pops,

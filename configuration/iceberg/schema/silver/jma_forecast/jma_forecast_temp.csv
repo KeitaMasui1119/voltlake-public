@@ -1,0 +1,13 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,area_name,string,TRUE,TRUE,"Power area, JEPX spelling (e.g. tokyo)",,,From JMA_OFFICES by office_code.
+2,forecast_date,date,TRUE,TRUE,Forecast target date (JST),year,time_define,
+3,source_kind,string,TRUE,TRUE,short (3-day) / weekly (7-day),,block_index,
+4,report_datetime,timestamptz,TRUE,TRUE,Issuance time of the forecast,,report_datetime,
+5,amedas_code,string,FALSE,TRUE,"AMeDAS station number, e.g. 44132",,area_code,Temperatures are keyed by station rather than forecast area (trap 2).
+6,amedas_name,string,FALSE,FALSE,"AMeDAS station name, e.g. 東京",,area_name,
+7,temp_min_c,double,FALSE,FALSE,Minimum temperature (C),,temps / tempsMin,"Short-term: the 00:00 value; null for the report's own date, where JMA repeats the maximum."
+8,temp_max_c,double,FALSE,FALSE,Maximum temperature (C),,temps / tempsMax,Short-term: the 09:00 value.
+9,temp_min_lower_c,double,FALSE,FALSE,Lower bound of the minimum (C),,tempsMinLower,Weekly only.
+10,temp_min_upper_c,double,FALSE,FALSE,Upper bound of the minimum (C),,tempsMinUpper,Weekly only.
+11,temp_max_lower_c,double,FALSE,FALSE,Lower bound of the maximum (C),,tempsMaxLower,Weekly only.
+12,temp_max_upper_c,double,FALSE,FALSE,Upper bound of the maximum (C),,tempsMaxUpper,Weekly only.

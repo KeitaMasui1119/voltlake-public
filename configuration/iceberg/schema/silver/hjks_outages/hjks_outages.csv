@@ -1,0 +1,19 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,plant_code,string,TRUE,TRUE,Plant code,,発電所コード,
+2,plant_name,string,TRUE,TRUE,"Plant name, trimmed; part of the unit, since two plants can share a plant code",,発電所名,
+3,unit_name,string,TRUE,TRUE,"Unit name, trimmed",,ユニット名,
+4,outage_start,timestamptz,TRUE,TRUE,Start of the outage (stored in UTC; published in JST),,停止日時,9999 years are kept as published
+5,source_updated_at,timestamptz,TRUE,TRUE,When the publisher last updated this row (stored in UTC; published in JST),,最終更新日時,
+6,row_hash,string,TRUE,TRUE,Content hash from bronze; tells apart rows that share the four columns above,,row_hash,
+7,area_name,string,FALSE,TRUE,"Power area, lowercase English as in the JEPX tables",,エリア,Mapped from the Japanese name; an unknown name fails the run
+8,operator_name,string,FALSE,FALSE,Generation operator,,発電事業者,
+9,plant_type,string,FALSE,FALSE,Generation type as published,,発電形式,Blank becomes null
+10,authorized_output_kw,long,FALSE,FALSE,Authorized output (kW),,認可出力,
+11,outage_category,string,FALSE,TRUE,"計画停止 / 計画外停止 / 出力低下, as published",,停止区分,
+12,outage_kind,string,FALSE,FALSE,Kind of outage as published,,種別,Blank becomes null
+13,reduced_output_kw,long,FALSE,FALSE,Reduced output (kW); set for 出力低下 rows,,低下量,Blank becomes null
+14,has_recovery_outlook,boolean,FALSE,FALSE,True when the publisher gave an outlook (復旧見通し あり),,復旧見通し,
+15,recovery_date,date,FALSE,FALSE,Expected recovery date,,復旧予定日,Blank becomes null; 9999 years are kept as published
+16,cause,string,FALSE,FALSE,"Cause, trimmed; may contain line breaks",,停止原因,Blank becomes null
+17,version_no,int,FALSE,TRUE,"1 for the first row of an outage, counted by source_updated_at",,,An outage is plant_code + plant_name + unit_name + outage_start
+18,is_latest_version,boolean,FALSE,TRUE,True for the newest row of an outage,,,"Recomputed on every run, so silver is rebuilt whole"

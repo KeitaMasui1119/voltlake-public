@@ -1,0 +1,97 @@
+"""``python -m analysis.jepx export`` and ``... report``.
+
+``export`` reads the catalog and storage; ``report`` only reads the exported
+file. Neither writes to the lake, which is why these are not src/main.py
+commands: those back the catalog up after running.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Sequence
+from datetime import date, timedelta
+from pathlib import Path
+
+from analysis.jepx.drivers_report import DEFAULT_SPLIT, run_drivers
+from analysis.jepx.load import export_prices, export_supply, read_prices, read_supply
+from analysis.jepx.report import run_report
+from analysis.jepx.weather import (
+    export_weather,
+    read_weather,
+)
+from cli.defaults import default_catalog
+from common.repo_paths import REPO_ROOT
+
+DEFAULT_DATA = REPO_ROOT / "data" / "analysis" / "jepx" / "area_spread.parquet"
+DEFAULT_SUPPLY = REPO_ROOT / "data" / "analysis" / "jepx" / "area_supply_demand.parquet"
+DEFAULT_WEATHER = REPO_ROOT / "data" / "analysis" / "jepx" / "weather.parquet"
+DEFAULT_OUT = REPO_ROOT / "docs" / "analysis" / "jepx" / "img"
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m analysis.jepx")
+    commands = parser.add_subparsers(dest="command", required=True)
+    export = commands.add_parser("export", help="copy the gold prices to Parquet")
+    export.add_argument("--catalog", default=default_catalog())
+    export.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    report = commands.add_parser("report", help="charts and tables from the export")
+    report.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    report.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    report.add_argument("--until", type=date.fromisoformat, help="last delivery day")
+    supply = commands.add_parser(
+        "export-supply", help="copy the four areas' silver supply and demand"
+    )
+    supply.add_argument("--catalog", default=default_catalog())
+    supply.add_argument("--supply", type=Path, default=DEFAULT_SUPPLY)
+    weather = commands.add_parser(
+        "export-weather", help="hourly weather per area from Open-Meteo.com (CC BY 4.0)"
+    )
+    weather.add_argument("--weather", type=Path, default=DEFAULT_WEATHER)
+    weather.add_argument("--from", dest="start", type=date.fromisoformat)
+    weather.add_argument(
+        "--until",
+        type=date.fromisoformat,
+        help="last day (default: 7 days ago; the archive lags a few days)",
+    )
+    drivers = commands.add_parser("drivers", help="stage 3: what moves the price")
+    drivers.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    drivers.add_argument("--supply", type=Path, default=DEFAULT_SUPPLY)
+    drivers.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    drivers.add_argument("--until", type=date.fromisoformat, help="last delivery day")
+    drivers.add_argument("--weather", type=Path, default=DEFAULT_WEATHER)
+    drivers.add_argument("--split", type=date.fromisoformat, default=DEFAULT_SPLIT)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    args = _parser().parse_args(argv)
+    if args.command == "export":
+        rows = export_prices(args.catalog, args.data)
+        print(f"wrote {rows} rows to {args.data}")
+        return
+    if args.command == "export-supply":
+        rows = export_supply(args.catalog, args.supply)
+        print(f"wrote {rows} rows to {args.supply}")
+        return
+    if args.command == "export-weather":
+        start = args.start or date(2024, 1, 1)
+        until = args.until or date.today() - timedelta(days=7)
+        rows = export_weather(args.weather, start, until)
+        print(f"wrote {rows} rows to {args.weather}")
+        return
+    if args.command == "drivers":
+        print(
+            run_drivers(
+                read_prices(args.data, args.until),
+                read_supply(args.supply, args.until),
+                args.out,
+                args.split,
+                read_weather(args.weather) if args.weather.exists() else None,
+            )
+        )
+        return
+    print(run_report(read_prices(args.data, args.until), args.out))
+
+
+if __name__ == "__main__":
+    main()

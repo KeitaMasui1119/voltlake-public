@@ -1,0 +1,30 @@
+name: Audit
+
+# The PR check in ci.yml only sees advisories published before the PR ran. A
+# vulnerability disclosed later in a package already in uv.lock would go
+# unnoticed until the next dependency change, so the same audit also runs
+# nightly against main (issue #158). A red run here means: upgrade the package
+# (uv lock --upgrade-package <name>), or, if no fixed release exists yet, list
+# the advisory in noxfile.py's AUDIT_IGNORE_UNTIL_FIXED with an issue.
+
+on:
+  schedule:
+    - cron: "41 19 * * *" # 04:41 JST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Audit dependencies (uv audit, npm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "24"
+      - name: Audit
+        run: uv run nox -s audit

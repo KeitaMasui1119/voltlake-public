@@ -1,0 +1,177 @@
+name: Power usage pipeline
+
+# Collects the "denki yoho" (power_usage) daily files of Hokuriku, Chubu,
+# Chugoku and Kansai every day, raw to silver. A day's file stays published, so a missed run loses
+# nothing: each run re-covers the last seven days, and a day whose file has not
+# changed is skipped. A file republished later (Chubu updates the previous day
+# around noon) is taken up by the next run.
+# Chugoku and Kansai joined the default areas once a manual run (2026-12-06)
+# fetched them from the runner without a 403 and took about 11 minutes for the
+# two. Okinawa is not collected by default: its site answered 403 to the Actions
+# runner (2026-12-05), while the same command worked from the home PC.
+# Design: docs/design/power-usage-scheduled-pipeline.md.
+#
+# Runs against the dev bucket with the DEV_R2_* secrets, like the OCCTO job. The
+# Iceberg catalog DB is local state, so the job restores it from the newest
+# backup first; the CLI backs it up again after each orchestrator that succeeds.
+
+on:
+  schedule:
+    # 10:10 JST. Clear of the JEPX (13:20 / 21:20 JST) and OCCTO (16:40 JST)
+    # runs, which share the concurrency group below. Started by schedule only:
+    # GitHub starts these late, and the seven-day overlap absorbs that. Do not
+    # run catalog-writing commands by hand from 09:40 JST until this run ends.
+    - cron: "10 1 * * *"
+  workflow_dispatch:
+    inputs:
+      from_date:
+        description: "First target date, YYYY-MM-DD (default: 6 days before to_date)"
+        required: false
+        default: ""
+      to_date:
+        description: "Last target date, YYYY-MM-DD (default: yesterday, JST)"
+        required: false
+        default: ""
+      areas:
+        description: "Space-separated areas out of hokuriku chubu okinawa chugoku kansai (default: hokuriku chubu chugoku kansai)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  # Shared with every workflow that restores and backs up the dlh_dev catalog
+  # DB (see jepx-pipeline.yml): two such runs at once would erase one's catalog
+  # updates.
+  group: dlh-dev-catalog
+  cancel-in-progress: false
+
+env:
+  # Stated rather than left to the stage 1 default, so stage 2 (an unset
+  # VOLTLAKE_CATALOG is an error) needs no change here.
+  VOLTLAKE_CATALOG: dlh_dev
+
+jobs:
+  pipeline:
+    name: Power usage raw to silver (R2 dev)
+    runs-on: ubuntu-latest
+    # One area took about 12 minutes on 2026-12-05, before the silver read
+    # moved to PyIceberg; since then two areas take 5-11 minutes. Four areas
+    # leave this limit a wide margin.
+    timeout-minutes: 60
+    # The secrets are set on the steps that use them, not on the job: the token
+    # can write to the dev bucket, and checkout and setup-uv (third-party
+    # code) have no need to see it.
+    steps:
+      - name: Require the R2 secrets
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+        run: |
+          missing=()
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secrets not set: ${missing[*]}"
+            exit 1
+          fi
+      - name: Resolve the target dates and areas
+        id: target
+        # Inputs pass through env, never straight into the script: dates must be
+        # plain dates and areas must be known names before they reach a command
+        # line.
+        env:
+          FROM_INPUT: ${{ inputs.from_date }}
+          TO_INPUT: ${{ inputs.to_date }}
+          AREAS_INPUT: ${{ inputs.areas }}
+        run: |
+          is_date() {
+            [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && date -d "$1" >/dev/null 2>&1
+          }
+          today_jst=$(TZ=Asia/Tokyo date +%F)
+          to="${TO_INPUT:-$(date -d "$today_jst -1 day" +%F)}"
+          if ! is_date "$to"; then
+            echo "::error::Not a YYYY-MM-DD date: $to"
+            exit 1
+          fi
+          from="${FROM_INPUT:-$(date -d "$to -6 days" +%F)}"
+          if ! is_date "$from"; then
+            echo "::error::Not a YYYY-MM-DD date: $from"
+            exit 1
+          fi
+          if [[ "$from" > "$to" ]]; then
+            echo "::error::from_date ($from) is after to_date ($to)"
+            exit 1
+          fi
+          read -r -a areas <<< "${AREAS_INPUT:-hokuriku chubu chugoku kansai}"
+          if [ "${#areas[@]}" -eq 0 ]; then
+            echo "::error::No area given"
+            exit 1
+          fi
+          for area in "${areas[@]}"; do
+            case "$area" in
+              hokuriku | chubu | okinawa | chugoku | kansai) ;;
+              *)
+                echo "::error::Unknown area: $area"
+                exit 1
+                ;;
+            esac
+          done
+          echo "from=$from" >> "$GITHUB_OUTPUT"
+          echo "to=$to" >> "$GITHUB_OUTPUT"
+          echo "areas=${areas[*]}" >> "$GITHUB_OUTPUT"
+          echo "Target: ${areas[*]}, $from .. $to"
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - name: Restore the catalog DB
+        id: restore
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py restore-catalog
+      - name: Raw, bronze and silver for each area
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          FROM_DATE: ${{ steps.target.outputs.from }}
+          TO_DATE: ${{ steps.target.outputs.to }}
+          AREAS: ${{ steps.target.outputs.areas }}
+        # One company's site being down must not stop the other two, so every
+        # area runs and the step fails afterwards if any of them did.
+        run: |
+          failed=()
+          for area in $AREAS; do
+            echo "::group::$area"
+            if ! uv run --locked python src/main.py run-power-usage-orchestrator \
+              --area "$area" --target-date "$FROM_DATE" --to-date "$TO_DATE"; then
+              failed+=("$area")
+            fi
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Failed areas: ${failed[*]}"
+            exit 1
+          fi
+      - name: Back up the catalog DB
+        # Also after a failed step: the orchestrator may have written some
+        # days before it failed, and the backup must not fall behind storage.
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py backup-catalog
+      - name: Check the R2 token's expiry
+        # Last, after the pipeline and the catalog backup: from two weeks before
+        # the DEV_R2_* token expires this fails the run, and GitHub's failure
+        # email is the reminder. The date lives in the action (issue #169).
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/check-r2-token-expiry

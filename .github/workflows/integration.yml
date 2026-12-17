@@ -1,0 +1,54 @@
+name: Integration
+
+# The integration-marked tests talk to the real Cloudflare R2 endpoint, so they
+# do not run per PR: fork PRs get no secrets, and a shared bucket would make a
+# PR's result depend on more than its diff. They run weekly against main and
+# on demand instead.
+#
+# Scope today: R2 storage-path checks (boto3, PyIceberg, DuckDB, region
+# handling, catalog backup), all in the shared verification bucket
+# jp-power-grid-r2-poc. This is not a pipeline end-to-end run -- no such test
+# exists yet -- so a green run says storage works, not that the pipeline ingests.
+
+on:
+  schedule:
+    # Weekly, Monday 03:17 JST. It was nightly until 2026-12, at about 4.6
+    # billed Actions minutes a run (about 140 a month); these storage-path
+    # checks rarely change between runs, and the daily pipelines exercise R2
+    # themselves. Run it by hand after a change to the storage code.
+    - cron: "17 18 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    name: Integration (R2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Require the R2 secrets
+        # The fixtures skip when R2_* is unset, so without this check a missing
+        # secret would turn every test into a skip and the run green.
+        run: |
+          missing=()
+          for name in R2_ENDPOINT_URL R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secrets not set: ${missing[*]}"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - name: Pytest (integration)
+        run: uv run nox -s integration

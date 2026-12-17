@@ -1,0 +1,13 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,area_name,string,TRUE,TRUE,"Power area, JEPX spelling (e.g. tokyo)",,,From JMA_OFFICES by office_code.
+2,forecast_date,date,TRUE,TRUE,Forecast target date (JST),year,time_define,The JST date written in time_define.
+3,source_kind,string,TRUE,TRUE,short (3-day) / weekly (7-day),,block_index,"Both are kept for the overlapping days; prefer short, it is more accurate."
+4,report_datetime,timestamptz,TRUE,TRUE,Issuance time of the forecast,,report_datetime,Part of the key so every issuance's forecast for a date is kept as history.
+5,office_code,string,FALSE,TRUE,"JMA office code, e.g. 130000",,office_code,
+6,class10_code,string,FALSE,TRUE,"Forecast area code the row was taken from, e.g. 130010",,area_code,"The area's representative class10; the weekly forecast falls back to the office code where it is published only at office level."
+7,weather_code,string,FALSE,FALSE,"JMA weather code, e.g. 101",,weatherCodes,
+8,weather_text,string,FALSE,FALSE,Weather text,,weathers,Short-term only.
+9,wind_text,string,FALSE,FALSE,Wind text,,winds,Short-term only.
+10,wave_text,string,FALSE,FALSE,Wave text,,waves,Short-term only.
+11,pop_pct,int,FALSE,FALSE,Probability of precipitation for the day (%),,pops,Weekly only (short-term pops are 6-hourly: jma_forecast_pop). Null on the weekly first day.
+12,reliability,string,FALSE,FALSE,Weekly forecast reliability A-C,,reliabilities,Weekly only. Null on the first two weekly days.

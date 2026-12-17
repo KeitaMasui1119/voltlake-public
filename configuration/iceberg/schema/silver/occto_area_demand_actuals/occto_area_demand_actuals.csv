@@ -1,0 +1,6 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,target_date,date,TRUE,TRUE,Target date,year,target_date,
+2,hour_of_day,int,TRUE,TRUE,Start hour of the hourly slot (0-23),,time_slot,"Derived from bronze time_slot: 00:00~01:00 -> 0, 23:00~24:00 -> 23"
+3,area,string,TRUE,TRUE,"Area code: hokkaido, tohoku, tokyo, chubu, hokuriku, kansai, chugoku, shikoku, kyushu, okinawa",,,Unpivoted from the bronze area columns; the ten-area total is left out
+4,delivery_datetime,timestamptz,FALSE,TRUE,Start of the hourly slot (JST),,,Derived from target_date and hour_of_day
+5,demand_mwh,double,FALSE,FALSE,"Electricity consumed in the hour (MWh); numerically the hour's average MW",,,"Source: 電力広域的運営推進機関 系統情報サービス (需要実績・日別), unpivoted and typed"

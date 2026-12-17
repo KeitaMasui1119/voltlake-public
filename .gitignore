@@ -1,0 +1,47 @@
+src/stg/data_lake/*
+src/prd/data_lake/*
+.secrets/
+data/*
+.env
+
+# Log files. `./pipeline.log` used to sit here but git never matches a
+# `./`-prefixed pattern, so pipeline.log ended up tracked; src/setup/provision.py
+# writes it into whatever directory it is run from.
+*.log
+
+# Bytecode. These never appeared while every run happened inside the dev
+# container, which set PYTHONDONTWRITEBYTECODE; running the suite directly on
+# the WSL host writes them. `.pytest_cache` and `.ruff_cache` need
+# no entry -- both tools drop a `*` .gitignore inside their own cache, as uv
+# does for `.venv`.
+__pycache__/
+*.py[cod]
+
+# Coverage & test artifacts
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Claude Code local settings (personal, not shared)
+.claude/settings.local.json
+
+# Personal tool setup: MCP servers and editor run/debug configs. Each developer
+# keeps their own; the shared editor formatting lives in .vscode/settings.json
+# and .zed/settings.json.
+.mcp.json
+.vscode/mcp.json
+.vscode/launch.json
+configuration/newrelic-preflight/
+
+# Iceberg SQLite catalogs are local state (common/repo_paths.py explains why
+# they moved). catalog/ is the old, formerly tracked location: an older
+# checkout writes its stale dlh_dev.db there, which must not show as new.
+configuration/iceberg/local_catalog/
+configuration/iceberg/catalog/
+
+# JEPX analysis stage 3 charts: drawn from the power companies' area supply and
+# demand, whose terms allow private use only. `analysis.jepx drivers` writes
+# them here; they stay local (docs/analysis/jepx/README.md, stage 3).
+docs/analysis/jepx/img/9_net_load.png
+docs/analysis/jepx/img/10_solar_floor.png

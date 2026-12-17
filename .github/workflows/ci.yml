@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    # A change that touches only prose runs none of the checks below: ruff,
+    # pyright, pytest, the Worker tests and the audits read no .md file and
+    # nothing under docs/. Nothing requires this check before a merge (main has
+    # no branch protection), so a skipped run blocks nothing. Actions minutes
+    # are the reason (GitHub Free's included usage, 2026-12).
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+
+# Not on push to main: every change reaches main through a PR whose head ran
+# this same workflow, and running it again after the squash-merge doubled CI's
+# Actions minutes. audit.yml still checks main nightly.
+
+# Read-only, stated rather than inherited: no job here writes to the repository
+# or uses a secret, and the repo-wide default could be loosened without anyone
+# looking at this file.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# One job, the checks as steps: GitHub bills each job rounded up to the whole
+# minute, and seven parallel jobs that each ran 10-100 seconds were billed
+# about 8 minutes a run for about 4.3 minutes of work, most of it seven copies
+# of the uv setup. Each check still runs even when an earlier one failed
+# (`!cancelled()`), so one red run shows every failing check, and each step
+# still calls a nox session, so the command CI runs is the command a developer
+# runs locally. noxfile.py holds the flags -- including the coverage floor --
+# so the two cannot drift.
+jobs:
+  checks:
+    name: Checks (lint, format, types, tests, Worker, audit, actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      # Exact version, as with setup-uv: Renovate keeps the pin current.
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "24"
+      - name: Lint (ruff check)
+        if: ${{ !cancelled() }}
+        run: uv run nox -s lint
+      - name: Format (ruff format --check)
+        if: ${{ !cancelled() }}
+        run: uv run nox -s format_check
+      - name: Type check (pyright)
+        if: ${{ !cancelled() }}
+        run: uv run nox -s typecheck
+      - name: Test (pytest)
+        if: ${{ !cancelled() }}
+        run: uv run nox -s test
+      - name: Test (Cloudflare Worker)
+        if: ${{ !cancelled() }}
+        run: uv run nox -s worker
+      - name: Audit dependencies (uv audit, npm audit)
+        if: ${{ !cancelled() }}
+        run: uv run nox -s audit
+      - name: Lint workflows (actionlint)
+        if: ${{ !cancelled() }}
+        # Third-party action: pinned to a commit, not a movable tag.
+        uses: reviewdog/action-actionlint@63472f129a96809089d4399247e62e489ab2d3ec # v1.85.1

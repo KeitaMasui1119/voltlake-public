@@ -1,0 +1,21 @@
+{
+    "pythonVersion": "3.14",
+    "pythonPlatform": "All",
+    "venv": ".venv",
+    "typeCheckingMode": "standard",
+    "include": [
+        "src",
+        "tests",
+        "tools"
+    ],
+    "extraPaths": [
+        "src",
+        "tools"
+    ],
+    "exclude": [
+        "**/__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".venv"
+    ]
+}

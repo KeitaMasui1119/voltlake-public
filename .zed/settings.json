@@ -1,0 +1,40 @@
+// Project-level Zed settings, the counterpart to .vscode/settings.json.
+//
+// Zed runs these inside the WSL distro when the project is opened through a
+// WSL connection, so the language servers resolve against the Linux .venv
+// that `uv sync` builds -- not against a Windows interpreter.
+{
+  "languages": {
+    "Python": {
+      // Zed defaults to basedpyright, but `uv run nox -s typecheck` runs
+      // pyright against pyrightconfig.json. basedpyright is a stricter fork,
+      // so leaving the default on would surface diagnostics CI never reports.
+      // "..." keeps the remaining defaults, ruff among them.
+      "language_servers": ["pyright", "!basedpyright", "..."],
+      "formatter": { "language_server": { "name": "ruff" } },
+      "format_on_save": "on",
+      // Mirrors the [python] block in .vscode/settings.json so a file saved
+      // from either editor lands the same way `nox -s fmt` would leave it.
+      "code_actions_on_format": {
+        "source.organizeImports.ruff": true,
+        "source.fixAll.ruff": true
+      }
+    }
+  },
+  "file_types": {
+    "JSONC": [".vscode/*.json", ".zed/*.json", "pyrightconfig.json"]
+  },
+  // The catalog, the lake and the venv are large and machine-local; keeping
+  // them out of the scan makes project search return source files only.
+  "file_scan_exclusions": [
+    "**/.git",
+    "**/.venv",
+    "**/.nox",
+    "**/__pycache__",
+    "**/.pytest_cache",
+    "**/.ruff_cache",
+    "**/configuration/iceberg/catalog",
+    "**/configuration/iceberg/local_catalog",
+    "**/data"
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "voltlake-jma-dispatch",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-02",
+  "observability": {
+    "enabled": true
+  },
+  // Where to dispatch. Not secrets, so plain vars; GITHUB_TOKEN is a Worker
+  // secret (`wrangler secret put GITHUB_TOKEN`), never written here. Which
+  // workflow each cron starts is WORKFLOW_BY_CRON in src/index.js.
+  "vars": {
+    "GITHUB_REPO": "KeitaMasui1119/voltlake-public",
+    "REF": "main"
+  },
+  // The dev bucket, bound so the JMA scrape writes raw snapshots without any
+  // credentials (src/scrape.js). Bucket-wide, like the DEV_R2_* token.
+  "r2_buckets": [
+    { "binding": "RAW_BUCKET", "bucket_name": "jp-power-grid-dev" }
+  ],
+  "triggers": {
+    // UTC. Every string here must also be a key of WORKFLOW_BY_CRON (a test
+    // checks), or the invocation fails instead of guessing a workflow.
+    //
+    // 1. JMA issues at 05:00 / 11:00 / 17:00 JST = 20:00 (previous day) /
+    //    02:00 / 08:00 UTC. Dispatch every ten minutes for the hour after
+    //    each: 18 a day. An issuance stays the newest for about six hours, so
+    //    a late or missed slot is covered by the next, and every dispatch
+    //    after the first success only finds unchanged bodies and is skipped.
+    // 2. The JEPX pipeline at 13:20 and 21:20 JST. A single slot: a second
+    //    run is not skipped, it reruns everything.
+    "crons": ["5,15,25,35,45,55 20,2,8 * * *", "20 4,12 * * *"]
+  }
+}

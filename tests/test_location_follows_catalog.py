@@ -1,0 +1,123 @@
+"""A table location left unset follows the catalog the run is given.
+
+Before this, the default locations came from VOLTLAKE_CATALOG alone, so
+`--catalog dlh_sandbox` with the variable unset wrote the sandbox catalog while
+DuckDB read production's tables -- the cross-environment read the dev/prd
+separation exists to rule out (docs/design/dev-prd-environment-separation.md).
+
+Each entrypoint is stopped at its first scan: the location it was about to read
+is all these tests need, so no storage, catalog or DuckDB is touched.
+"""
+
+from __future__ import annotations
+
+import importlib
+from collections.abc import Callable
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+
+
+class _StopAtScan(Exception):
+    pass
+
+
+ENTRYPOINTS = [
+    (
+        "pipeline.silver.bronze_to_silver_jepx_spot_price",
+        "run_bronze_to_silver_jepx_spot_price",
+    ),
+    (
+        "pipeline.silver.bronze_to_silver_jma_forecast",
+        "run_bronze_to_silver_jma_forecast",
+    ),
+    (
+        "pipeline.silver.bronze_to_silver_occto_unit_generation_actuals",
+        "run_bronze_to_silver_occto_unit_generation_actuals",
+    ),
+    (
+        "pipeline.silver.bronze_to_silver_supply_demand_actuals_chugoku",
+        "run_bronze_to_silver_supply_demand_actuals_chugoku",
+    ),
+    (
+        "pipeline.silver.bronze_to_silver_supply_demand_actuals_shikoku",
+        "run_bronze_to_silver_supply_demand_actuals_shikoku",
+    ),
+    (
+        "pipeline.silver.bronze_to_silver_supply_demand_actuals_tohoku",
+        "run_bronze_to_silver_supply_demand_actuals_tohoku",
+    ),
+    (
+        "pipeline.gold.silver_to_gold_jepx_spot_price",
+        "run_silver_to_gold_jepx_spot_price",
+    ),
+    ("pipeline.gold.quality_jepx_spot_price", "run_jepx_gold_quality_check"),
+]
+
+
+def _first_scanned_location(
+    monkeypatch: pytest.MonkeyPatch, module_name: str, entrypoint: str, **kwargs: Any
+) -> str:
+    module = importlib.import_module(module_name)
+    scanned: list[str] = []
+
+    def stop_at_scan(location: str) -> str:
+        scanned.append(location)
+        raise _StopAtScan
+
+    monkeypatch.setattr(module, "iceberg_scan_relation", stop_at_scan)
+    for name in ("get_catalog", "create_duckdb_connection"):
+        if hasattr(module, name):
+            monkeypatch.setattr(module, name, MagicMock())
+
+    run: Callable[..., object] = getattr(module, entrypoint)
+    with pytest.raises(_StopAtScan):
+        run(**kwargs)
+    return scanned[0]
+
+
+@pytest.fixture
+def _endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    # table_location() resolves the warehouse through the full catalog
+    # properties, which require an endpoint; nothing connects to it here.
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "http://127.0.0.1:9")
+
+
+@pytest.mark.usefixtures("_endpoint")
+@pytest.mark.parametrize(("module_name", "entrypoint"), ENTRYPOINTS)
+def test_an_explicit_sandbox_catalog_reads_the_sandbox_bucket(
+    monkeypatch: pytest.MonkeyPatch, module_name: str, entrypoint: str
+) -> None:
+    # VOLTLAKE_CATALOG is unset (tests/conftest.py), i.e. it names production.
+    location = _first_scanned_location(
+        monkeypatch, module_name, entrypoint, catalog_name="dlh_sandbox"
+    )
+
+    assert location.startswith("s3://jp-power-grid-sandbox/")
+
+
+@pytest.mark.usefixtures("_endpoint")
+@pytest.mark.parametrize(("module_name", "entrypoint"), ENTRYPOINTS)
+def test_with_no_catalog_given_the_target_catalog_decides(
+    monkeypatch: pytest.MonkeyPatch, module_name: str, entrypoint: str
+) -> None:
+    monkeypatch.setenv("VOLTLAKE_CATALOG", "dlh_sandbox")
+
+    location = _first_scanned_location(monkeypatch, module_name, entrypoint)
+
+    assert location.startswith("s3://jp-power-grid-sandbox/")
+
+
+@pytest.mark.usefixtures("_endpoint")
+def test_an_unset_target_still_reads_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Stage 1: nothing that runs today changes.
+    location = _first_scanned_location(
+        monkeypatch,
+        "pipeline.silver.bronze_to_silver_jepx_spot_price",
+        "run_bronze_to_silver_jepx_spot_price",
+    )
+
+    assert location == "s3://jp-power-grid-dev/bronze/jepx_spot_price"

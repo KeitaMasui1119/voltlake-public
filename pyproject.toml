@@ -1,0 +1,65 @@
+[project]
+name = "voltlake"
+version = "0.1.0"
+description = "A medallion data platform for Japanese power-market data: raw, bronze, silver and gold on S3-compatible storage with PyIceberg, Polars and DuckDB."
+
+requires-python = ">=3.14"
+readme = "README.md"
+license = { file = "LICENSE" }
+
+dependencies = [
+    'boto3==1.42.84',
+    'dbt-core>=1.11.7',
+    'dbt-duckdb>=1.10.1',
+    # Direct dependency: the silver and gold transforms are built on DuckDB.
+    # It used to arrive only transitively via dbt-duckdb, which made the whole
+    # pipeline hostage to a package the project does not otherwise use yet.
+    'duckdb>=1.4.5',
+    "jpholiday>=1.0.3",
+    'plotly>=6.6.0',
+    'polars>=1.39.3',
+    'pyarrow>=23.0.1',
+    'pyiceberg[s3fs, sql-sqlite, pyiceberg-core]>=0.12.0',
+    # Direct dependency: common/iceberg/catalog.py reads .pyiceberg.yaml itself.
+    # It was otherwise present only via dbt-core.
+    'pyyaml>=6.0.3',
+    'requests>=2.33.0',
+    "streamlit>=1.61.1",
+]
+
+[dependency-groups]
+# src/analysis/ only. No pipeline imports these.
+analysis = [
+    "matplotlib>=3.11.2",
+    "scikit-learn>=1.9.1",
+]
+dev = [
+    # Only the scraping / analysis notebooks under notebooks/ use it.
+    'ipykernel>=7.2.0',
+    "moto[server]>=5.1",
+    'nox>=2026.2.9',
+    'pre-commit>=4.5.1',
+    'pyright>=1.1.408',
+    'pytest>=9.0.2',
+    'pytest-cov>=7.1.0',
+    # Keep in step with the ruff-pre-commit rev in .pre-commit-config.yaml.
+    'ruff>=0.16.3',
+]
+
+[tool.uv]
+# This repository is an application, not a distributable library. Entry points are
+# invoked as `python src/main.py`, and `tests/conftest.py` puts `src` on sys.path,
+# so nothing imports the project as an installed distribution.
+package = false
+# Explicit list of the always-on groups, so a group added later does not silently
+# become part of every `uv sync`. `analysis` is on because type checking and the
+# tests import it; the scheduled workflows install it too, a cost accepted in
+# docs/design/jepx-analysis.md.
+default-groups = ["dev", "analysis"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: tests that require external services (object storage, DuckDB, dbt)",
+    "unit: tests that run purely in-process (no network, no storage, no catalog)",
+]

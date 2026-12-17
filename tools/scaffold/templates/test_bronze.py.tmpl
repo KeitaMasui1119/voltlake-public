@@ -1,0 +1,63 @@
+"""Unit tests for the $dataset raw-to-bronze parsing helpers.
+
+parse_year_csv() and extract_target_date_rows() are pure functions, exercised
+directly (no object storage or Iceberg needed). The Iceberg append path has no
+equivalent coverage for any dataset yet. The sample text is built from
+HEADER_SKIP_ROWS so these tests keep describing the file the module is
+configured for, whatever the real file turns out to need.
+"""
+
+from __future__ import annotations
+
+import inspect
+from datetime import date
+
+from pipeline.bronze.source_to_bronze_$dataset import (
+    HEADER_SKIP_ROWS,
+    extract_target_date_rows,
+    parse_year_csv,
+    run_source_to_bronze_$dataset,
+)
+
+SAMPLE_TEXT = "\r\n".join(
+    [
+        *["2026/8/15 6:02 UPDATE"] * HEADER_SKIP_ROWS,
+        "DATE,TIME,value",
+        "2026/1/1,0:00,933",
+        "2026/1/1,1:00,925",
+        "2026/1/2,0:00,900",
+    ]
+)
+
+
+def test_parse_year_csv_skips_the_lines_above_the_header():
+    df = parse_year_csv(SAMPLE_TEXT)
+
+    assert df.columns == ["DATE", "TIME", "value"]
+    assert df.height == 3
+
+
+def test_extract_target_date_rows_filters_and_normalizes_date_and_time():
+    df = parse_year_csv(SAMPLE_TEXT)
+
+    result = extract_target_date_rows(df, date(2026, 1, 1))
+
+    assert result.height == 2
+    assert set(result["DATE"].to_list()) == {"2026-01-01"}
+    assert result["TIME"].to_list() == ["00:00", "01:00"]
+
+
+def test_extract_target_date_rows_returns_empty_for_an_unmatched_date():
+    df = parse_year_csv(SAMPLE_TEXT)
+
+    result = extract_target_date_rows(df, date(2099, 1, 1))
+
+    assert result.is_empty()
+
+
+def test_the_catalog_is_chosen_by_the_caller_not_defaulted():
+    parameter = inspect.signature(run_source_to_bronze_$dataset).parameters[
+        "catalog_name"
+    ]
+
+    assert parameter.default is inspect.Parameter.empty

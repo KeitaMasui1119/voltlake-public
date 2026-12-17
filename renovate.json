@@ -1,0 +1,85 @@
+{
+    "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+    "extends": [
+        "config:recommended",
+        ":dependencyDashboard",
+        "helpers:pinGitHubActionDigests"
+    ],
+    "timezone": "Asia/Tokyo",
+    "schedule": [
+        "before 9am on monday"
+    ],
+    "branchPrefix": "renovate/",
+    "labels": [
+        "dependencies"
+    ],
+    "rebaseWhen": "behind-base-branch",
+    "prConcurrentLimit": 5,
+    "lockFileMaintenance": {
+        "enabled": true,
+        "schedule": [
+            "before 9am on the first day of the month"
+        ]
+    },
+    "constraints": {
+        "python": "<3.15"
+    },
+    "packageRules": [
+        {
+            "description": "Python is pinned at 3.14 and moved by hand: all of silver and gold runs on PyIceberg, Polars and DuckDB, so 3.15 waits until all three ship wheels for it. A Renovate PR would only see CI, which does not exercise those paths against storage.",
+            "matchPackageNames": [
+                "python"
+            ],
+            "enabled": false
+        },
+        {
+            "description": "GitHub Actions drift silently and are cheap to verify -- CI either passes or it does not. Group them and let non-major updates merge on their own.",
+            "matchManagers": [
+                "github-actions"
+            ],
+            "matchUpdateTypes": [
+                "minor",
+                "patch",
+                "digest"
+            ],
+            "groupName": "github-actions",
+            "automerge": true
+        },
+        {
+            "description": "Dev tooling only affects the build, never the data. Group it so one PR carries ruff, pyright, pytest and friends together. The depType spelling for a PEP 735 group has varied across Renovate versions, so match every form rather than depend on one.",
+            "matchDepTypes": [
+                "dev",
+                "dependency-groups.dev",
+                "tool.uv.dev-dependencies"
+            ],
+            "matchUpdateTypes": [
+                "minor",
+                "patch"
+            ],
+            "groupName": "dev-dependencies",
+            "automerge": true
+        },
+        {
+            "description": "ruff is pinned twice -- pyproject.toml and the ruff-pre-commit rev. They must move together or the hook and CI disagree.",
+            "matchPackageNames": [
+                "ruff",
+                "astral-sh/ruff-pre-commit"
+            ],
+            "groupName": "ruff"
+        },
+        {
+            "description": "Runtime data dependencies get a PR to read, never an automerge. PR CI does not exercise object storage or Iceberg -- integration tests are excluded there, and the nightly R2 run covers storage paths, not the pipeline -- so a green check is not evidence the pipeline still works.",
+            "matchPackageNames": [
+                "polars",
+                "pyiceberg",
+                "duckdb",
+                "pyarrow",
+                "boto3",
+                "dbt-core",
+                "dbt-duckdb"
+            ],
+            "automerge": false,
+            "minimumReleaseAge": "7 days"
+        }
+    ]
+}

@@ -1,0 +1,208 @@
+"""$dataset source-to-raw scraping and upload workflow.
+
+TODO: say who publishes this and what it holds. This scaffold is for a source
+that publishes one file per calendar year, growing as the year goes on:
+  GET $url_template
+
+There is no way to fetch a single day, so the whole year's file is downloaded
+each run and raw snapshots are keyed by year, not by date (the same shape as
+JEPX's fiscal-year CSV).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from common.http_scraper import BaseHttpScraper, RequestSpec, reject_html_body
+from common.raw_ingestion_log import (
+    DEFAULT_INGESTION_LOG_KEY,
+    append_ingestion_log_entry,
+)
+from common.storage_client import ObjectStorageClient
+from common.utils import gen_uuid
+
+logger = logging.getLogger(__name__)
+
+DOWNLOAD_URL_TEMPLATE = "$url_template"
+FILE_NAME_TEMPLATE = "$file_name_template"
+OBJECT_PREFIX = "raw/$dataset"
+# Underscore-separated; matches this module's and the bronze table's name. The
+# bronze and silver modules import it from here rather than repeating it.
+DATASET_NAME = "$dataset"
+
+
+def _resolve_snapshot_prefix(year: int, ingested_at: datetime) -> str:
+    ts = ingested_at.strftime("%Y%m%dT%H%M%S")
+    return f"{OBJECT_PREFIX}/year={year}/ingested_at={ts}"
+
+
+def _resolve_manifest_key(year: int) -> str:
+    # Kept outside any snapshot prefix: it is rewritten in place, and a bucket
+    # lock on the snapshots would block that.
+    return f"{OBJECT_PREFIX}/manifests/year={year}/latest.json"
+
+
+@dataclass(frozen=True)
+class ${class_prefix}ScrapedRawObject:
+    """A scraped $dataset year file, ready for raw storage."""
+
+    file_name: str
+    body: bytes
+    content_type: str = "text/csv"
+
+
+class ${class_prefix}Scraper(BaseHttpScraper):
+    """HTTP scraper for the $dataset year file.
+
+    A static-file GET keyed by calendar year; no session or consent flow is
+    needed, so prepare() stays the base no-op. If the site needs one, implement
+    prepare() as the OCCTO scraper does.
+    """
+
+    def __init__(self, session=None, timeout_seconds: int = 30) -> None:
+        super().__init__(timeout_seconds=timeout_seconds, session=session)
+
+    def build_request(self, target_at: datetime) -> RequestSpec:
+        url = DOWNLOAD_URL_TEMPLATE.format(year=target_at.year)
+        return RequestSpec(method="GET", url=url)
+
+    def scrape(self, year: int) -> ${class_prefix}ScrapedRawObject:
+        target_at = datetime(year, 1, 1, tzinfo=UTC)
+        response = self.fetch_response(target_at)
+        # A site can answer 200 with an HTML page (an error or "no data" notice);
+        # raise_for_status() cannot see that. Every scraper must make this call
+        # itself, before anything is saved (issues #162, #167).
+        reject_html_body(
+            response.content,
+            source=f"{self.build_request(target_at).url} (year={year})",
+            hint="The site may be serving an error page in place of the file.",
+        )
+        file_name = FILE_NAME_TEMPLATE.format(year=year)
+        return ${class_prefix}ScrapedRawObject(file_name=file_name, body=response.content)
+
+
+@dataclass(frozen=True)
+class ${class_prefix}SnapshotResult:
+    """Result of a $dataset raw snapshot attempt."""
+
+    skipped: bool
+    bucket_name: str
+    year: int
+    sha256: str
+    content_length: int
+    manifest_key: str
+    ingestion_log_key: str
+    snapshot_prefix: str | None = None
+
+
+def run_source_to_raw_$dataset(
+    storage_client: ObjectStorageClient,
+    scraper: ${class_prefix}Scraper,
+    bucket_name: str,
+    year: int,
+    execution_id: str | None = None,
+) -> ${class_prefix}SnapshotResult:
+    """Download the year file and save a raw snapshot only when its content has
+    changed since the last snapshot for this year (SHA256 comparison through a
+    per-year manifest). The file grows daily, so a new snapshot is saved on most
+    runs until the year is complete.
+
+    `bucket_name` has no default on purpose: the caller (the CLI, the
+    orchestrator) says which bucket this run is for.
+    """
+    # The orchestrator passes its run id so the log row names the run that
+    # fetched the file; a standalone scrape is its own one-step run.
+    execution_id = execution_id or gen_uuid()
+    manifest_key = _resolve_manifest_key(year)
+
+    scraped = scraper.scrape(year)
+    sha256 = hashlib.sha256(scraped.body).hexdigest()
+
+    manifest_bytes = storage_client.get_object_or_none(bucket_name, manifest_key)
+    if manifest_bytes is not None:
+        previous_hash = json.loads(manifest_bytes).get("sha256")
+        if previous_hash == sha256:
+            logger.info(
+                "%s snapshot unchanged (year=%s, sha256=%.8s), skipping save",
+                DATASET_NAME,
+                year,
+                sha256,
+            )
+            return ${class_prefix}SnapshotResult(
+                skipped=True,
+                bucket_name=bucket_name,
+                year=year,
+                sha256=sha256,
+                content_length=len(scraped.body),
+                manifest_key=manifest_key,
+                ingestion_log_key=DEFAULT_INGESTION_LOG_KEY,
+                snapshot_prefix=None,
+            )
+
+    ingested_at = datetime.now(UTC)
+    snapshot_prefix = _resolve_snapshot_prefix(year, ingested_at)
+    object_key = f"{snapshot_prefix}/{scraped.file_name}"
+
+    storage_client.upload_bytes(
+        bucket_name=bucket_name,
+        object_name=object_key,
+        body=scraped.body,
+        content_type=scraped.content_type,
+    )
+
+    metadata: dict[str, str | int | None] = {
+        "source_url": DOWNLOAD_URL_TEMPLATE.format(year=year),
+        "ingested_at": ingested_at.isoformat(),
+        "year": year,
+        "sha256": sha256,
+        "content_length": len(scraped.body),
+    }
+    metadata_bytes = json.dumps(metadata, ensure_ascii=False, indent=2).encode()
+
+    storage_client.upload_bytes(
+        bucket_name=bucket_name,
+        object_name=f"{snapshot_prefix}/metadata.json",
+        body=metadata_bytes,
+        content_type="application/json",
+    )
+    storage_client.upload_bytes(
+        bucket_name=bucket_name,
+        object_name=manifest_key,
+        body=metadata_bytes,
+        content_type="application/json",
+    )
+
+    append_ingestion_log_entry(
+        storage_client,
+        bucket_name,
+        dataset=DATASET_NAME,
+        ingested_at=ingested_at,
+        file_hash=sha256,
+        file_path=object_key,
+        content_length=len(scraped.body),
+        execution_id=execution_id,
+        fiscal_year=year,
+    )
+
+    logger.info(
+        "%s snapshot saved: year=%s, sha256=%.8s, prefix=%s",
+        DATASET_NAME,
+        year,
+        sha256,
+        snapshot_prefix,
+    )
+
+    return ${class_prefix}SnapshotResult(
+        skipped=False,
+        bucket_name=bucket_name,
+        year=year,
+        sha256=sha256,
+        content_length=len(scraped.body),
+        manifest_key=manifest_key,
+        ingestion_log_key=DEFAULT_INGESTION_LOG_KEY,
+        snapshot_prefix=snapshot_prefix,
+    )

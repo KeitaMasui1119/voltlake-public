@@ -1,0 +1,181 @@
+"""CLI commands for the $dataset dataset.
+
+Scrape to raw, raw to bronze, bronze to silver. Wire them into the parser by
+adding this line to ALL_COMMANDS in cli/commands/__init__.py:
+
+    *${dataset}.COMMANDS
+
+Nothing here builds a bucket or catalog name: the defaults come from
+cli.defaults, and every pipeline function takes them as required arguments.
+
+The dataset's name is not written into the log lines or help strings below on
+purpose: it is DATASET_NAME, and the command names already carry it, so a long
+name cannot push a line past the lint limit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+from datetime import UTC, date, datetime
+
+from cli.args import add_catalog_arg, add_date_range_args
+from cli.dates import parse_iso_date, parse_optional_date_range
+from cli.defaults import DEFAULT_BUCKET
+from cli.registry import CommandSpec
+from common.storage_client import ObjectStorageClient
+from common.utils import resolve_default_target_date
+from pipeline.bronze.source_to_bronze_$dataset import (
+    run_source_to_bronze_$dataset,
+)
+from pipeline.raw.source_to_raw_$dataset import (
+    DATASET_NAME,
+    ${class_prefix}Scraper,
+    run_source_to_raw_$dataset,
+)
+from pipeline.silver.bronze_to_silver_$dataset import (
+    run_bronze_to_silver_$dataset,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _configure_scrape(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--bucket",
+        default=DEFAULT_BUCKET,
+        help=f"Target bucket name (default: {DEFAULT_BUCKET})",
+    )
+    parser.add_argument(
+        "--target-date",
+        help="Target date in YYYY-MM-DD, used only to resolve the year to fetch"
+        " (default: previous day in Asia/Tokyo)",
+    )
+
+
+def _handle_scrape(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    target_date = (
+        parse_iso_date(parser, args.target_date, "--target-date")
+        if args.target_date
+        else resolve_default_target_date(datetime.now(UTC))
+    )
+
+    storage_client = ObjectStorageClient()
+    scraper = ${class_prefix}Scraper()
+    try:
+        result = run_source_to_raw_$dataset(
+            storage_client=storage_client,
+            scraper=scraper,
+            bucket_name=args.bucket,
+            year=target_date.year,
+        )
+        if result.skipped:
+            logger.info(
+                "%s scrape skipped (no change): year=%s, sha256=%.8s",
+                DATASET_NAME,
+                result.year,
+                result.sha256,
+            )
+        else:
+            logger.info(
+                "%s snapshot saved: year=%s, sha256=%.8s, prefix=%s",
+                DATASET_NAME,
+                result.year,
+                result.sha256,
+                result.snapshot_prefix,
+            )
+    finally:
+        scraper.close()
+
+
+def _configure_bronze(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--bucket",
+        default=DEFAULT_BUCKET,
+        help=f"Source bucket name (default: {DEFAULT_BUCKET})",
+    )
+    parser.add_argument(
+        "--object-key",
+        required=True,
+        help="Source object key in the raw layer, as saved by the scrape command"
+        " (raw/<dataset>/year=.../ingested_at=.../<file>)",
+    )
+    parser.add_argument(
+        "--source-file-name",
+        help="Source file name stored in source_data (default: object-key in full)",
+    )
+    parser.add_argument(
+        "--target-date",
+        required=True,
+        help="Target date in YYYY-MM-DD (the day to extract from the year file)",
+    )
+    add_catalog_arg(parser)
+    parser.add_argument(
+        "--allow-duplicate-target-date",
+        action="store_true",
+        help="Allow append even if this target_date already has rows in bronze",
+    )
+
+
+def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    target_date: date = parse_iso_date(parser, args.target_date, "--target-date")
+
+    storage_client = ObjectStorageClient()
+    row_count = run_source_to_bronze_$dataset(
+        client=storage_client,
+        bucket_name=args.bucket,
+        object_key=args.object_key,
+        target_date=target_date,
+        catalog_name=args.catalog,
+        source_file_name=args.source_file_name,
+        skip_if_exists=not args.allow_duplicate_target_date,
+    )
+    logger.info(
+        "Ingestion completed: dataset=%s, target_date=%s, rows=%s",
+        DATASET_NAME,
+        target_date,
+        row_count,
+    )
+
+
+def _configure_silver(parser: argparse.ArgumentParser) -> None:
+    add_catalog_arg(parser)
+    add_date_range_args(parser)
+
+
+def _handle_silver(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    from_date, to_date = parse_optional_date_range(parser, args)
+    result = run_bronze_to_silver_$dataset(
+        catalog_name=args.catalog,
+        from_date=from_date,
+        to_date=to_date,
+    )
+    logger.info(
+        "%s bronze-to-silver completed: execution_id=%s, table=%s, written=%s",
+        DATASET_NAME,
+        result.execution_id,
+        result.write.table_identifier,
+        result.write.rows_written,
+    )
+
+
+COMMANDS = [
+    CommandSpec(
+        name="scrape-$dash",
+        help="Download the year file to the raw layer",
+        configure=_configure_scrape,
+        handler=_handle_scrape,
+    ),
+    CommandSpec(
+        name="ingest-$dash-raw-to-bronze",
+        help="Ingest one target_date's rows from the raw year file",
+        configure=_configure_bronze,
+        handler=_handle_bronze,
+    ),
+    CommandSpec(
+        name="ingest-$dash-bronze-to-silver",
+        help="Transform the bronze table into silver",
+        configure=_configure_silver,
+        handler=_handle_silver,
+    ),
+]

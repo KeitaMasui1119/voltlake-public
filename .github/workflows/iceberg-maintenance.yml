@@ -1,0 +1,110 @@
+name: Iceberg maintenance
+
+# Expires old Iceberg snapshots and deletes the data files they leave orphaned,
+# for silver, gold and bronze, once a week (issue #156,
+# docs/design/iceberg-maintenance.md). Retention: bronze 30 days, silver and
+# gold 7. A manual run reports only (dry run) unless `apply` is ticked; the
+# schedule applies.
+#
+# Runs against the production catalog (dlh_dev) with the DEV_R2_* secrets. The
+# Iceberg catalog DB is local state, so the job restores it from the newest
+# backup first; the CLI backs it up again after each command.
+
+on:
+  schedule:
+    # Sunday 02:50 JST: the quietest hour. Clear of JEPX (13:20 / 21:20), OCCTO
+    # (16:40), power_usage (10:10) and the JMA pipeline (19:20), which share the
+    # concurrency group below, and of the JMA collection windows. Started by
+    # schedule only: GitHub may start it hours late or drop it, which costs
+    # nothing because the snapshots only wait. Do not run catalog-writing
+    # commands by hand around that hour.
+    - cron: "50 17 * * 6"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Expire and delete for real. Unticked, the run only reports what it would do"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # Shared with every workflow that restores and backs up the dlh_dev catalog
+  # DB (see jepx-pipeline.yml): two such runs at once would erase one's catalog
+  # updates, and a pipeline's upload that is not yet committed looks like an
+  # orphan to this job.
+  group: dlh-dev-catalog
+  cancel-in-progress: false
+
+env:
+  VOLTLAKE_CATALOG: dlh_dev
+
+jobs:
+  maintenance:
+    name: Expire snapshots and delete orphans (R2 dev)
+    runs-on: ubuntu-latest
+    # A dry run with nothing to delete took 25 minutes on the runner (2026-12-12:
+    # listing every table's data files over the network); a week of deletions
+    # comes on top, so the limit leaves a wide margin.
+    timeout-minutes: 120
+    # The secrets are set on the steps that use them, not on the job: the token
+    # can write to the dev bucket, and checkout and setup-uv (third-party
+    # code) have no need to see it.
+    steps:
+      - name: Require the R2 secrets
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+        run: |
+          missing=()
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secrets not set: ${missing[*]}"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - name: Restore the catalog DB
+        id: restore
+        # A fresh runner has no catalog DB. restore-catalog also checks the
+        # restored DB against the newest metadata on storage and exits 1 if it
+        # is behind: writing through a stale catalog would split it from storage.
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py restore-catalog
+      - name: Expire snapshots, silver then gold then bronze
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          # A scheduled run has no inputs and applies; a manual run applies
+          # only when ticked.
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+        run: |
+          args=()
+          [ "$APPLY" = "true" ] && args+=(--delete)
+          for layer in silver gold bronze; do
+            uv run --locked python src/main.py expire-snapshots --layer "$layer" "${args[@]}"
+          done
+      - name: Back up the catalog DB
+        # Also after a failed step: a layer may have been expired before a later
+        # one failed, and the backup must not fall behind storage.
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py backup-catalog
+      - name: Check the R2 token's expiry
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/check-r2-token-expiry

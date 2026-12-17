@@ -1,0 +1,17 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,area,string,FALSE,FALSE,Power area as published (Japanese name),,エリア,
+2,operator_name,string,FALSE,FALSE,Generation operator,,発電事業者,
+3,plant_code,string,FALSE,FALSE,Plant code,,発電所コード,
+4,plant_name,string,FALSE,FALSE,Plant name,,発電所名,
+5,plant_type,string,FALSE,FALSE,Generation type as published,,発電形式,
+6,unit_name,string,FALSE,FALSE,Unit name,,ユニット名,
+7,authorized_output,string,FALSE,FALSE,"Authorized output (kW), as published",,認可出力,
+8,outage_category,string,FALSE,FALSE,計画停止 / 計画外停止 / 出力低下,,停止区分,
+9,outage_kind,string,FALSE,FALSE,Kind of outage; blank for older rows,,種別,
+10,reduced_output,string,FALSE,FALSE,Reduced output (kW) for 出力低下 rows; blank otherwise,,低下量,
+11,outage_start,string,FALSE,FALSE,"Start of the outage, JST, YYYY/MM/DD HH:MM; 9999 years are published as is",,停止日時,
+12,recovery_outlook,string,FALSE,FALSE,あり / なし,,復旧見通し,
+13,recovery_date,string,FALSE,FALSE,"Expected recovery date, YYYY/MM/DD; blank when unknown",,復旧予定日,
+14,cause,string,FALSE,FALSE,Cause; may contain line breaks,,停止原因,
+15,source_updated_at,string,FALSE,FALSE,"When the publisher last updated this row, JST, YYYY/MM/DD HH:MM",,最終更新日時,
+16,row_hash,string,TRUE,TRUE,"SHA-256 of the fifteen published values, as read; identifies the row's content",,,Computed at ingestion; the file has no row id

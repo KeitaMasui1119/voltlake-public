@@ -1,0 +1,70 @@
+name: JMA XML
+
+# Saves the JMA forecast reports (VPFD51 / VPFW50) of the ten power-area offices
+# from the disaster-prevention XML feed to raw. Unlike the JSON forecast API,
+# the long feed lists about seven days of reports, so a run that is dropped or
+# late loses nothing as long as a later run happens within that window: each run
+# saves every report not stored yet. See docs/design/jma-xml-feed.md (issue #225).
+#
+# Raw only; it never touches the catalog. Bronze and silver are run separately.
+# Writes to the dev bucket with the DEV_R2_* token, as jma-forecast.yml does.
+
+on:
+  schedule:
+    # cron is UTC. JMA issues at 05:00 / 11:00 / 17:00 JST; run at :20 of each
+    # issuance hour (UTC 20 on the previous day, 02, 08), then once more at
+    # 18:30 JST (09:30 UTC) as a catch-up. GitHub starts scheduled runs late and
+    # drops many (issue #173), which is harmless here: the next run reads the
+    # same seven-day window.
+    - cron: "20 20,2,8 * * *"
+    - cron: "30 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run at a time, so two runs do not both fetch the same reports. Never
+  # cancel the running one. Not the dlh-dev-catalog group: this job never
+  # touches the catalog.
+  group: jma-xml
+  cancel-in-progress: false
+
+env:
+  VOLTLAKE_CATALOG: dlh_dev
+
+jobs:
+  scrape:
+    name: Save JMA XML reports (R2 dev)
+    runs-on: ubuntu-latest
+    # A first run after a long gap fetches up to ~370 reports one second apart.
+    timeout-minutes: 20
+    steps:
+      - name: Require the R2 secrets
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+        run: |
+          missing=()
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secrets not set: ${missing[*]}"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - name: Save the reports not stored yet
+        # Exits non-zero if the feed could not be read or any report failed, so
+        # the run goes red and GitHub emails the failure; the rest are still saved.
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py scrape-jma-xml --feed long
+      - name: Check the R2 token's expiry
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/check-r2-token-expiry

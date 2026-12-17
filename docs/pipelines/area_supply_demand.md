@@ -1,0 +1,102 @@
+# エリア需給実績(area_supply_demand)パイプライン
+
+## 1. 概要
+
+- **パイプライン名**: エリア需給実績(`eria_jukyu`) / `area_supply_demand`(オーケストレーターは無い。層ごとのコマンドを手で流す)
+- **目的**: 各エリアの 30 分ごとのエリア需要と、電源別の供給力(原子力、火力、水力、太陽光、風力、揚水、蓄電池、連系線など)を、長期の時系列で蓄える。`supply_demand_actuals`(需要の実績だけ、1 時間)より情報が多い
+- **データソース**: 各社が月別に公開する CSV `eria_jukyu_YYYYMM_NN.csv`(NN はエリア番号)。30 分値で、単位は MW 平均。月 約 1,440 行。会社の表は `src/pipeline/area_supply_demand_common.py`
+
+  | area | NN | 取得元 | 開始月 |
+  |---|---|---|---|
+  | hokkaido | 01 | `https://www.hepco.co.jp/network/con_service/public_document/supply_demand_results/csv/eria_jukyu_{ym}_01.csv` | 2024-04 |
+  | tokyo | 03 | `https://www.tepco.co.jp/forecast/html/images/eria_jukyu_{ym}_03.csv` | 2024-01 |
+  | chubu | 04 | 当月 `https://powergrid.chuden.co.jp/denki_yoho_content_data/eria_jukyu_{ym}_04.csv`、過去月は年度別 ZIP `eria_jukyu_{年度}.zip` の中の同名ファイル | 2024-03 |
+  | kansai | 06 | `https://www.kansai-td.co.jp/interchange/denkiyoho/area-performance/eria_jukyu_{ym}_06.csv` | 2024-03 |
+- **更新頻度**: 当月のファイルが日々伸びる。公表値は後から修正され、修正前の値は提供されない。修正データは翌月中に月次ファイルへ公表される
+- **重要度**: 低。全社で過去分を取り直せる(JMA のような「最新のみ」ではない)ので、急がず確実さを優先する
+- **稼働状況**: 手動のみ。定期実行には載せていない(取り直せるデータなので、手動実行でよいという方針)
+- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`)。prd は未構築
+- **設計書**: `docs/design/area-supply-demand.md`
+
+## 2. 処理フロー図
+
+```mermaid
+flowchart LR
+  SRC["各社のサイト<br/>eria_jukyu_YYYYMM_NN.csv<br/>月別・30 分値"] -->|"scrape-area-supply-demand<br/>当月と前月を取得<br/>sha256 が同じならスキップ"| RAW["Raw<br/>raw/area_supply_demand/&lt;area&gt;/month=YYYYMM/"]
+  RAW -->|"ingest-area-supply-demand-raw-to-bronze<br/>変わった行だけ append"| BRZ["Bronze<br/>bronze.area_supply_demand_&lt;area&gt;"]
+  BRZ -->|"ingest-area-supply-demand-bronze-to-silver<br/>型付け → 最新の版 → 区間置換"| SLV["Silver<br/>silver.area_supply_demand_&lt;area&gt;"]
+  MAN["手元から手動実行"] -.-> SRC
+```
+
+Gold はない。オーケストレーターも無いので、3 つのコマンドを順に流す。`--area` で会社を選ぶ。
+
+## 3. 各層の仕様
+
+| 層 | 入力 | 出力 | 主キー / 粒度 | 冪等性の方針 | 実装(コマンド) |
+| --- | --- | --- | --- | --- | --- |
+| Raw | 各社の月別 CSV | `raw/area_supply_demand/<area>/month=<YYYYMM>/ingested_at=<UTC>/eria_jukyu_<YYYYMM>_<NN>.csv` と `metadata.json`。manifest は `raw/area_supply_demand/manifests/<area>/month=<YYYYMM>/latest.json` | area × 月ごとに 1 ファイル | manifest の sha256 が同じならスキップ。スナップショットの prefix の下の固定キーは書き換えない | `scrape-area-supply-demand --area <area>` |
+| Bronze | Raw の CSV | `bronze.area_supply_demand_<area>`(全列 string。電源別の列は MW) | `target_date`(ISO)× `target_time`(`HH:MM`)。列名で読むので 20 列と 22 列の版を同じ列に揃え、無い列は null | 取り込む月の範囲で、既存の「キーごとの最新行」と突き合わせ、新規の行か値が違う行だけを `ingestion_time` 付きで追記する。同じ月を取り込み直しても 0 行 | `ingest-area-supply-demand-raw-to-bronze --area <area>` |
+| Silver | Bronze | `silver.area_supply_demand_<area>`(型付き。`demand_mw`、`nuclear_mw`、… `total_mw`) | `target_date` × `slot_of_day`(0〜47 の 30 分スロット)。`delivery_datetime` はスロットの開始時刻(JST) | `ingestion_time` が最新の 1 行を採り、`target_date` の範囲を物理的に置き換える | `ingest-area-supply-demand-bronze-to-silver --area <area>` |
+
+- **コードは 1 実装、会社は設定**: 会社ごとの違い(URL、開始月、ZIP)は `AREAS` の表にある。テーブルは会社ごと。スキーマ CSV も会社ごとに置くが、**4 ファイルが同一内容であること**をテストで守る
+- **ファイルの違いを Bronze が吸収する**: 文字コード(UTF-8 BOM 付き → CP932 の順に試す)、全角括弧(関西は `火力（LNG）`)、日付と時刻の 0 埋め、2026 年に追加された 2 列(`火力出力制御量`、`バイオマス出力制御量`。会社ごとに追加の時期が違う)。位置ではなく列名で読む
+- **中部の過去月**: 年度別 ZIP(4 月始まり)から該当ファイルを取り出し、**取り出した CSV を**他社と同じキーで保存する。ZIP は Raw に残さない。`metadata.json` の `source_url` に ZIP の URL と中のファイル名を書く
+- **単位**: MW のまま持ち、列名に単位を入れる(`demand_mw`)。`supply_demand_actuals`(万kW)とは 10 倍違う
+- **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/area_supply_demand/`
+- **取り込みログ**: `metadata/raw_ingestion_log.parquet` に `area_supply_demand_<area>` として記録する。area × 月ごとに `is_latest` を 1 つにする。取り込み済みの印は、取り込みログの `bronze_status`。書き込みは条件付き書き込みの再試行ループを通る
+- **実行の記録**: オーケストレーターが無いので、`metadata.pipeline_run_log` には残らない
+- **カタログ**: SQLite のカタログ DB は git 管理外のローカル状態。手元から流す前に `restore-catalog --force`、流した後は `backup-catalog` が自動で走る(カタログを使うコマンドの成功後)
+
+## 4. 起動と運用
+
+- **起動方式**: 手元の手動実行のみ。Actions のワークフローは無い
+- **実行例**:
+  ```bash
+  uv run python src/main.py scrape-area-supply-demand --area kansai
+  uv run python src/main.py ingest-area-supply-demand-raw-to-bronze --area kansai
+  uv run python src/main.py ingest-area-supply-demand-bronze-to-silver --area kansai
+  ```
+- **取得する月**: 毎回「当月」と「前月」を取る(前月は、翌月中の修正を拾うため)。過去分は `--from-month YYYYMM --to-month YYYYMM` で取り戻す。Silver の範囲は `--from-date` / `--to-date`
+- **排他 / 同時実行**: ワークフローが無いので `concurrency` は無い。取り込みログは条件付き書き込みになったので、JMA の窓を避ける必要は無くなった。カタログに書くので、JEPX(13:20 / 21:20 JST)・OCCTO(16:40 JST)の前後 30 分と、power_usage(10:10 JST)の実行中は避ける
+- **手動実行の前に**: cron の時刻どおりには始まらないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる。カタログを書くので、先に `restore-catalog --force` を実行する
+- **シークレット / 期限**: `.env` の `AWS_*`(`DEV_R2_*` と同じトークン、期限 2027-10-29)
+- **確認方法**: Silver の行数が、月の日数 × 48 になる。同じ月をもう一度取り込むと、Raw はスキップされ、Bronze への追記は 0 行になる
+
+## 5. 品質チェック
+
+実装済みの自動チェックは、Raw の HTML 検知だけ。そのほかは、テストと、取り込み後に手で行う確認に頼っている。
+
+| チェック | 内容 | 失敗したとき |
+| --- | --- | --- |
+| HTML の検知(`reject_html_body`) | 取得した本文が HTML なら、何も保存せずに止める | そのステップが失敗し、終了コード 1 |
+| 月ごとの失敗の隔離 | 取得に失敗した月は失敗として報告するが、他の月を止めない | コマンドは失敗で終わる |
+| 冪等性(テスト) | 同じ月を 2 回取り込むと、Raw はスキップされ、Bronze への追記は 0 行 | テストが落ちる |
+| スキーマの同一性(テスト) | 4 社のスキーマ CSV が同一 | テストが落ちる |
+| 行数の確認(手動) | Silver が月の日数 × 48 行になる(2026-12-06 の初回取り込みで、4 社とも日ごとの欠けと重複が無いことを確認した) | 手で調べる |
+
+## 6. 障害時の扱い
+
+- **取り逃しの影響**: 失われない。月別ファイルは過去分も取り直せる。ただし、公表値が後から修正されると、修正前の値はもう取れない。Bronze に追記された履歴が、修正前の値の唯一の記録になる
+- **リトライ方針**: HTTP の 1 リクエスト単位で再試行する(`BaseHttpScraper`。タイムアウト、接続断、429 / 5xx を最大 3 回試行、待ちは 2 秒 → 4 秒)。その他の 4xx は再試行しない。ステップ単位の再試行は無く、再試行を使い切った失敗は、次の run を待つか手で再実行する(`docs/design/http-retry.md`、#154)
+- **復旧手順**:
+  1. 月を取り直すとき: `scrape-area-supply-demand --area <area> --from-month <YYYYMM> --to-month <YYYYMM>`、続けて Bronze と Silver
+  2. Silver だけを作り直すとき: `ingest-area-supply-demand-bronze-to-silver --area <area> --from-date <from> --to-date <to>`
+  3. 手動で書き込む前: `restore-catalog --force`
+
+## 7. 既知のリスクと未決事項
+
+- **定期実行が無い**: 手元で流したときだけ更新される。定期実行に載せるかは未決。載せるなら、毎回当月と前月を取るので、取り込みの重複は出ない
+- **範囲の限り**: 取り込み済みは北海道・東京・中部・関西の 4 社。東北(02)・北陸(05)・中国(07)は、同じ形式のファイルがあることを確認しただけで、中身は未読。四国・沖縄は置き場の特定が先。九州は利用規約がプログラムによる取得を禁止しているので対象外 → #141
+- **「系統の需給」(`grid_supply_demand`)は未調査** → #137
+- **公表値の修正**: 直近 2 か月を毎回取り直し、変わった行だけを追記する。Silver は最新の値を採る。それより前の月の修正は拾えない
+- **データの欠け**: 北海道の 2026-11-30 は、元ファイルの値がすべて null。2026-12 分は未公開で、最終日は途中まで(2026-12-06 時点)
+- **列の追加**: 新しい列はスキーマ CSV に足し、`provision_table` が nullable の列として追加する。削除はしない(警告だけ)
+- **利用条件**: 北海道・中部・関西とも、私的使用を超える複製・二次利用を認めていない(中部は派生物の作成も。東京は読めず未確認、2026-12-17)。個人の分析に留め、データも、データから作った分析結果(JEPX 分析の段階3)も公開しない。テストの行は形式だけを写し、数値は作り替えてある。サイト側の URL や仕様は予告なく変わりうる
+- **Iceberg の保守**: 区間置換で古い snapshot のデータファイルが残る → #156
+- **prd は未構築** → #161
+
+## 8. 関連
+
+- **設計書**: `docs/design/area-supply-demand.md`
+- **アーキテクチャ文書**: `docs/architecture/data_model.md` §3
+- **Issue**: #137、#141、#156、#161

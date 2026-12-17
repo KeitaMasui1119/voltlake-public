@@ -1,0 +1,24 @@
+jepx_power:
+  outputs:
+    dev:
+      type: duckdb
+      # Relative to the project directory: run dbt from there, because dbt-duckdb
+      # resolves the path against the working directory.
+      path: jepx_power.duckdb
+      threads: 2
+      extensions:
+        - httpfs
+        - iceberg
+      # Endpoint and TLS come from AWS_ENDPOINT_URL, split the same way as
+      # common/duckdb_utils.py's _split_endpoint(): DuckDB wants host:port
+      # without a scheme, plus a separate TLS flag.
+      settings:
+        s3_endpoint: "{{ env_var('AWS_ENDPOINT_URL') | replace('https://', '') | replace('http://', '') }}"
+        s3_use_ssl: "{{ env_var('AWS_ENDPOINT_URL').startswith('https://') }}"
+        s3_url_style: path
+        s3_region: "{{ env_var('AWS_REGION', 'us-east-1') }}"
+        s3_access_key_id: "{{ env_var('AWS_ACCESS_KEY_ID') }}"
+        s3_secret_access_key: "{{ env_var('AWS_SECRET_ACCESS_KEY') }}"
+        unsafe_enable_version_guessing: true
+
+  target: dev

@@ -1,0 +1,147 @@
+# JMA Weather Forecast Pipeline — High-Level Design
+
+`src/orchestration/pl_jma_weather_forecast.py` — the ADF-like orchestrator for
+the JMA (気象庁) forecast. One entry point:
+
+| CLI command | Function | Purpose |
+|---|---|---|
+| `run-jma-orchestrator` | `run_jma_orchestrated_pipeline()` | One forward-moving run: fetch the newest issuance, load every pending snapshot, rebuild silver |
+
+Every step returns a `PipelineStepResult` carrying `name`, `status`
+(`success` / `skipped` / `failed`) and a `detail` string. The command's exit
+code is derived from the list, not from whether the process reached the end.
+The steps are persisted to `metadata.pipeline_run_log` under
+`pipeline_name = "jma_forecast"`, keyed by one `run_id` that every layer also
+stamps as `execution_id` on what it writes.
+
+Design background: `docs/plan_jma_weather_forecast.md`.
+
+---
+
+## 1. Orchestrated run (`run-jma-orchestrator`)
+
+```mermaid
+flowchart TD
+START(["run-jma-orchestrator"]) --> RAW
+RAW["1. source_to_raw<br/>JMAForecastScraper<br/>GET forecast/office.json, 10 offices"]
+RAW --> OFFICE{"each office"}
+OFFICE -->|"sha256 matches<br/>the manifest"| OSKIP(["skipped"])
+OFFICE -->|"new bytes"| OSAVE(["saved<br/>raw object + ingestion log row"])
+OFFICE -->|"HTTP, non-JSON<br/>or storage error"| OFAIL(["failed, other offices go on"])
+OSKIP --> RAWSTEP
+OSAVE --> RAWSTEP
+OFAIL --> RAWSTEP
+RAWSTEP{"fold into one step"}
+RAWSTEP -->|"any office failed"| RFAIL(["failed"])
+RAWSTEP -->|"none failed, one saved"| ROK(["success"])
+RAWSTEP -->|"all skipped"| RSKIP(["skipped"])
+RFAIL --> BRONZE
+ROK --> BRONZE
+RSKIP --> BRONZE
+BRONZE["2. raw_to_bronze<br/>every snapshot the ingestion log lists as pending<br/>one Iceberg append, one log rewrite"]
+BRONZE --> BRES{"result"}
+BRES -->|"exception, e.g. a snapshot<br/>that does not flatten"| BFAIL(["failed"])
+BRES -->|"0 rows, nothing pending"| BSKIP(["skipped"])
+BRES -->|"rows appended"| BOK(["success, rows=N"])
+BFAIL --> HOLD(["silver skipped:<br/>bronze failed"])
+BSKIP --> RANGE
+BOK --> SILVER
+RANGE{"silver range<br/>named?"}
+RANGE -->|"no"| SSKIP(["skipped:<br/>nothing new"])
+RANGE -->|"--from-date given"| SILVER
+SILVER["3. bronze_to_silver<br/>DuckDB iceberg_scan pivot<br/>PyIceberg window replace"]
+SILVER --> TABLES[/"silver.jma_forecast_daily<br/>silver.jma_forecast_pop<br/>silver.jma_forecast_temp<br/>silver.jma_area_mapping"/]
+TABLES --> VERIFY{"verify_jma_silver_writes"}
+VERIFY -->|"a forecast table wrote nothing,<br/>or the mapping is not 10 rows"| SFAIL(["failed"])
+VERIFY -->|"all four written"| SOK(["success"])
+HOLD --> LOG
+SSKIP --> LOG
+SFAIL --> LOG
+SOK --> LOG
+LOG["record_pipeline_run<br/>metadata.pipeline_run_log"]
+LOG --> DONE(["list of PipelineStepResult<br/>exit non-zero if any step failed"])
+classDef step fill:#2a78d6,stroke:#1a4d8f,color:#ffffff
+classDef ok fill:#1baf7a,stroke:#12805a,color:#ffffff
+classDef skip fill:#8a8a8a,stroke:#5c5c5c,color:#ffffff
+classDef bad fill:#eb6834,stroke:#a8461f,color:#ffffff
+classDef data fill:#f2f2f2,stroke:#999999,color:#222222
+class RAW,BRONZE,SILVER,LOG step
+class OSAVE,ROK,BOK,SOK,DONE ok
+class OSKIP,RSKIP,BSKIP,SSKIP,HOLD skip
+class OFAIL,RFAIL,BFAIL,SFAIL bad
+class OFFICE,RAWSTEP,BRES,RANGE,VERIFY,TABLES data
+```
+
+### What the diagram is saying
+
+**`skipped` is a normal outcome.** The API only ever serves the newest
+issuance, which stays the newest for about six hours, so most runs find
+unchanged bytes. A run that saves nothing, loads nothing and rebuilds nothing
+has done the right thing, and still writes its three step rows to the run log.
+
+**A failed office fails the step but not the run.** An issuance that is not
+fetched cannot be fetched later, so the step reports `failed` (and the exit
+code follows). The other offices' snapshots are already saved, so bronze still
+loads them.
+
+**Only a bronze failure holds silver back.** Bronze appends every pending
+snapshot in one transaction, so a snapshot that is not valid JSON stops all of
+them, and every later snapshot waits behind it. Nothing is quarantined or
+retried: the failed step's `detail` carries the error naming the object, and
+the non-zero exit is the alarm. Rebuilding silver from a bronze that is
+missing snapshots would hide the gap, so silver reports `skipped` instead.
+
+**Row steps record what they moved.** `raw_to_bronze` stores the rows it
+appended and `bronze_to_silver` the rows written across the four silver tables
+as `actual_row_count`, so the run log answers "how many rows reached silver"
+without opening the tables. `expected_row_count` stays unset: the JMA silver
+result carries no staged count to compare against (see the verification note
+below).
+
+**Silver runs when bronze gained rows, or a range is named.** Its default
+window is every `forecast_date` bronze holds (about 1.45M bronze rows a year,
+cheap to rescan), so there is no per-day scope to infer as in OCCTO.
+`--from-date` / `--to-date` / `--target-date` force a rebuild of that
+`forecast_date` window even when nothing new arrived, for example after a fix
+to the pivot SQL.
+
+**Silver is verified by what each table wrote.** `verify_silver_row_counts()`
+needs a staged count that the JMA silver result does not carry, so
+`verify_jma_silver_writes()` checks the outcome instead: `daily`, `pop` and
+`temp` must each have written rows, and the mapping (built from `JMA_OFFICES`,
+not from bronze) must hold exactly one row per office. A silver run that
+follows new bronze rows has no legitimate empty table.
+
+---
+
+## 2. Scheduling is not part of this command
+
+`.github/workflows/jma-forecast.yml` runs `scrape-jma-forecast` — **raw only** —
+every ten minutes for the two hours after each issuance. It does not run this
+orchestrator.
+
+The reason is the catalog. Bronze and silver go through the PyIceberg SQLite
+catalog, which is local state outside git (`configuration/iceberg/local_catalog/`).
+Running them in Actions would mean a `restore-catalog` before every run and a
+backup after it, and the CI copy and the WSL copy of the catalog could then
+diverge. That decision is deferred to its own issue; until then,
+`run-jma-orchestrator` is run by hand.
+
+Two consequences for whoever runs it:
+
+- **The scrape windows no longer matter.** Both the scheduled scrape and this
+  command rewrite `metadata/raw_ingestion_log.parquet`; since issue #210 every
+  rewrite is a conditional write that retries on a lost race, so overlapping
+  them loses no log row.
+- **Catching up is free.** Snapshots keep accumulating in raw while nobody runs
+  bronze, and the first run afterwards loads all of them (21 snapshots in one
+  append on 2026-11-02). Nothing is lost by running it late.
+
+---
+
+## Related documents
+
+- `docs/plan_jma_weather_forecast.md` — the decisions behind each layer, and the open items
+- `docs/architecture/pl_jepx_spot_price_design.md` — the orchestrator this one is modelled on
+- `docs/architecture/pipeline_flow.md` — stage contracts, source-agnostic
+- `docs/architecture/data_model.md` §4 — the bronze / silver tables this pipeline writes

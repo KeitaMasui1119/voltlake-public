@@ -1,0 +1,25 @@
+{
+    "recommendations": [
+        "charliermarsh.ruff",
+        "codezombiech.gitignore",
+        "github.copilot",
+        "github.copilot-chat",
+        "kevinrose.vsc-python-indent",
+        "mosapride.zenkaku",
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-toolsai.jupyter",
+        "njpwerner.autodocstring",
+        "oderwat.indent-rainbow",
+        "pkief.material-icon-theme",
+        "redhat.vscode-yaml",
+        "shardulm94.trailing-spaces",
+        "tamasfe.even-better-toml",
+        "usernamehw.errorlens",
+        "yzhang.markdown-all-in-one"
+    ],
+    "unwantedRecommendations": [
+        "VisualStudioExptTeam.vscodeintellicode",
+        "VisualStudioExptTeam.intellicode-api-usage-examples"
+    ]
+}

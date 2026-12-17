@@ -1,0 +1,16 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,plant_code,string,TRUE,TRUE,Plant code,,発電所コード,
+2,plant_name,string,TRUE,TRUE,"Plant name, trimmed; part of the unit, since two plants can share a plant code",,発電所名,
+3,unit_name,string,TRUE,TRUE,"Unit name, trimmed",,ユニット名,
+4,source_updated_at,timestamptz,TRUE,TRUE,When the publisher last updated this row (stored in UTC; published in JST),,最終更新日時,
+5,row_hash,string,TRUE,TRUE,Content hash from bronze; tells apart rows that share the four columns above,,row_hash,
+6,area_name,string,FALSE,TRUE,"Power area, lowercase English as in the JEPX tables",,エリア,Mapped from the Japanese name; an unknown name fails the run
+7,operator_name,string,FALSE,FALSE,Generation operator,,発電事業者,
+8,plant_type,string,FALSE,FALSE,Generation type as published,,発電形式,Blank becomes null
+9,authorized_output_kw,long,FALSE,FALSE,Authorized output (kW),,認可出力,
+10,next_authorized_output_kw,long,FALSE,FALSE,Authorized output after the change (kW),,認可出力（変更後）,Blank becomes null
+11,next_output_start_date,date,FALSE,FALSE,Date the changed output applies from,,適用開始日,Blank becomes null
+12,operation_start_date,date,FALSE,FALSE,Operation start date,,稼働開始日,"1900-01-01 means ""before records began"""
+13,operation_end_date,date,FALSE,FALSE,Operation end date,,稼働終了日,9999 years are kept as published
+14,version_no,int,FALSE,TRUE,"1 for the first row of a unit, counted by source_updated_at",,,A unit is plant_code + plant_name + unit_name
+15,is_latest_version,boolean,FALSE,TRUE,True for the newest row of a unit,,,"Recomputed on every run, so silver is rebuilt whole"

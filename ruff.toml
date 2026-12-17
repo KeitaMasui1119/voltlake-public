@@ -1,0 +1,117 @@
+# Exclude a variety of commonly ignored directories.
+force-exclude = true
+exclude = [
+    ".mcp.json",
+    ".bzr",
+    ".direnv",
+    ".eggs",
+    ".git",
+    ".git-rewrite",
+    ".hg",
+    ".ipynb_checkpoints",
+    ".mypy_cache",
+    ".nox",
+    ".pants.d",
+    ".pyenv",
+    ".pytest_cache",
+    ".pytype",
+    ".ruff_cache",
+    ".svn",
+    ".tox",
+    ".venv",
+    ".vscode",
+    "__pypackages__",
+    "_build",
+    "buck-out",
+    "build",
+    "dist",
+    "node_modules",
+    "site-packages",
+    "venv",
+    "*.ipynb",
+    "notebooks"
+]
+
+# Same as Black.
+line-length = 88
+indent-width = 4
+
+# Assume Python 3.14, the version in .python-version. It moves by hand, not by
+# Renovate: 3.15 waits until PyIceberg, Polars and DuckDB all ship wheels for it.
+target-version = "py314"
+
+
+[lint]
+# Enable Pyflakes (`F`) and a subset of the pycodestyle (`E`)  codes by default.
+select = [
+    "E",   # 基本スタイル・構文
+    "F",   # バグ系(未使用変数など)
+    "W",   # warning
+    "I",   # import整形
+    "B",   # bugger(バグ寄り)
+    "UP",  # 古い構文の警告
+    "PTH", # pathlib優先
+    "SIM", # 簡約
+    "RUF",  # ruff固有(unused noqa/mutable default等)
+    "S",    # bandit移植(セキュリティ)
+    "C90",  # 複雑度(ECC code-review.md のネスト上限に対応)
+]
+ignore = [
+    "D",
+    "T201",
+    "COM812",
+    "COM819",
+    "E111",
+    "E114",
+    "E117",
+    "ISC001",
+    "ISC002",
+    "PLC0415",
+    "Q000",
+    "Q001",
+    "Q002",
+    "Q003",
+    "W191",
+    # 全角括弧・チルダはダッシュボードのラベル等で意図的に使う。
+    # 日本語文脈では ASCII 版と混同する余地がないので false positive として無効化。
+    "RUF001", # String contains ambiguous fullwidth
+    "RUF003", # Comment contains ambiguous fullwidth
+    # S608 は silver/gold の DuckDB クエリ 45 箇所を一律に指摘する。いずれも
+    # Iceberg のテーブル名や列名を f-string で埋める形で、値は schema CSV と
+    # 会計年度などのバインド済みリテラルのみ。外部入力が SQL に到達する経路が
+    # ないため、ルールごと無効化して残り (S101/S103/S603 等) を有効に保つ。
+    # 唯一の例外は CLI から渡るテーブルの location で、iceberg_scan('...') は
+    # 必ず common/duckdb_utils.iceberg_scan_relation() で組み、素朴な s3:// パス
+    # 以外を拒否する (issue #175)。それ以外の経路が生まれた場合はここを外して
+    # 個別に噛み砕くこと。
+    "S608", # Possible SQL injection via string-based query construction
+]
+
+# Allow fix for all enabled rules (when `--fix`) is provided.
+fixable = ["ALL"]
+unfixable = []
+
+# Allow unused variables when underscore-prefixed.
+dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
+
+[format]
+# Like Black, use double quotes for strings.
+quote-style = "double"
+
+# Like Black, indent with spaces, rather than tabs.
+indent-style = "space"
+
+# Like Black, respect magic trailing commas.
+skip-magic-trailing-comma = false
+
+# Like Black, automatically detect the appropriate line ending.
+line-ending = "auto"
+
+[lint.mccabe]
+# ruff の既定値と同じだが明示しておく。ECC code-review.md はネスト 4 段までを
+# 求めており、10 を超える関数はたいていそこに触れている。
+max-complexity = 10
+
+[lint.per-file-ignores]
+# Ignore all directories named `tests`.
+"tests/**" = ["INP001", "S101"]

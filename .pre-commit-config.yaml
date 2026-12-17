@@ -1,0 +1,94 @@
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: end-of-file-fixer
+        name: End of file fixer
+        description: "Ensure files end with a newline"
+
+      - id: check-json
+        name: Check JSON
+        description: "Check that JSON files are valid"
+        # Editor settings are JSONC by design -- Zed and VS Code both accept
+        # comments, and this repo keeps the reasoning for a setting next to it.
+        # check-json is a strict parser, so it would reject exactly the
+        # annotations that make those files worth reading.
+        exclude: ^\.(zed|vscode)/.*\.json$
+
+      - id: check-toml
+        name: Check TOML
+        description: "Check that TOML files are valid"
+
+      - id: check-xml
+        name: Check XML
+        description: "Check that XML files are valid"
+
+      - id: check-yaml
+        name: Check YAML
+        description: "Check that YAML files are valid"
+
+      - id: detect-private-key
+        name: Detect private key
+        description: "Detect private keys in files"
+
+      - id: trailing-whitespace
+        name: Trailing whitespace
+        description: "Remove trailing whitespace from files"
+
+  # Keeps cell outputs (tables, plots, any credentials echoed by accident) out
+  # of commits. Applies to files pre-commit is given, so a notebook with
+  # deliberately recorded outputs is only stripped when it is edited.
+  - repo: https://github.com/kynan/nbstripout
+    rev: 0.9.2
+    hooks:
+      - id: nbstripout
+        name: Strip notebook outputs
+        files: ^notebooks/
+
+  # Keep this rev in step with the `ruff` pin in pyproject.toml. pre-commit runs
+  # ruff from its own isolated environment, so a drift here means the hook and
+  # `uv run ruff` (what CI uses) enforce different rules -- commits pass locally
+  # and fail in CI, or the reverse.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.3
+    hooks:
+      - id: ruff
+        name: Ruff check
+        description: "Run 'ruff check' for extremely fast Python linting"
+        args: [--fix, --exclude, "*.ipynb", --exclude, "notebooks"]
+
+      - id: ruff-format
+        name: Ruff format
+        description: "Run 'ruff format' for extremely fast Python formatting"
+        args: [--exclude, "*.ipynb", --exclude, "notebooks"]
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+        name: Actionlint
+        description: "Lint GitHub Actions workflow files"
+
+  - repo: local
+    hooks:
+      - id: pyright
+        name: Pyright
+        description: "Run pyright for static type checking"
+        entry: uv run pyright
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      - id: pytest
+        name: Pytest (unit tests)
+        description: "Run unit tests. Manual stage only."
+        entry: uv run pytest -m "not integration"
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [manual]
+
+ci:
+  autoupdate_schedule: weekly

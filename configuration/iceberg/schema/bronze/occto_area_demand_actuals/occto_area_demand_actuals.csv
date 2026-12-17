@@ -1,0 +1,14 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,target_date,string,TRUE,TRUE,"Target date, ISO (YYYY-MM-DD), normalized from the source's YYYY/MM/DD",,年月日,
+2,time_slot,string,TRUE,TRUE,"Hourly slot (00:00~01:00 .. 23:00~24:00) or a daily summary (日電力量(MWh) / 日最大電力(MW)), NFKC-normalized",,時間帯,"The source writes the hour range with a full-width ～"
+3,hokkaido,string,FALSE,FALSE,"北海道: hourly energy (MWh), or the daily summary the time_slot names, as published",,北海道,
+4,tohoku,string,FALSE,FALSE,"東北: hourly energy (MWh), or the daily summary the time_slot names, as published",,東北,
+5,tokyo,string,FALSE,FALSE,"東京: hourly energy (MWh), or the daily summary the time_slot names, as published",,東京,
+6,chubu,string,FALSE,FALSE,"中部: hourly energy (MWh), or the daily summary the time_slot names, as published",,中部,
+7,hokuriku,string,FALSE,FALSE,"北陸: hourly energy (MWh), or the daily summary the time_slot names, as published",,北陸,
+8,kansai,string,FALSE,FALSE,"関西: hourly energy (MWh), or the daily summary the time_slot names, as published",,関西,
+9,chugoku,string,FALSE,FALSE,"中国: hourly energy (MWh), or the daily summary the time_slot names, as published",,中国,
+10,shikoku,string,FALSE,FALSE,"四国: hourly energy (MWh), or the daily summary the time_slot names, as published",,四国,
+11,kyushu,string,FALSE,FALSE,"九州: hourly energy (MWh), or the daily summary the time_slot names, as published",,九州,
+12,okinawa,string,FALSE,FALSE,"沖縄: hourly energy (MWh), or the daily summary the time_slot names, as published",,沖縄,
+13,ten_area_total,string,FALSE,FALSE,"10エリア計: the ten areas' total, as published",,１０エリア計,Not carried to silver

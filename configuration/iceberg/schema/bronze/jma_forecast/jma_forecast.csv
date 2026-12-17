@@ -1,0 +1,12 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,office_code,string,TRUE,TRUE,"JMA forecast office code, e.g. 130000",,office_code,Read from the raw object key (office=<code>); the JSON body does not carry it.
+2,report_datetime,string,TRUE,TRUE,"Issuance time of the block, e.g. 2026-10-31T05:00:00+09:00",,report_datetime,"Per block, not per snapshot: a 05:00 snapshot's weekly block is still the previous day's 17:00 issuance."
+3,block_index,string,TRUE,TRUE,Index of the top-level block: 0 = short-term forecast / 1 = weekly forecast,,block_index,
+4,series_index,string,TRUE,TRUE,Index of the timeSeries entry within the block,,series_index,'normal' for the tempAverage / precipAverage normals rows.
+5,area_code,string,TRUE,TRUE,Area code: class10 forecast area or AMeDAS station number,,area_code,
+6,element_name,string,TRUE,TRUE,"Element key, e.g. weathers / pops / tempsMax",,element_name,"Normals are '<key>.<field>', e.g. tempAverage.min."
+7,time_index,string,TRUE,TRUE,Index into the series' timeDefines,,time_index,'' for rows with no time axis (normals).
+8,time_define,string,FALSE,FALSE,"Time step the value applies to, e.g. 2026-11-01T00:00:00+09:00",,time_define,Null when the row has no time axis or the element list is longer than timeDefines.
+9,area_name,string,FALSE,FALSE,"Area name, e.g. 東京地方",,area_name,
+10,value,string,FALSE,FALSE,Value as published,,value,"Kept as published: '' stays '' (the weekly forecast's first day), JSON null stays null, and a non-string is stored as its JSON text."
+11,publishing_office,string,FALSE,FALSE,"Publishing office name, e.g. 気象庁",,publishing_office,

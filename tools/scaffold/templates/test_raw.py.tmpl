@@ -1,0 +1,174 @@
+"""Unit tests for the $dataset source-to-raw scraping workflow.
+
+A plain GET keyed by calendar year, so the snapshot/manifest pattern mirrors
+JEPX's year-keyed one. The storage client and the HTTP session are mocks, so
+nothing here touches the network or a bucket.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import inspect
+import json
+from datetime import datetime
+from unittest.mock import MagicMock
+
+import pytest
+
+from common.http_scraper import UnexpectedHtmlResponseError
+from pipeline.raw.source_to_raw_$dataset import (
+    DOWNLOAD_URL_TEMPLATE,
+    FILE_NAME_TEMPLATE,
+    ${class_prefix}ScrapedRawObject,
+    ${class_prefix}Scraper,
+    _resolve_manifest_key,
+    run_source_to_raw_$dataset,
+)
+
+CSV_BODY = "UPDATE line\r\nDATE,TIME,value\r\n2026/1/1,0:00,1".encode("$encoding")
+
+
+def _mock_session_returning(body: bytes = CSV_BODY) -> MagicMock:
+    session = MagicMock()
+    response = MagicMock()
+    response.content = body
+    response.raise_for_status.return_value = None
+    session.request.return_value = response
+    return session
+
+
+def test_build_request_is_a_plain_get_to_the_year_keyed_url():
+    scraper = ${class_prefix}Scraper()
+
+    spec = scraper.build_request(datetime(2026, 1, 1))
+
+    assert spec.method == "GET"
+    assert spec.url == DOWNLOAD_URL_TEMPLATE.format(year=2026)
+
+
+def test_scrape_returns_body_and_year_keyed_file_name():
+    scraper = ${class_prefix}Scraper(session=_mock_session_returning())
+
+    scraped = scraper.scrape(2026)
+
+    assert isinstance(scraped, ${class_prefix}ScrapedRawObject)
+    assert scraped.file_name == FILE_NAME_TEMPLATE.format(year=2026)
+    assert scraped.body == CSV_BODY
+
+
+def test_scrape_makes_exactly_one_download_request():
+    session = _mock_session_returning()
+    scraper = ${class_prefix}Scraper(session=session)
+
+    scraper.scrape(2026)
+
+    session.get.assert_not_called()
+    session.post.assert_not_called()
+    session.request.assert_called_once()
+
+
+def _make_scraper(body: bytes = CSV_BODY) -> MagicMock:
+    scraper = MagicMock()
+    scraper.scrape.return_value = ${class_prefix}ScrapedRawObject(
+        file_name=FILE_NAME_TEMPLATE.format(year=2026),
+        body=body,
+    )
+    return scraper
+
+
+def _make_storage(manifest_body: bytes | None = None) -> MagicMock:
+    client = MagicMock()
+
+    def _get_object_or_none(bucket_name: str, object_name: str) -> bytes | None:
+        if object_name == _resolve_manifest_key(2026):
+            return manifest_body
+        return None
+
+    client.get_object_or_none.side_effect = _get_object_or_none
+    return client
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def test_first_run_saves_snapshot():
+    result = run_source_to_raw_$dataset(
+        storage_client=_make_storage(manifest_body=None),
+        scraper=_make_scraper(),
+        bucket_name="test-bucket",
+        year=2026,
+    )
+
+    assert result.skipped is False
+    assert result.sha256 == _sha256(CSV_BODY)
+    assert result.snapshot_prefix is not None
+    assert "year=2026" in result.snapshot_prefix
+    assert "ingested_at=" in result.snapshot_prefix
+
+
+def test_unchanged_content_skips_upload():
+    manifest = json.dumps({"sha256": _sha256(CSV_BODY)}).encode()
+    storage = _make_storage(manifest_body=manifest)
+
+    result = run_source_to_raw_$dataset(
+        storage_client=storage,
+        scraper=_make_scraper(),
+        bucket_name="test-bucket",
+        year=2026,
+    )
+
+    assert result.skipped is True
+    assert result.snapshot_prefix is None
+    storage.upload_bytes.assert_not_called()
+
+
+def test_changed_content_saves_new_snapshot():
+    old_manifest = json.dumps({"sha256": "old_hash_value"}).encode()
+    storage = _make_storage(manifest_body=old_manifest)
+
+    result = run_source_to_raw_$dataset(
+        storage_client=storage,
+        scraper=_make_scraper(),
+        bucket_name="test-bucket",
+        year=2026,
+    )
+
+    assert result.skipped is False
+    # the file, metadata.json, the manifest and the ingestion log
+    assert storage.upload_bytes.call_count == 4
+
+
+# An error or "no data" page served with 200 instead of the file (issue #167).
+HTML_PAGE = (
+    b'<!DOCTYPE html>\n<html lang="ja"><head><title>Error</title></head>'
+    b"<body>ready</body></html>"
+)
+
+
+def test_scrape_rejects_html_page_returned_instead_of_the_file():
+    scraper = ${class_prefix}Scraper(session=_mock_session_returning(HTML_PAGE))
+
+    with pytest.raises(UnexpectedHtmlResponseError, match="year=2026"):
+        scraper.scrape(2026)
+
+
+def test_run_saves_nothing_when_the_source_returns_html():
+    scraper = ${class_prefix}Scraper(session=_mock_session_returning(HTML_PAGE))
+    storage = _make_storage(manifest_body=None)
+
+    with pytest.raises(UnexpectedHtmlResponseError):
+        run_source_to_raw_$dataset(
+            storage_client=storage,
+            scraper=scraper,
+            bucket_name="test-bucket",
+            year=2026,
+        )
+
+    storage.upload_bytes.assert_not_called()
+
+
+def test_the_bucket_is_chosen_by_the_caller_not_defaulted():
+    parameter = inspect.signature(run_source_to_raw_$dataset).parameters["bucket_name"]
+
+    assert parameter.default is inspect.Parameter.empty

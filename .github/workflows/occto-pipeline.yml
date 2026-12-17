@@ -1,0 +1,148 @@
+name: OCCTO pipeline
+
+# Collects OCCTO's unit generation actuals every day, raw to silver. A day's
+# file stays published, so a missed run loses nothing: each run re-covers the
+# last seven days, and days already fetched are skipped at raw. Until this job
+# existed the pipeline was run by hand and dev held a few scattered days.
+# Design: docs/design/occto-scheduled-pipeline.md.
+#
+# Runs against the dev bucket with the DEV_R2_* secrets, like the JEPX job. The
+# Iceberg catalog DB is local state, so the job restores it from the newest
+# backup first; the CLI backs it up again after the orchestrator writes to it.
+
+on:
+  schedule:
+    # 16:40 JST. OCCTO publishes the previous day at about 15:30 JST. Clear of
+    # the JEPX runs (13:20 / 21:20 JST), which share the concurrency group
+    # below. If the previous day is not out yet the run fails after taking the
+    # six days before it to bronze (silver runs once, at the end, so it waits),
+    # and the next day's run fetches that day and rebuilds silver. Do not run
+    # OCCTO commands by hand within 30 minutes of this time: the WSL and CI
+    # copies of the catalog would collide.
+    - cron: "40 7 * * *"
+  workflow_dispatch:
+    inputs:
+      from_date:
+        description: "First target date, YYYY-MM-DD (default: 6 days before to_date)"
+        required: false
+        default: ""
+      to_date:
+        description: "Last target date, YYYY-MM-DD (default: the newest published day -- yesterday, JST, or the day before when run before 15:30 JST)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  # Shared with every workflow that restores and backs up the dlh_dev catalog
+  # DB (see jepx-pipeline.yml): two such runs at once would erase one's catalog
+  # updates.
+  group: dlh-dev-catalog
+  cancel-in-progress: false
+
+env:
+  # Stated rather than left to the stage 1 default, so stage 2 (an unset
+  # VOLTLAKE_CATALOG is an error) needs no change here.
+  VOLTLAKE_CATALOG: dlh_dev
+
+jobs:
+  pipeline:
+    name: OCCTO raw to silver (R2 dev)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The secrets are set on the steps that use them, not on the job: the token
+    # can write to the dev bucket, and checkout and setup-uv (third-party
+    # code) have no need to see it.
+    steps:
+      - name: Require the R2 secrets
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+        run: |
+          missing=()
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secrets not set: ${missing[*]}"
+            exit 1
+          fi
+      - name: Resolve the target dates
+        id: dates
+        # Inputs pass through env, never straight into the script, and must be
+        # plain dates before they reach the command line.
+        env:
+          FROM_INPUT: ${{ inputs.from_date }}
+          TO_INPUT: ${{ inputs.to_date }}
+        #
+        # The default last date is the newest day OCCTO has published: it puts a
+        # day out at about 15:30 JST the following day, so before 15:30 JST that
+        # is the day before yesterday, not yesterday. A dispatch at 02:00 JST
+        # with no inputs asked for an unpublished day and failed (2026-11-29).
+        # The default first date keeps the window at seven days.
+        run: |
+          is_date() {
+            [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && date -d "$1" >/dev/null 2>&1
+          }
+          today_jst=$(TZ=Asia/Tokyo date +%F)
+          if [ "$(TZ=Asia/Tokyo date +%H%M)" -lt 1530 ]; then
+            newest_published=$(date -d "$today_jst -2 days" +%F)
+          else
+            newest_published=$(date -d "$today_jst -1 day" +%F)
+          fi
+          to="${TO_INPUT:-$newest_published}"
+          if ! is_date "$to"; then
+            echo "::error::Not a YYYY-MM-DD date: $to"
+            exit 1
+          fi
+          from="${FROM_INPUT:-$(date -d "$to -6 days" +%F)}"
+          if ! is_date "$from"; then
+            echo "::error::Not a YYYY-MM-DD date: $from"
+            exit 1
+          fi
+          if [[ "$from" > "$to" ]]; then
+            echo "::error::from_date ($from) is after to_date ($to)"
+            exit 1
+          fi
+          echo "from=$from" >> "$GITHUB_OUTPUT"
+          echo "to=$to" >> "$GITHUB_OUTPUT"
+          echo "Target dates: $from .. $to"
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - name: Restore the catalog DB
+        id: restore
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py restore-catalog
+      - name: Raw, bronze and silver
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          FROM_DATE: ${{ steps.dates.outputs.from }}
+          TO_DATE: ${{ steps.dates.outputs.to }}
+        run: >-
+          uv run --locked python src/main.py run-occto-orchestrator
+          --target-date "$FROM_DATE" --to-date "$TO_DATE"
+      - name: Back up the catalog DB
+        # Also after a failed step: the orchestrator may have written some
+        # days before it failed, and the backup must not fall behind storage.
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py backup-catalog
+      - name: Check the R2 token's expiry
+        # Last, after the pipeline and the catalog backup: from two weeks before
+        # the DEV_R2_* token expires this fails the run, and GitHub's failure
+        # email is the reminder. The date lives in the action (issue #169).
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/check-r2-token-expiry

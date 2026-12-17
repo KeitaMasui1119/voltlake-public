@@ -1,0 +1,23 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,target_date,string,TRUE,TRUE,"Target date, ISO (YYYY-MM-DD), normalized from the source's unpadded DATE",,DATE,
+2,target_time,string,TRUE,TRUE,"Start of the 30-minute slot, HH:MM, normalized from the source's TIME",,TIME,
+3,demand_mw,string,FALSE,FALSE,"エリア需要 (MW, 30-minute average), as published",,エリア需要,
+4,nuclear_mw,string,FALSE,FALSE,"原子力 (MW, 30-minute average), as published",,原子力,
+5,thermal_lng_mw,string,FALSE,FALSE,"火力(LNG) (MW, 30-minute average), as published",,火力(LNG),
+6,thermal_coal_mw,string,FALSE,FALSE,"火力(石炭) (MW, 30-minute average), as published",,火力(石炭),
+7,thermal_oil_mw,string,FALSE,FALSE,"火力(石油) (MW, 30-minute average), as published",,火力(石油),
+8,thermal_other_mw,string,FALSE,FALSE,"火力(その他) (MW, 30-minute average), as published",,火力(その他),
+9,thermal_curtailment_mw,string,FALSE,FALSE,"火力出力制御量 (MW, 30-minute average), as published",,火力出力制御量,Column added by some companies in 2026; null in files without it
+10,hydro_mw,string,FALSE,FALSE,"水力 (MW, 30-minute average), as published",,水力,
+11,geothermal_mw,string,FALSE,FALSE,"地熱 (MW, 30-minute average), as published",,地熱,
+12,biomass_mw,string,FALSE,FALSE,"バイオマス (MW, 30-minute average), as published",,バイオマス,
+13,biomass_curtailment_mw,string,FALSE,FALSE,"バイオマス出力制御量 (MW, 30-minute average), as published",,バイオマス出力制御量,Column added by some companies in 2026; null in files without it
+14,solar_mw,string,FALSE,FALSE,"太陽光発電実績 (MW, 30-minute average), as published",,太陽光発電実績,
+15,solar_curtailment_mw,string,FALSE,FALSE,"太陽光出力制御量 (MW, 30-minute average), as published",,太陽光出力制御量,
+16,wind_mw,string,FALSE,FALSE,"風力発電実績 (MW, 30-minute average), as published",,風力発電実績,
+17,wind_curtailment_mw,string,FALSE,FALSE,"風力出力制御量 (MW, 30-minute average), as published",,風力出力制御量,
+18,pumped_storage_mw,string,FALSE,FALSE,"揚水 (MW, 30-minute average), as published",,揚水,
+19,battery_mw,string,FALSE,FALSE,"蓄電池 (MW, 30-minute average), as published",,蓄電池,
+20,interconnection_mw,string,FALSE,FALSE,"連系線 (MW, 30-minute average), as published",,連系線,
+21,other_mw,string,FALSE,FALSE,"その他 (MW, 30-minute average), as published",,その他,
+22,total_mw,string,FALSE,FALSE,"合計 (MW, 30-minute average), as published",,合計,

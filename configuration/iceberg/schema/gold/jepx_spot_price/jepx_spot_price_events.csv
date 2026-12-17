@@ -1,0 +1,12 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,delivery_date,date,TRUE,TRUE,Business delivery date the event falls in; an event never crosses midnight,,受渡日,
+2,area_name,string,TRUE,TRUE,"Area name(hokkaido, tohoku, tokyo, chubu, hokuriku, kansai, chugoku, shikoku, kyushu)",,エリア名,
+3,event_type,string,TRUE,TRUE,SPIKE (area price at or above the spike threshold) or FLOOR (at or below the price floor),,イベント種別,
+4,start_time_code,int,TRUE,TRUE,First time code of the event (1-48),,開始時刻コード,
+5,end_time_code,int,FALSE,TRUE,Last time code of the event (1-48),,終了時刻コード,
+6,start_datetime,timestamptz,FALSE,TRUE,Start of the first slot in UTC,,開始日時,
+7,end_datetime,timestamptz,FALSE,TRUE,End of the last slot in UTC (that slot's start plus 30 minutes),,終了日時,
+8,duration_time_codes,int,FALSE,TRUE,Number of consecutive time codes in the event,,継続コマ数,
+9,peak_price,decimal,FALSE,FALSE,Highest area price of a SPIKE or lowest of a FLOOR event (Yen/kWh),,ピーク価格(円/kWh),
+10,avg_price,decimal,FALSE,FALSE,Mean area price over the event (Yen/kWh),,平均エリア価格(円/kWh),
+11,threshold_price,decimal,FALSE,FALSE,The threshold the event was detected against (Yen/kWh),,検出閾値(円/kWh),

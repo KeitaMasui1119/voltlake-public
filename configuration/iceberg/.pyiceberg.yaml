@@ -1,0 +1,22 @@
+# Machine-independent catalog settings only. common/iceberg/catalog.py's
+# build_catalog_properties() adds the rest at load time:
+#   uri          -> sqlite:///<repo>/configuration/iceberg/local_catalog/<name>.db
+#                   (local state, not in git)
+#   s3.endpoint  -> $AWS_ENDPOINT_URL (R2 today; required)
+#   s3.region    -> $AWS_REGION (default us-east-1, which R2 treats as auto)
+#
+# Two catalogs, one per environment (docs/design/dev-prd-environment-separation.md).
+# The catalog is the only switch (VOLTLAKE_CATALOG): the bucket, table locations
+# and catalog backups are all derived from its warehouse, so the two cannot
+# disagree. `dlh_dev` is named for history -- it is the production catalog
+# (the bucket is `jp-power-grid-dev`, kept because Iceberg metadata holds
+# absolute s3:// paths and cannot be renamed); `dlh_sandbox` is the dev one.
+catalog:
+  dlh_dev:
+    type: sql
+    warehouse: s3://jp-power-grid-dev
+    s3.path-style-access: "true"
+  dlh_sandbox:
+    type: sql
+    warehouse: s3://jp-power-grid-sandbox
+    s3.path-style-access: "true"

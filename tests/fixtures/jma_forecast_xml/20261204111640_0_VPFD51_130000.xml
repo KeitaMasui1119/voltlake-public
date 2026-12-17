@@ -1,0 +1,1105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Report xmlns="http://xml.kishou.go.jp/jmaxml1/" xmlns:jmx="http://xml.kishou.go.jp/jmaxml1/" xmlns:jmx_add="http://xml.kishou.go.jp/jmaxml1/addition1/">
+<Control>
+<Title>府県天気予報（Ｒ１）</Title>
+<DateTime>2026-12-04T11:16:39Z</DateTime>
+<Status>通常</Status>
+<EditorialOffice>気象庁本庁</EditorialOffice>
+<PublishingOffice>気象庁</PublishingOffice>
+</Control>
+<Head xmlns="http://xml.kishou.go.jp/jmaxml1/informationBasis1/">
+<Title>東京都府県天気予報</Title>
+<ReportDateTime>2026-12-04T20:00:00+09:00</ReportDateTime>
+<TargetDateTime>2026-12-04T20:00:00+09:00</TargetDateTime>
+<TargetDuration>P2DT4H</TargetDuration>
+<EventID/>
+<InfoType>発表</InfoType>
+<Serial/>
+<InfoKind>府県天気予報</InfoKind>
+<InfoKindVersion>1.0_1</InfoKindVersion>
+<Headline>
+<Text/>
+</Headline>
+</Head>
+<Body xmlns="http://xml.kishou.go.jp/jmaxml1/body/meteorology1/" xmlns:jmx_eb="http://xml.kishou.go.jp/jmaxml1/elementBasis1/">
+<MeteorologicalInfos type="区域予報">
+<TimeSeriesInfo>
+<TimeDefines>
+<TimeDefine timeId="1">
+<DateTime>2026-12-04T17:00:00+09:00</DateTime>
+<Duration>PT7H</Duration>
+<Name>今夜</Name>
+</TimeDefine>
+<TimeDefine timeId="2">
+<DateTime>2026-12-05T00:00:00+09:00</DateTime>
+<Duration>P1D</Duration>
+<Name>明日</Name>
+</TimeDefine>
+<TimeDefine timeId="3">
+<DateTime>2026-12-06T00:00:00+09:00</DateTime>
+<Duration>P1D</Duration>
+<Name>明後日</Name>
+</TimeDefine>
+</TimeDefines>
+<Item>
+<Kind>
+<Property>
+<Type>天気</Type>
+<DetailForecast>
+<WeatherForecastPart refID="1">
+<Sentence>晴れ</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">晴れ</jmx_eb:Weather>
+</Base>
+</WeatherForecastPart>
+<WeatherForecastPart refID="2">
+<Sentence>晴れ</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">晴れ</jmx_eb:Weather>
+</Base>
+</WeatherForecastPart>
+<WeatherForecastPart refID="3">
+<Sentence>くもり　一時　雨</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">くもり</jmx_eb:Weather>
+</Base>
+<Temporary>
+<TimeModifier>一時</TimeModifier>
+<jmx_eb:Weather type="天気">雨</jmx_eb:Weather>
+</Temporary>
+</WeatherForecastPart>
+</DetailForecast>
+<WeatherPart>
+<jmx_eb:Weather refID="1" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="2" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="3" type="天気">くもり一時雨</jmx_eb:Weather>
+</WeatherPart>
+<WeatherCodePart>
+<jmx_eb:WeatherCode refID="1" type="天気予報用テロップ番号">100</jmx_eb:WeatherCode>
+<jmx_eb:WeatherCode refID="2" type="天気予報用テロップ番号">100</jmx_eb:WeatherCode>
+<jmx_eb:WeatherCode refID="3" type="天気予報用テロップ番号">202</jmx_eb:WeatherCode>
+</WeatherCodePart>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>風</Type>
+<DetailForecast>
+<WindForecastPart refID="1">
+<Sentence>南の風　後　南西の風　２３区西部　では　南の風　やや強く</Sentence>
+<Base>
+<jmx_eb:WindDirection description="南の風" type="風向" unit="８方位漢字">南</jmx_eb:WindDirection>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WindDirection description="南西の風" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+</Becoming>
+<SubArea>
+<AreaName>２３区西部</AreaName>
+<Base>
+<jmx_eb:WindDirection condition="やや強く" description="南の風　やや強く" type="風向" unit="８方位漢字">南</jmx_eb:WindDirection>
+</Base>
+</SubArea>
+</WindForecastPart>
+<WindForecastPart refID="2">
+<Sentence>北の風　日中　南東の風</Sentence>
+<Base>
+<jmx_eb:WindDirection description="北の風" type="風向" unit="８方位漢字">北</jmx_eb:WindDirection>
+</Base>
+<Temporary>
+<TimeModifier>日中</TimeModifier>
+<jmx_eb:WindDirection description="南東の風" type="風向" unit="８方位漢字">南東</jmx_eb:WindDirection>
+</Temporary>
+</WindForecastPart>
+<WindForecastPart refID="3">
+<Sentence>南の風　やや強く　後　北の風</Sentence>
+<Base>
+<jmx_eb:WindDirection condition="やや強く" description="南の風　やや強く" type="風向" unit="８方位漢字">南</jmx_eb:WindDirection>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WindDirection description="北の風" type="風向" unit="８方位漢字">北</jmx_eb:WindDirection>
+</Becoming>
+</WindForecastPart>
+</DetailForecast>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>波</Type>
+<DetailForecast>
+<WaveHeightForecastPart refID="1">
+<Sentence>１メートル　後　０．５メートル</Sentence>
+<Base>
+<jmx_eb:WaveHeight description="１メートル" type="波高" unit="m">1.0</jmx_eb:WaveHeight>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WaveHeight description="５０センチ" type="波高" unit="m">0.5</jmx_eb:WaveHeight>
+</Becoming>
+</WaveHeightForecastPart>
+<WaveHeightForecastPart refID="2">
+<Sentence>０．５メートル</Sentence>
+<Base>
+<jmx_eb:WaveHeight description="５０センチ" type="波高" unit="m">0.5</jmx_eb:WaveHeight>
+</Base>
+</WaveHeightForecastPart>
+<WaveHeightForecastPart refID="3">
+<Sentence>１メートル　後　０．５メートル</Sentence>
+<Base>
+<jmx_eb:WaveHeight description="１メートル" type="波高" unit="m">1.0</jmx_eb:WaveHeight>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WaveHeight description="５０センチ" type="波高" unit="m">0.5</jmx_eb:WaveHeight>
+</Becoming>
+</WaveHeightForecastPart>
+</DetailForecast>
+</Property>
+</Kind>
+<Area>
+<Name>東京地方</Name>
+<Code>130010</Code>
+</Area>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>天気</Type>
+<DetailForecast>
+<WeatherForecastPart refID="1">
+<Sentence>晴れ</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">晴れ</jmx_eb:Weather>
+</Base>
+</WeatherForecastPart>
+<WeatherForecastPart refID="2">
+<Sentence>晴れ</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">晴れ</jmx_eb:Weather>
+</Base>
+</WeatherForecastPart>
+<WeatherForecastPart refID="3">
+<Sentence>くもり　一時　雨</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">くもり</jmx_eb:Weather>
+</Base>
+<Temporary>
+<TimeModifier>一時</TimeModifier>
+<jmx_eb:Weather type="天気">雨</jmx_eb:Weather>
+</Temporary>
+</WeatherForecastPart>
+</DetailForecast>
+<WeatherPart>
+<jmx_eb:Weather refID="1" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="2" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="3" type="天気">くもり一時雨</jmx_eb:Weather>
+</WeatherPart>
+<WeatherCodePart>
+<jmx_eb:WeatherCode refID="1" type="天気予報用テロップ番号">100</jmx_eb:WeatherCode>
+<jmx_eb:WeatherCode refID="2" type="天気予報用テロップ番号">100</jmx_eb:WeatherCode>
+<jmx_eb:WeatherCode refID="3" type="天気予報用テロップ番号">202</jmx_eb:WeatherCode>
+</WeatherCodePart>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>風</Type>
+<DetailForecast>
+<WindForecastPart refID="1">
+<Sentence>南西の風　やや強く　後　強く</Sentence>
+<Base>
+<jmx_eb:WindDirection condition="やや強く" description="南西の風　やや強く" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WindDirection condition="強く" description="南西の風　強く" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+</Becoming>
+</WindForecastPart>
+<WindForecastPart refID="2">
+<Sentence>南西の風　強く　後　西の風</Sentence>
+<Base>
+<jmx_eb:WindDirection condition="強く" description="南西の風　強く" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WindDirection description="西の風" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+</Becoming>
+</WindForecastPart>
+<WindForecastPart refID="3">
+<Sentence>南西の風　やや強く　後　強く</Sentence>
+<Base>
+<jmx_eb:WindDirection condition="やや強く" description="南西の風　やや強く" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WindDirection condition="強く" description="南西の風　強く" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+</Becoming>
+</WindForecastPart>
+</DetailForecast>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>波</Type>
+<DetailForecast>
+<WaveHeightForecastPart refID="1">
+<Sentence>１．５メートル　後　２メートル</Sentence>
+<Base>
+<jmx_eb:WaveHeight description="１メートル５０センチ" type="波高" unit="m">1.5</jmx_eb:WaveHeight>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WaveHeight description="２メートル" type="波高" unit="m">2.0</jmx_eb:WaveHeight>
+</Becoming>
+</WaveHeightForecastPart>
+<WaveHeightForecastPart refID="2">
+<Sentence>２．５メートル　後　１．５メートル</Sentence>
+<Base>
+<jmx_eb:WaveHeight description="２メートル５０センチ" type="波高" unit="m">2.5</jmx_eb:WaveHeight>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WaveHeight description="１メートル５０センチ" type="波高" unit="m">1.5</jmx_eb:WaveHeight>
+</Becoming>
+</WaveHeightForecastPart>
+<WaveHeightForecastPart refID="3">
+<Sentence>１．５メートル　後　３メートル</Sentence>
+<Base>
+<jmx_eb:WaveHeight description="１メートル５０センチ" type="波高" unit="m">1.5</jmx_eb:WaveHeight>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WaveHeight description="３メートル" type="波高" unit="m">3.0</jmx_eb:WaveHeight>
+</Becoming>
+</WaveHeightForecastPart>
+</DetailForecast>
+</Property>
+</Kind>
+<Area>
+<Name>伊豆諸島北部</Name>
+<Code>130020</Code>
+</Area>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>天気</Type>
+<DetailForecast>
+<WeatherForecastPart refID="1">
+<Sentence>晴れ</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">晴れ</jmx_eb:Weather>
+</Base>
+</WeatherForecastPart>
+<WeatherForecastPart refID="2">
+<Sentence>晴れ　時々　くもり</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">晴れ</jmx_eb:Weather>
+</Base>
+<Temporary>
+<TimeModifier>時々</TimeModifier>
+<jmx_eb:Weather type="天気">くもり</jmx_eb:Weather>
+</Temporary>
+</WeatherForecastPart>
+<WeatherForecastPart refID="3">
+<Sentence>くもり　一時　雨</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">くもり</jmx_eb:Weather>
+</Base>
+<Temporary>
+<TimeModifier>一時</TimeModifier>
+<jmx_eb:Weather type="天気">雨</jmx_eb:Weather>
+</Temporary>
+</WeatherForecastPart>
+</DetailForecast>
+<WeatherPart>
+<jmx_eb:Weather refID="1" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="2" type="天気">晴れ時々くもり</jmx_eb:Weather>
+<jmx_eb:Weather refID="3" type="天気">くもり一時雨</jmx_eb:Weather>
+</WeatherPart>
+<WeatherCodePart>
+<jmx_eb:WeatherCode refID="1" type="天気予報用テロップ番号">100</jmx_eb:WeatherCode>
+<jmx_eb:WeatherCode refID="2" type="天気予報用テロップ番号">101</jmx_eb:WeatherCode>
+<jmx_eb:WeatherCode refID="3" type="天気予報用テロップ番号">202</jmx_eb:WeatherCode>
+</WeatherCodePart>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>風</Type>
+<DetailForecast>
+<WindForecastPart refID="1">
+<Sentence>西の風　後　やや強く</Sentence>
+<Base>
+<jmx_eb:WindDirection description="西の風" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WindDirection condition="やや強く" description="西の風　やや強く" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+</Becoming>
+</WindForecastPart>
+<WindForecastPart refID="2">
+<Sentence>西の風　やや強く</Sentence>
+<Base>
+<jmx_eb:WindDirection condition="やや強く" description="西の風　やや強く" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+</Base>
+</WindForecastPart>
+<WindForecastPart refID="3">
+<Sentence>南西の風　やや強く　後　強く</Sentence>
+<Base>
+<jmx_eb:WindDirection condition="やや強く" description="南西の風　やや強く" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WindDirection condition="強く" description="南西の風　強く" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+</Becoming>
+</WindForecastPart>
+</DetailForecast>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>波</Type>
+<DetailForecast>
+<WaveHeightForecastPart refID="1">
+<Sentence>２メートル　ただし　三宅島　では　１．５メートル　後　２メートル</Sentence>
+<Base>
+<jmx_eb:WaveHeight description="２メートル" type="波高" unit="m">2.0</jmx_eb:WaveHeight>
+</Base>
+<SubArea>
+<AreaName>三宅島</AreaName>
+<Base>
+<jmx_eb:WaveHeight description="１メートル５０センチ" type="波高" unit="m">1.5</jmx_eb:WaveHeight>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WaveHeight description="２メートル" type="波高" unit="m">2.0</jmx_eb:WaveHeight>
+</Becoming>
+</SubArea>
+</WaveHeightForecastPart>
+<WaveHeightForecastPart refID="2">
+<Sentence>２メートル　後　１．５メートル</Sentence>
+<Base>
+<jmx_eb:WaveHeight description="２メートル" type="波高" unit="m">2.0</jmx_eb:WaveHeight>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WaveHeight description="１メートル５０センチ" type="波高" unit="m">1.5</jmx_eb:WaveHeight>
+</Becoming>
+</WaveHeightForecastPart>
+<WaveHeightForecastPart refID="3">
+<Sentence>１．５メートル　後　３メートル</Sentence>
+<Base>
+<jmx_eb:WaveHeight description="１メートル５０センチ" type="波高" unit="m">1.5</jmx_eb:WaveHeight>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WaveHeight description="３メートル" type="波高" unit="m">3.0</jmx_eb:WaveHeight>
+</Becoming>
+</WaveHeightForecastPart>
+</DetailForecast>
+</Property>
+</Kind>
+<Area>
+<Name>伊豆諸島南部</Name>
+<Code>130030</Code>
+</Area>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>天気</Type>
+<DetailForecast>
+<WeatherForecastPart refID="1">
+<Sentence>晴れ　夜遅く　くもり</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">晴れ</jmx_eb:Weather>
+</Base>
+<Becoming>
+<TimeModifier>夜遅く</TimeModifier>
+<jmx_eb:Weather type="天気">くもり</jmx_eb:Weather>
+</Becoming>
+</WeatherForecastPart>
+<WeatherForecastPart refID="2">
+<Sentence>晴れ　時々　くもり</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">晴れ</jmx_eb:Weather>
+</Base>
+<Temporary>
+<TimeModifier>時々</TimeModifier>
+<jmx_eb:Weather type="天気">くもり</jmx_eb:Weather>
+</Temporary>
+</WeatherForecastPart>
+<WeatherForecastPart refID="3">
+<Sentence>晴れ　時々　くもり</Sentence>
+<Base>
+<jmx_eb:Weather type="天気">晴れ</jmx_eb:Weather>
+</Base>
+<Temporary>
+<TimeModifier>時々</TimeModifier>
+<jmx_eb:Weather type="天気">くもり</jmx_eb:Weather>
+</Temporary>
+</WeatherForecastPart>
+</DetailForecast>
+<WeatherPart>
+<jmx_eb:Weather refID="1" type="天気">晴れ後くもり</jmx_eb:Weather>
+<jmx_eb:Weather refID="2" type="天気">晴れ時々くもり</jmx_eb:Weather>
+<jmx_eb:Weather refID="3" type="天気">晴れ時々くもり</jmx_eb:Weather>
+</WeatherPart>
+<WeatherCodePart>
+<jmx_eb:WeatherCode refID="1" type="天気予報用テロップ番号">111</jmx_eb:WeatherCode>
+<jmx_eb:WeatherCode refID="2" type="天気予報用テロップ番号">101</jmx_eb:WeatherCode>
+<jmx_eb:WeatherCode refID="3" type="天気予報用テロップ番号">101</jmx_eb:WeatherCode>
+</WeatherCodePart>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>風</Type>
+<DetailForecast>
+<WindForecastPart refID="1">
+<Sentence>北東の風</Sentence>
+<Base>
+<jmx_eb:WindDirection description="北東の風" type="風向" unit="８方位漢字">北東</jmx_eb:WindDirection>
+</Base>
+</WindForecastPart>
+<WindForecastPart refID="2">
+<Sentence>北東の風　後　東の風</Sentence>
+<Base>
+<jmx_eb:WindDirection description="北東の風" type="風向" unit="８方位漢字">北東</jmx_eb:WindDirection>
+</Base>
+<Becoming>
+<TimeModifier>後</TimeModifier>
+<jmx_eb:WindDirection description="東の風" type="風向" unit="８方位漢字">東</jmx_eb:WindDirection>
+</Becoming>
+</WindForecastPart>
+<WindForecastPart refID="3">
+<Sentence>東の風</Sentence>
+<Base>
+<jmx_eb:WindDirection description="東の風" type="風向" unit="８方位漢字">東</jmx_eb:WindDirection>
+</Base>
+</WindForecastPart>
+</DetailForecast>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>波</Type>
+<DetailForecast>
+<WaveHeightForecastPart refID="1">
+<Sentence>２メートル</Sentence>
+<Base>
+<jmx_eb:WaveHeight description="２メートル" type="波高" unit="m">2.0</jmx_eb:WaveHeight>
+</Base>
+</WaveHeightForecastPart>
+<WaveHeightForecastPart refID="2">
+<Sentence>２メートル　うねり　を伴う</Sentence>
+<Base>
+<jmx_eb:WaveHeight condition="うねり　を伴う" description="２メートル" type="波高" unit="m">2.0</jmx_eb:WaveHeight>
+</Base>
+</WaveHeightForecastPart>
+<WaveHeightForecastPart refID="3">
+<Sentence>１．５メートル</Sentence>
+<Base>
+<jmx_eb:WaveHeight description="１メートル５０センチ" type="波高" unit="m">1.5</jmx_eb:WaveHeight>
+</Base>
+</WaveHeightForecastPart>
+</DetailForecast>
+</Property>
+</Kind>
+<Area>
+<Name>小笠原諸島</Name>
+<Code>130040</Code>
+</Area>
+</Item>
+</TimeSeriesInfo>
+<TimeSeriesInfo>
+<TimeDefines>
+<TimeDefine timeId="1">
+<DateTime>2026-12-04T18:00:00+09:00</DateTime>
+<Duration>PT6H</Duration>
+<Name>１８時から００時まで</Name>
+</TimeDefine>
+<TimeDefine timeId="2">
+<DateTime>2026-12-05T00:00:00+09:00</DateTime>
+<Duration>PT6H</Duration>
+<Name>００時から０６時まで</Name>
+</TimeDefine>
+<TimeDefine timeId="3">
+<DateTime>2026-12-05T06:00:00+09:00</DateTime>
+<Duration>PT6H</Duration>
+<Name>０６時から１２時まで</Name>
+</TimeDefine>
+<TimeDefine timeId="4">
+<DateTime>2026-12-05T12:00:00+09:00</DateTime>
+<Duration>PT6H</Duration>
+<Name>１２時から１８時まで</Name>
+</TimeDefine>
+<TimeDefine timeId="5">
+<DateTime>2026-12-05T18:00:00+09:00</DateTime>
+<Duration>PT6H</Duration>
+<Name>１８時から２４時まで</Name>
+</TimeDefine>
+</TimeDefines>
+<Item>
+<Kind>
+<Property>
+<Type>降水確率</Type>
+<ProbabilityOfPrecipitationPart>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="０パーセント" refID="1" type="６時間降水確率" unit="%">0</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="０パーセント" refID="2" type="６時間降水確率" unit="%">0</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="０パーセント" refID="3" type="６時間降水確率" unit="%">0</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="０パーセント" refID="4" type="６時間降水確率" unit="%">0</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="5" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+</ProbabilityOfPrecipitationPart>
+</Property>
+</Kind>
+<Area>
+<Name>東京地方</Name>
+<Code>130010</Code>
+</Area>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>降水確率</Type>
+<ProbabilityOfPrecipitationPart>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="０パーセント" refID="1" type="６時間降水確率" unit="%">0</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="０パーセント" refID="2" type="６時間降水確率" unit="%">0</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="０パーセント" refID="3" type="６時間降水確率" unit="%">0</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="０パーセント" refID="4" type="６時間降水確率" unit="%">0</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="5" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+</ProbabilityOfPrecipitationPart>
+</Property>
+</Kind>
+<Area>
+<Name>伊豆諸島北部</Name>
+<Code>130020</Code>
+</Area>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>降水確率</Type>
+<ProbabilityOfPrecipitationPart>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="1" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="2" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="3" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="4" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="5" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+</ProbabilityOfPrecipitationPart>
+</Property>
+</Kind>
+<Area>
+<Name>伊豆諸島南部</Name>
+<Code>130030</Code>
+</Area>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>降水確率</Type>
+<ProbabilityOfPrecipitationPart>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="1" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="2" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="3" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="4" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+<jmx_eb:ProbabilityOfPrecipitation condition="雨" description="１０パーセント" refID="5" type="６時間降水確率" unit="%">10</jmx_eb:ProbabilityOfPrecipitation>
+</ProbabilityOfPrecipitationPart>
+</Property>
+</Kind>
+<Area>
+<Name>小笠原諸島</Name>
+<Code>130040</Code>
+</Area>
+</Item>
+</TimeSeriesInfo>
+</MeteorologicalInfos>
+<MeteorologicalInfos type="地点予報">
+<TimeSeriesInfo>
+<TimeDefines>
+<TimeDefine timeId="1">
+<DateTime>2026-12-05T00:00:00+09:00</DateTime>
+<Duration>PT9H</Duration>
+<Name>明日朝</Name>
+</TimeDefine>
+<TimeDefine timeId="2">
+<DateTime>2026-12-05T09:00:00+09:00</DateTime>
+<Duration>PT9H</Duration>
+<Name>明日日中</Name>
+</TimeDefine>
+</TimeDefines>
+<Item>
+<Kind>
+<Property>
+<Type>朝の最低気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="７度" refID="1" type="朝の最低気温" unit="度">7</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+<Property>
+<Type>日中の最高気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="１７度" refID="2" type="日中の最高気温" unit="度">17</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+</Kind>
+<Station>
+<Name>東京</Name>
+<Code>44132</Code>
+</Station>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>朝の最低気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="１５度" refID="1" type="朝の最低気温" unit="度">15</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+<Property>
+<Type>日中の最高気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="１８度" refID="2" type="日中の最高気温" unit="度">18</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+</Kind>
+<Station>
+<Name>大島</Name>
+<Code>44172</Code>
+</Station>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>朝の最低気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="１４度" refID="1" type="朝の最低気温" unit="度">14</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+<Property>
+<Type>日中の最高気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="２１度" refID="2" type="日中の最高気温" unit="度">21</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+</Kind>
+<Station>
+<Name>八丈島</Name>
+<Code>44263</Code>
+</Station>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>朝の最低気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="２１度" refID="1" type="朝の最低気温" unit="度">21</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+<Property>
+<Type>日中の最高気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="２６度" refID="2" type="日中の最高気温" unit="度">26</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+</Kind>
+<Station>
+<Name>父島</Name>
+<Code>44301</Code>
+</Station>
+</Item>
+</TimeSeriesInfo>
+</MeteorologicalInfos>
+<MeteorologicalInfos type="区域予報">
+<TimeSeriesInfo>
+<TimeDefines>
+<TimeDefine timeId="1">
+<DateTime>2026-12-04T18:00:00+09:00</DateTime>
+<Duration>PT3H</Duration>
+</TimeDefine>
+<TimeDefine timeId="2">
+<DateTime>2026-12-04T21:00:00+09:00</DateTime>
+<Duration>PT3H</Duration>
+</TimeDefine>
+<TimeDefine timeId="3">
+<DateTime>2026-12-05T00:00:00+09:00</DateTime>
+<Duration>PT3H</Duration>
+</TimeDefine>
+<TimeDefine timeId="4">
+<DateTime>2026-12-05T03:00:00+09:00</DateTime>
+<Duration>PT3H</Duration>
+</TimeDefine>
+<TimeDefine timeId="5">
+<DateTime>2026-12-05T06:00:00+09:00</DateTime>
+<Duration>PT3H</Duration>
+</TimeDefine>
+<TimeDefine timeId="6">
+<DateTime>2026-12-05T09:00:00+09:00</DateTime>
+<Duration>PT3H</Duration>
+</TimeDefine>
+<TimeDefine timeId="7">
+<DateTime>2026-12-05T12:00:00+09:00</DateTime>
+<Duration>PT3H</Duration>
+</TimeDefine>
+<TimeDefine timeId="8">
+<DateTime>2026-12-05T15:00:00+09:00</DateTime>
+<Duration>PT3H</Duration>
+</TimeDefine>
+<TimeDefine timeId="9">
+<DateTime>2026-12-05T18:00:00+09:00</DateTime>
+<Duration>PT3H</Duration>
+</TimeDefine>
+<TimeDefine timeId="10">
+<DateTime>2026-12-05T21:00:00+09:00</DateTime>
+<Duration>PT3H</Duration>
+</TimeDefine>
+</TimeDefines>
+<Item>
+<Kind>
+<Property>
+<Type>３時間内卓越天気</Type>
+<WeatherPart>
+<jmx_eb:Weather refID="1" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="2" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="3" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="4" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="5" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="6" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="7" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="8" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="9" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="10" type="天気">くもり</jmx_eb:Weather>
+</WeatherPart>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>３時間内代表風</Type>
+<WindDirectionPart>
+<jmx_eb:WindDirection refID="1" type="風向" unit="８方位漢字">南</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="2" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="3" type="風向" unit="８方位漢字">北</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="4" type="風向" unit="８方位漢字">北</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="5" type="風向" unit="８方位漢字">北</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="6" type="風向" unit="８方位漢字">北</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="7" type="風向" unit="８方位漢字">南東</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="8" type="風向" unit="８方位漢字">南東</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="9" type="風向" unit="８方位漢字">北</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="10" type="風向" unit="８方位漢字">北</jmx_eb:WindDirection>
+</WindDirectionPart>
+<WindSpeedPart>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="1" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒３から５メートル" range="3 5" refID="2" type="風速階級">2</WindSpeedLevel>
+<WindSpeedLevel description="毎秒３から５メートル" range="3 5" refID="3" type="風速階級">2</WindSpeedLevel>
+<WindSpeedLevel description="毎秒３から５メートル" range="3 5" refID="4" type="風速階級">2</WindSpeedLevel>
+<WindSpeedLevel description="毎秒３から５メートル" range="3 5" refID="5" type="風速階級">2</WindSpeedLevel>
+<WindSpeedLevel description="毎秒３から５メートル" range="3 5" refID="6" type="風速階級">2</WindSpeedLevel>
+<WindSpeedLevel description="毎秒３から５メートル" range="3 5" refID="7" type="風速階級">2</WindSpeedLevel>
+<WindSpeedLevel description="毎秒３から５メートル" range="3 5" refID="8" type="風速階級">2</WindSpeedLevel>
+<WindSpeedLevel description="毎秒３から５メートル" range="3 5" refID="9" type="風速階級">2</WindSpeedLevel>
+<WindSpeedLevel description="毎秒３から５メートル" range="3 5" refID="10" type="風速階級">2</WindSpeedLevel>
+</WindSpeedPart>
+</Property>
+</Kind>
+<Area>
+<Name>東京地方</Name>
+<Code>130010</Code>
+</Area>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>３時間内卓越天気</Type>
+<WeatherPart>
+<jmx_eb:Weather refID="1" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="2" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="3" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="4" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="5" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="6" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="7" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="8" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="9" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="10" type="天気">くもり</jmx_eb:Weather>
+</WeatherPart>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>３時間内代表風</Type>
+<WindDirectionPart>
+<jmx_eb:WindDirection refID="1" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="2" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="3" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="4" type="風向" unit="８方位漢字">南西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="5" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="6" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="7" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="8" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="9" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="10" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+</WindDirectionPart>
+<WindSpeedPart>
+<WindSpeedLevel description="毎秒１０から１４メートル" range="10 14" refID="1" type="風速階級">4</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１５から１９メートル" range="15 19" refID="2" type="風速階級">5</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１５から１９メートル" range="15 19" refID="3" type="風速階級">5</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１５から１９メートル" range="15 19" refID="4" type="風速階級">5</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１５から１９メートル" range="15 19" refID="5" type="風速階級">5</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１０から１４メートル" range="10 14" refID="6" type="風速階級">4</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１０から１４メートル" range="10 14" refID="7" type="風速階級">4</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="8" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="9" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="10" type="風速階級">3</WindSpeedLevel>
+</WindSpeedPart>
+</Property>
+</Kind>
+<Area>
+<Name>伊豆諸島北部</Name>
+<Code>130020</Code>
+</Area>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>３時間内卓越天気</Type>
+<WeatherPart>
+<jmx_eb:Weather refID="1" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="2" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="3" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="4" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="5" type="天気">くもり</jmx_eb:Weather>
+<jmx_eb:Weather refID="6" type="天気">くもり</jmx_eb:Weather>
+<jmx_eb:Weather refID="7" type="天気">くもり</jmx_eb:Weather>
+<jmx_eb:Weather refID="8" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="9" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="10" type="天気">くもり</jmx_eb:Weather>
+</WeatherPart>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>３時間内代表風</Type>
+<WindDirectionPart>
+<jmx_eb:WindDirection refID="1" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="2" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="3" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="4" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="5" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="6" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="7" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="8" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="9" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="10" type="風向" unit="８方位漢字">西</jmx_eb:WindDirection>
+</WindDirectionPart>
+<WindSpeedPart>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="1" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１０から１４メートル" range="10 14" refID="2" type="風速階級">4</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１０から１４メートル" range="10 14" refID="3" type="風速階級">4</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１０から１４メートル" range="10 14" refID="4" type="風速階級">4</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１０から１４メートル" range="10 14" refID="5" type="風速階級">4</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１０から１４メートル" range="10 14" refID="6" type="風速階級">4</WindSpeedLevel>
+<WindSpeedLevel description="毎秒１０から１４メートル" range="10 14" refID="7" type="風速階級">4</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="8" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="9" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="10" type="風速階級">3</WindSpeedLevel>
+</WindSpeedPart>
+</Property>
+</Kind>
+<Area>
+<Name>伊豆諸島南部</Name>
+<Code>130030</Code>
+</Area>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>３時間内卓越天気</Type>
+<WeatherPart>
+<jmx_eb:Weather refID="1" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="2" type="天気">くもり</jmx_eb:Weather>
+<jmx_eb:Weather refID="3" type="天気">くもり</jmx_eb:Weather>
+<jmx_eb:Weather refID="4" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="5" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="6" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="7" type="天気">くもり</jmx_eb:Weather>
+<jmx_eb:Weather refID="8" type="天気">晴れ</jmx_eb:Weather>
+<jmx_eb:Weather refID="9" type="天気">くもり</jmx_eb:Weather>
+<jmx_eb:Weather refID="10" type="天気">晴れ</jmx_eb:Weather>
+</WeatherPart>
+</Property>
+</Kind>
+<Kind>
+<Property>
+<Type>３時間内代表風</Type>
+<WindDirectionPart>
+<jmx_eb:WindDirection refID="1" type="風向" unit="８方位漢字">北東</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="2" type="風向" unit="８方位漢字">北東</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="3" type="風向" unit="８方位漢字">北東</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="4" type="風向" unit="８方位漢字">北東</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="5" type="風向" unit="８方位漢字">北東</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="6" type="風向" unit="８方位漢字">北東</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="7" type="風向" unit="８方位漢字">北東</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="8" type="風向" unit="８方位漢字">北東</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="9" type="風向" unit="８方位漢字">東</jmx_eb:WindDirection>
+<jmx_eb:WindDirection refID="10" type="風向" unit="８方位漢字">東</jmx_eb:WindDirection>
+</WindDirectionPart>
+<WindSpeedPart>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="1" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="2" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="3" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="4" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="5" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="6" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="7" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="8" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="9" type="風速階級">3</WindSpeedLevel>
+<WindSpeedLevel description="毎秒６から９メートル" range="6 9" refID="10" type="風速階級">3</WindSpeedLevel>
+</WindSpeedPart>
+</Property>
+</Kind>
+<Area>
+<Name>小笠原諸島</Name>
+<Code>130040</Code>
+</Area>
+</Item>
+</TimeSeriesInfo>
+</MeteorologicalInfos>
+<MeteorologicalInfos type="地点予報">
+<TimeSeriesInfo>
+<TimeDefines>
+<TimeDefine timeId="1">
+<DateTime>2026-12-04T18:00:00+09:00</DateTime>
+</TimeDefine>
+<TimeDefine timeId="2">
+<DateTime>2026-12-04T21:00:00+09:00</DateTime>
+</TimeDefine>
+<TimeDefine timeId="3">
+<DateTime>2026-12-05T00:00:00+09:00</DateTime>
+</TimeDefine>
+<TimeDefine timeId="4">
+<DateTime>2026-12-05T03:00:00+09:00</DateTime>
+</TimeDefine>
+<TimeDefine timeId="5">
+<DateTime>2026-12-05T06:00:00+09:00</DateTime>
+</TimeDefine>
+<TimeDefine timeId="6">
+<DateTime>2026-12-05T09:00:00+09:00</DateTime>
+</TimeDefine>
+<TimeDefine timeId="7">
+<DateTime>2026-12-05T12:00:00+09:00</DateTime>
+</TimeDefine>
+<TimeDefine timeId="8">
+<DateTime>2026-12-05T15:00:00+09:00</DateTime>
+</TimeDefine>
+<TimeDefine timeId="9">
+<DateTime>2026-12-05T18:00:00+09:00</DateTime>
+</TimeDefine>
+<TimeDefine timeId="10">
+<DateTime>2026-12-05T21:00:00+09:00</DateTime>
+</TimeDefine>
+<TimeDefine timeId="11">
+<DateTime>2026-12-06T00:00:00+09:00</DateTime>
+</TimeDefine>
+</TimeDefines>
+<Item>
+<Kind>
+<Property>
+<Type>３時間毎気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="１４度" refID="1" type="気温" unit="度">14</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１４度" refID="2" type="気温" unit="度">14</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１１度" refID="3" type="気温" unit="度">11</jmx_eb:Temperature>
+<jmx_eb:Temperature description="９度" refID="4" type="気温" unit="度">9</jmx_eb:Temperature>
+<jmx_eb:Temperature description="８度" refID="5" type="気温" unit="度">8</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１１度" refID="6" type="気温" unit="度">11</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１６度" refID="7" type="気温" unit="度">16</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１６度" refID="8" type="気温" unit="度">16</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１３度" refID="9" type="気温" unit="度">13</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１２度" refID="10" type="気温" unit="度">12</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１１度" refID="11" type="気温" unit="度">11</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+</Kind>
+<Station>
+<Name>東京</Name>
+<Code>44132</Code>
+</Station>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>３時間毎気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="１４度" refID="1" type="気温" unit="度">14</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１５度" refID="2" type="気温" unit="度">15</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１６度" refID="3" type="気温" unit="度">16</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１６度" refID="4" type="気温" unit="度">16</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１５度" refID="5" type="気温" unit="度">15</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１６度" refID="6" type="気温" unit="度">16</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１８度" refID="7" type="気温" unit="度">18</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１７度" refID="8" type="気温" unit="度">17</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１５度" refID="9" type="気温" unit="度">15</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１４度" refID="10" type="気温" unit="度">14</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１４度" refID="11" type="気温" unit="度">14</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+</Kind>
+<Station>
+<Name>大島</Name>
+<Code>44172</Code>
+</Station>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>３時間毎気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="１５度" refID="1" type="気温" unit="度">15</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１６度" refID="2" type="気温" unit="度">16</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１５度" refID="3" type="気温" unit="度">15</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１６度" refID="4" type="気温" unit="度">16</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１７度" refID="5" type="気温" unit="度">17</jmx_eb:Temperature>
+<jmx_eb:Temperature description="２０度" refID="6" type="気温" unit="度">20</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１９度" refID="7" type="気温" unit="度">19</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１９度" refID="8" type="気温" unit="度">19</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１７度" refID="9" type="気温" unit="度">17</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１８度" refID="10" type="気温" unit="度">18</jmx_eb:Temperature>
+<jmx_eb:Temperature description="１８度" refID="11" type="気温" unit="度">18</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+</Kind>
+<Station>
+<Name>八丈島</Name>
+<Code>44263</Code>
+</Station>
+</Item>
+<Item>
+<Kind>
+<Property>
+<Type>３時間毎気温</Type>
+<TemperaturePart>
+<jmx_eb:Temperature description="２４度" refID="1" type="気温" unit="度">24</jmx_eb:Temperature>
+<jmx_eb:Temperature description="２３度" refID="2" type="気温" unit="度">23</jmx_eb:Temperature>
+<jmx_eb:Temperature description="２２度" refID="3" type="気温" unit="度">22</jmx_eb:Temperature>
+<jmx_eb:Temperature description="２２度" refID="4" type="気温" unit="度">22</jmx_eb:Temperature>
+<jmx_eb:Temperature description="２２度" refID="5" type="気温" unit="度">22</jmx_eb:Temperature>
+<jmx_eb:Temperature description="２４度" refID="6" type="気温" unit="度">24</jmx_eb:Temperature>
+<jmx_eb:Temperature description="２５度" refID="7" type="気温" unit="度">25</jmx_eb:Temperature>
+<jmx_eb:Temperature description="２４度" refID="8" type="気温" unit="度">24</jmx_eb:Temperature>
+<jmx_eb:Temperature description="２３度" refID="9" type="気温" unit="度">23</jmx_eb:Temperature>
+<jmx_eb:Temperature description="２２度" refID="10" type="気温" unit="度">22</jmx_eb:Temperature>
+<jmx_eb:Temperature description="２２度" refID="11" type="気温" unit="度">22</jmx_eb:Temperature>
+</TemperaturePart>
+</Property>
+</Kind>
+<Station>
+<Name>父島</Name>
+<Code>44301</Code>
+</Station>
+</Item>
+</TimeSeriesInfo>
+</MeteorologicalInfos>
+</Body>
+</Report>

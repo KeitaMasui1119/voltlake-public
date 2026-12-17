@@ -1,0 +1,24 @@
+name: Check the R2 token's expiry
+description: >
+  Fail the job from two weeks before the DEV_R2_* token expires, so that
+  GitHub's failure email is the reminder to renew it. Run it last, after the
+  real work has finished. The DEV_R2_* secrets hold the same token as .env;
+  when renewing, set the new date here -- the one place every scheduled
+  workflow reads it from (issue #169).
+
+runs:
+  using: composite
+
+  steps:
+    - name: Check the R2 token's expiry
+      shell: bash
+      env:
+        TOKEN_EXPIRES_ON: "2027-10-29"
+        WARN_DAYS: "14"
+      run: |
+        days_left=$(( ($(date -ud "$TOKEN_EXPIRES_ON" +%s) - $(date -u +%s)) / 86400 ))
+        if [ "$days_left" -le "$WARN_DAYS" ]; then
+          echo "::error::The DEV_R2_* token expires on $TOKEN_EXPIRES_ON ($days_left days left). Renew it in .env and the GitHub Secrets (issue #169)."
+          exit 1
+        fi
+        echo "The DEV_R2_* token expires on $TOKEN_EXPIRES_ON ($days_left days left)"

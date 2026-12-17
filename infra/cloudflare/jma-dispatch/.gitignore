@@ -1,0 +1,4 @@
+node_modules/
+.wrangler/
+# Local copy of the GitHub token for `wrangler dev --test-scheduled`.
+.dev.vars

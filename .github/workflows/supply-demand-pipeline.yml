@@ -1,0 +1,244 @@
+name: Supply and demand pipeline
+
+# Collects two groups of utility demand files every day, raw to silver:
+#   - supply_demand_actuals of Tohoku, Chugoku and Shikoku (one CSV per
+#     calendar year, hourly demand), through run-supply-demand-actuals-orchestrator
+#     over the last seven days;
+#   - area_supply_demand of Hokkaido, Tokyo, Chubu and Kansai (one CSV per
+#     month, 30-minute demand and supply by source), through scrape / raw to
+#     bronze / bronze to silver, which covers last month and this month;
+#   - occto_area_demand_actuals of all ten areas (OCCTO 系統情報サービス,
+#     需要実績・日別, hourly MWh; the only Kyushu source we may fetch), through
+#     scrape / raw to bronze / bronze to silver over the same seven days.
+# All stay published, so a missed run loses nothing: each run re-covers the
+# window, and a file that has not changed is skipped at raw (the OCCTO range
+# is saved every run, and bronze keeps only rows that changed). The area files
+# are corrected the month after, which is why last month is fetched again.
+# Design: docs/design/supply-demand-scheduled-pipeline.md.
+#
+# Runs against the dev bucket with the DEV_R2_* secrets, like the OCCTO job. The
+# Iceberg catalog DB is local state, so the job restores it from the newest
+# backup first and backs it up again at the end.
+
+on:
+  schedule:
+    # 05:40 JST. Clear of the JEPX (13:20 / 21:20 JST), OCCTO (16:40), JMA
+    # (19:20), HJKS (23:40) and power usage (10:10) runs and of the Sunday
+    # 02:50 Iceberg maintenance, which share the concurrency group below.
+    # Started by schedule only: GitHub starts these late, and the overlap
+    # absorbs that. Do not run catalog-writing commands by hand within 30
+    # minutes of 05:40 JST.
+    - cron: "40 20 * * *"
+  workflow_dispatch:
+    inputs:
+      from_date:
+        description: "First target date of supply_demand_actuals and occto_area_demand_actuals, YYYY-MM-DD (default: 6 days before to_date; OCCTO takes at most 31 days)"
+        required: false
+        default: ""
+      to_date:
+        description: "Last target date of supply_demand_actuals and occto_area_demand_actuals, YYYY-MM-DD (default: yesterday, JST)"
+        required: false
+        default: ""
+      companies:
+        description: "Space-separated supply_demand_actuals companies out of tohoku chugoku shikoku (default: all three)"
+        required: false
+        default: ""
+      areas:
+        description: "Space-separated area_supply_demand areas out of hokkaido tokyo chubu kansai (default: all four)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  # Shared with every workflow that restores and backs up the dlh_dev catalog
+  # DB (see jepx-pipeline.yml): two such runs at once would erase one's catalog
+  # updates.
+  group: dlh-dev-catalog
+  cancel-in-progress: false
+
+env:
+  VOLTLAKE_CATALOG: dlh_dev
+
+jobs:
+  pipeline:
+    name: Supply and demand raw to silver (R2 dev)
+    runs-on: ubuntu-latest
+    # Not timed yet: the first manual run sets the real figure. The limit is
+    # generous on purpose and is to be tightened from that run.
+    timeout-minutes: 60
+    # The secrets are set on the steps that use them, not on the job: the token
+    # can write to the dev bucket, and checkout and setup-uv (third-party
+    # code) have no need to see it.
+    steps:
+      - name: Require the R2 secrets
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+        run: |
+          missing=()
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secrets not set: ${missing[*]}"
+            exit 1
+          fi
+      - name: Resolve the target dates, companies and areas
+        id: target
+        # Inputs pass through env, never straight into the script: dates must be
+        # plain dates and the names must be known ones before they reach a
+        # command line.
+        env:
+          FROM_INPUT: ${{ inputs.from_date }}
+          TO_INPUT: ${{ inputs.to_date }}
+          COMPANIES_INPUT: ${{ inputs.companies }}
+          AREAS_INPUT: ${{ inputs.areas }}
+        run: |
+          is_date() {
+            [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && date -d "$1" >/dev/null 2>&1
+          }
+          today_jst=$(TZ=Asia/Tokyo date +%F)
+          to="${TO_INPUT:-$(date -d "$today_jst -1 day" +%F)}"
+          if ! is_date "$to"; then
+            echo "::error::Not a YYYY-MM-DD date: $to"
+            exit 1
+          fi
+          from="${FROM_INPUT:-$(date -d "$to -6 days" +%F)}"
+          if ! is_date "$from"; then
+            echo "::error::Not a YYYY-MM-DD date: $from"
+            exit 1
+          fi
+          if [[ "$from" > "$to" ]]; then
+            echo "::error::from_date ($from) is after to_date ($to)"
+            exit 1
+          fi
+          read -r -a companies <<< "${COMPANIES_INPUT:-tohoku chugoku shikoku}"
+          for company in "${companies[@]}"; do
+            case "$company" in
+              tohoku | chugoku | shikoku) ;;
+              *)
+                echo "::error::Unknown company: $company"
+                exit 1
+                ;;
+            esac
+          done
+          read -r -a areas <<< "${AREAS_INPUT:-hokkaido tokyo chubu kansai}"
+          for area in "${areas[@]}"; do
+            case "$area" in
+              hokkaido | tokyo | chubu | kansai) ;;
+              *)
+                echo "::error::Unknown area: $area"
+                exit 1
+                ;;
+            esac
+          done
+          echo "from=$from" >> "$GITHUB_OUTPUT"
+          echo "to=$to" >> "$GITHUB_OUTPUT"
+          echo "companies=${companies[*]}" >> "$GITHUB_OUTPUT"
+          echo "areas=${areas[*]}" >> "$GITHUB_OUTPUT"
+          echo "Target: companies [${companies[*]}] $from .. $to, areas [${areas[*]}]"
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - name: Restore the catalog DB
+        id: restore
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py restore-catalog
+      - name: supply_demand_actuals raw to silver
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          FROM_DATE: ${{ steps.target.outputs.from }}
+          TO_DATE: ${{ steps.target.outputs.to }}
+          COMPANIES: ${{ steps.target.outputs.companies }}
+        # One company's site being down must not stop the others, so every
+        # company runs and the step fails afterwards if any of them did.
+        run: |
+          failed=()
+          for company in $COMPANIES; do
+            echo "::group::$company"
+            if ! uv run --locked python src/main.py run-supply-demand-actuals-orchestrator \
+              --company "$company" --catalog "$VOLTLAKE_CATALOG" \
+              --target-date "$FROM_DATE" --to-date "$TO_DATE"; then
+              failed+=("$company")
+            fi
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Failed companies: ${failed[*]}"
+            exit 1
+          fi
+      - name: area_supply_demand raw to silver
+        # Runs after a failure above: the two groups come from different sites.
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          AREAS: ${{ steps.target.outputs.areas }}
+        # Same rule as above: an area whose scrape or load failed does not stop
+        # the others. An area that failed at raw is not loaded, so its bronze
+        # and silver stay as they were.
+        run: |
+          failed=()
+          for area in $AREAS; do
+            echo "::group::$area"
+            if ! uv run --locked python src/main.py scrape-area-supply-demand --area "$area" \
+              || ! uv run --locked python src/main.py ingest-area-supply-demand-raw-to-bronze \
+                --area "$area" --catalog "$VOLTLAKE_CATALOG" \
+              || ! uv run --locked python src/main.py ingest-area-supply-demand-bronze-to-silver \
+                --area "$area" --catalog "$VOLTLAKE_CATALOG"; then
+              failed+=("$area")
+            fi
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Failed areas: ${failed[*]}"
+            exit 1
+          fi
+      - name: occto_area_demand_actuals raw to silver
+        # Runs after a failure above: a third site (OCCTO's 系統情報サービス).
+        # One download holds all ten areas, Kyushu included (kyuden.co.jp
+        # forbids programmatic access and is never contacted). Five requests,
+        # two seconds apart. A day not yet published is simply absent from the
+        # file and is picked up by a later run inside the seven-day window.
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          FROM_DATE: ${{ steps.target.outputs.from }}
+          TO_DATE: ${{ steps.target.outputs.to }}
+        run: |
+          uv run --locked python src/main.py scrape-occto-area-demand-actuals \
+            --from-date "$FROM_DATE" --to-date "$TO_DATE"
+          uv run --locked python src/main.py ingest-occto-area-demand-actuals-raw-to-bronze \
+            --catalog "$VOLTLAKE_CATALOG"
+          uv run --locked python src/main.py ingest-occto-area-demand-actuals-bronze-to-silver \
+            --catalog "$VOLTLAKE_CATALOG" --from-date "$FROM_DATE" --to-date "$TO_DATE"
+      - name: Back up the catalog DB
+        # Also after a failed step: a command may have written some days before
+        # it failed, and the backup must not fall behind storage.
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py backup-catalog
+      - name: Check the R2 token's expiry
+        # Last, after the pipeline and the catalog backup: from two weeks before
+        # the DEV_R2_* token expires this fails the run, and GitHub's failure
+        # email is the reminder. The date lives in the action (issue #169).
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/check-r2-token-expiry

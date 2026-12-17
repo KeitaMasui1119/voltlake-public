@@ -1,0 +1,158 @@
+name: Production admin
+
+# Runs one maintenance command against the production catalog (dlh_dev), on
+# demand. Once WSL holds a token for the sandbox only
+# (docs/design/dev-prd-environment-separation.md, step 4), this is the only way
+# to promote a schema change, maintain the Iceberg tables or repair the catalog
+# in production; until then it is simply the safer place to do it, because the
+# run joins the catalog's concurrency group instead of relying on WSL to keep
+# clear of the scheduled jobs.
+#
+# A command that deletes or rewrites something only does so with `apply`
+# ticked: `expire-silver-snapshots` expires silver snapshots and deletes the orphaned files (`--delete`), and
+# `verify-catalog` repoints tables that are behind storage (`--repair`).
+# Without it they report what they would do.
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "Command to run against dlh_dev"
+        required: true
+        type: choice
+        options:
+          - verify-catalog
+          - provision-silver-tables
+          - provision-metadata-tables
+          - evolve-silver-partition-spec
+          - expire-silver-snapshots
+      apply:
+        description: "Delete / repair for real (expire-silver-snapshots --delete, verify-catalog --repair)"
+        required: false
+        type: boolean
+        default: false
+      older_than_days:
+        description: "expire-silver-snapshots only: expire snapshots older than this many days"
+        required: false
+        default: "7"
+
+permissions:
+  contents: read
+
+concurrency:
+  # Shared with every workflow that restores and backs up the dlh_dev catalog
+  # DB (see jepx-pipeline.yml): two such runs at once would erase one's catalog
+  # updates.
+  group: dlh-dev-catalog
+  cancel-in-progress: false
+
+env:
+  VOLTLAKE_CATALOG: dlh_dev
+
+jobs:
+  admin:
+    name: ${{ inputs.command }} (R2 dev)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The secrets are set on the steps that use them, not on the job: the token
+    # can write to the dev bucket, and checkout and setup-uv (third-party
+    # code) have no need to see it.
+    steps:
+      - name: Require the R2 secrets
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+        run: |
+          missing=()
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secrets not set: ${missing[*]}"
+            exit 1
+          fi
+      - name: Build the command line
+        id: cmd
+        # Inputs pass through env and are checked against a fixed list before
+        # anything reaches the command line.
+        env:
+          COMMAND: ${{ inputs.command }}
+          APPLY: ${{ inputs.apply }}
+          OLDER_THAN_DAYS: ${{ inputs.older_than_days }}
+        run: |
+          args=("$COMMAND")
+          case "$COMMAND" in
+            verify-catalog)
+              [ "$APPLY" = "true" ] && args+=(--repair) ;;
+            expire-silver-snapshots)
+              if ! [[ "$OLDER_THAN_DAYS" =~ ^[0-9]+$ ]] || [ "$OLDER_THAN_DAYS" -lt 1 ]; then
+                echo "::error::older_than_days must be a whole number of days, at least 1: $OLDER_THAN_DAYS"
+                exit 1
+              fi
+              args+=(--older-than-days "$OLDER_THAN_DAYS")
+              [ "$APPLY" = "true" ] && args+=(--delete) ;;
+            provision-silver-tables | provision-metadata-tables | evolve-silver-partition-spec)
+              if [ "$APPLY" = "true" ]; then
+                echo "::error::apply has no meaning for $COMMAND; it always applies"
+                exit 1
+              fi ;;
+            *)
+              echo "::error::Not an admin command: $COMMAND"
+              exit 1 ;;
+          esac
+          echo "args=${args[*]}" >> "$GITHUB_OUTPUT"
+          echo "Will run: ${args[*]}"
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - name: Restore the catalog DB
+        id: restore
+        # A fresh runner has no catalog DB. restore-catalog exits 1 when the
+        # restored DB is behind storage, which stops every command but
+        # verify-catalog: writing through a stale catalog would split it from
+        # storage. verify-catalog is the command that inspects and repairs that
+        # state, so for it the run goes on (the DB file is in place by then; the
+        # next step checks).
+        continue-on-error: ${{ inputs.command == 'verify-catalog' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py restore-catalog
+      - name: Require the restored DB
+        # A restore that failed before writing the file (no backup, no access)
+        # must not let verify-catalog run against an empty catalog.
+        run: |
+          db="configuration/iceberg/local_catalog/${VOLTLAKE_CATALOG}.db"
+          if [ ! -s "$db" ]; then
+            echo "::error::No restored catalog DB at $db; see the restore step"
+            exit 1
+          fi
+      - name: Run ${{ inputs.command }}
+        id: admin
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          ARGS: ${{ steps.cmd.outputs.args }}
+        # ARGS holds only the words built above, so splitting it is safe.
+        run: |
+          read -r -a args <<< "$ARGS"
+          uv run --locked python src/main.py "${args[@]}"
+      - name: Back up the catalog DB
+        # Also after a failed command, which may have written part of its work.
+        # Not for verify-catalog: it changes nothing unless --repair, and
+        # --repair backs the catalog up itself; a backup after a restore that
+        # found the DB behind would publish that stale DB as latest.db.
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' && inputs.command != 'verify-catalog' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py backup-catalog
+      - name: Check the R2 token's expiry
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/check-r2-token-expiry

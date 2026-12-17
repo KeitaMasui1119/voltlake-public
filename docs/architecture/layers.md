@@ -1,0 +1,183 @@
+# Layers
+
+## Purpose
+
+Define clear responsibilities and boundaries for each medallion layer.
+
+## Scope
+
+- Applies to all ingest pipelines in this repository (for example JEPX, OCCTO, demand forecast).
+- Covers responsibility boundaries only.
+- Excludes implementation details and tool-level configuration.
+
+## Raw Layer
+
+### Definition - Raw Layer
+
+Raw is an immutable source archive layer.
+
+### Responsibilities - Raw Layer
+
+- Preserve source fidelity from external providers.
+- Store source snapshots as received.
+- Keep enough metadata to replay downstream processing.
+
+### Allowed Operations - Raw Layer
+
+- Source file acquisition.
+- Minimal file normalization required only for storage consistency.
+- Metadata capture (for example source name, acquired timestamp, object key).
+
+### Not Responsible For - Raw Layer
+
+- Type conversion.
+- Deduplication.
+- Business transformations.
+- Data quality judgment beyond file integrity checks.
+
+## Bronze Layer
+
+### Definition - Bronze Layer
+
+Bronze is the canonical conformed layer.
+
+### Responsibilities - Bronze Layer
+
+- Convert data types from source representation into canonical schema.
+- Normalize schema and column naming.
+- Apply deterministic deduplication.
+- Run minimal data quality checks needed for safe downstream use.
+
+### Allowed Operations - Bronze Layer
+
+- Parsing and type casting.
+- Standardized timestamp construction (for example market time slot mapping).
+- Canonical metadata enrichment.
+
+### Not Responsible For - Bronze Layer
+
+- Reporting aggregates.
+- Business KPI logic.
+- Cross-domain semantic modeling.
+
+## Silver Layer
+
+### Definition - Silver Layer
+
+Silver is the business-ready analytics layer.
+
+### Responsibilities - Silver Layer
+
+- Apply business rules and domain calculations.
+- Build reporting-ready datasets.
+- Stabilize joins and semantic naming for analytical consumption.
+
+### Allowed Operations - Silver Layer
+
+- Domain-specific transformations.
+- Reusable modeled tables and curated marts.
+
+### Not Responsible For - Silver Layer
+
+- Source archival duties.
+- Raw fidelity guarantees.
+
+## Cross-Layer Principles
+
+- Data must move forward by contract, not by implicit assumptions.
+- Each layer must be independently testable.
+- Side effects are isolated to orchestration boundaries.
+- Rebuildability is mandatory from upstream source-of-truth layers.
+
+## Source of truth
+
+RawデータをSource of truthにする
+BronzeテーブルやSilverテーブルは変換や読み込み処理が入るので、再構築される可能性がある。
+
+## State ownership
+
+Each kind of state has exactly one owner. A layer reads the layer upstream of it and never writes to it.
+
+| State | Owner (writer) | Where it lives | Rewritten in place? |
+|---|---|---|---|
+| Source snapshots (`ingested_at=<time>/<file>`, `metadata.json`) | Raw scrapers | Object storage, `raw/<dataset>/...` | Never. A fixed key under a snapshot prefix is never rewritten (a bucket lock would block it) |
+| Per-source manifests (`manifests/.../latest.json`) | Raw scrapers | Object storage, outside the snapshot prefixes | Yes: the manifest holds the sha256 that decides whether a fetch is skipped |
+| Raw ingestion log (`metadata/raw_ingestion_log.parquet`) | Raw scrapers append; bronze marks snapshots processed | Object storage, one parquet | Yes, but only through `update_ingestion_log()`'s conditional write (ETag `If-Match`, re-read and redo on a lost race) |
+| Bronze tables | Bronze ingestion | Iceberg, `bronze.*` | Append only. Corrections are appended as new rows and the latest revision wins downstream |
+| Silver tables | Silver transforms | Iceberg, `silver.*` | Window replace: the target window is deleted and re-written in one commit |
+| Gold tables | Gold aggregation | Iceberg, `gold.*` | Window replace, as Silver |
+| Run log (`metadata.pipeline_run_log`) | Orchestrators, through `record_pipeline_run()` | Iceberg, append only | Append only |
+| Iceberg catalog DB | The machine that runs a writing command | A local SQLite file (not in git), backed up to `metadata/catalog_backup/<catalog>/` | Yes. CI restores it before a run and backs it up after, so a manual run must `restore-catalog --force` first |
+
+Rules that follow from this:
+
+- **Raw is the only source of truth.** Bronze and Silver (and Gold) are derived and can be dropped and rebuilt (`replay_strategy.md`).
+- **The catalog DB is state, not source.** Table data and metadata live in object storage; the SQLite file only points at them. A catalog that is behind storage must be restored (`restore-catalog`) or repaired (`verify-catalog --repair`) before anything writes through it.
+- **A layer is responsible for its own idempotence.** Raw skips an unchanged file by hash, bronze skips what the ingestion log lists as processed (or what it already holds), silver and gold replace their window. Re-running any step with the same input leaves the same result.
+- **One step, one writer.** Two writers to the same table or the same log must go through the same conflict-safe path (the conditional write for the log, the catalog backup/restore protocol for the DB).
+
+## Layer Entry / Exit Criteria
+
+A layer may start only when its entry criteria hold, and it is done only when its exit criteria hold. A step that cannot meet one reports `failed` (or `SKIPPED` when there is nothing to do) instead of passing partial output on.
+
+| Layer | Entry criteria | Exit criteria |
+|---|---|---|
+| Raw | The source is reachable and answers with the expected content | The body is not an HTML error page (`reject_html_body()`). The snapshot, its `metadata.json` and the ingestion log entry are written, and the manifest last. An unchanged file (same sha256) is skipped, not re-saved |
+| Bronze | The ingestion log lists a snapshot that is not processed yet (or, for sources that reuse a key, the target date is not in bronze yet). The schema CSV is provisioned | Every column is cast to the schema CSV and the five audit fields (`source_data`, `status`, `ingestion_time`, `ingestion_date`, `execution_id`) are set. Rows are appended (only new or changed rows where the source is revised later). The snapshot is marked processed. A parse error fails the step; only "nothing unprocessed" is `SKIPPED` |
+| Silver | Bronze holds rows for the target window | One row per business key (`ensure_unique_keys()` rejects duplicates). Rows that fail validation are not written and are counted in the log. The window is replaced in one commit, with the audit fields stamped (`status = loaded`) |
+| Gold | The silver tables it joins are current for the window | The frames are key-checked before any table is written. The window is replaced. `check-jepx-gold` verifies the result and fails the run when it does not hold |
+| Run | A run has one `execution_id` | Every step's result is in `metadata.pipeline_run_log`, including failed ones. A failed step makes the command exit with 1. The catalog is backed up after a successful command that took `--catalog` |
+
+## Partitioning / Granularity View
+
+| Dataset | Layer | Granularity (1 row =) | Partition | Notes |
+|---|---|---|---|---|
+| JEPX | Bronze | delivery_date × time_code (the file as published, all strings) | none | |
+| JEPX | Silver (`base`, `block`, `area`) | delivery_date × time_code (× area for `area`) | `year(delivery_date)` | One file per fiscal year in practice; a run scoped to one year rewrites one file |
+| JEPX | Gold `daily` | delivery_date × area_name | none | |
+| JEPX | Gold `period_profile` | profile_month × area_name × day_type × time_code | none | Stores counts, not rates, so rollups stay correct |
+| JEPX | Gold `monthly` | delivery_month × area_name | none | Aggregated from silver slots (medians do not roll up from daily); `day_count` marks partial months |
+| JEPX | Gold `events` | delivery_date × area_name × event_type × start_time_code (a run of consecutive spike or floor slots) | none | Cut at the delivery date; sparse, so its write window is the scanned date range and it clears an empty window |
+| JEPX | Gold `area_spread` | delivery_date × time_code × area_name | `year(delivery_date)` | The pre-joined interval fact; no aggregation |
+| OCCTO | Bronze | power_plant_code × unit_name × target_date (wide, 48 timeslot columns) | none | |
+| OCCTO | Silver | power_plant_code × unit_name × target_date × time_code (long, unpivoted) | `day(target_date)` | See below |
+| power_usage (per area) | Bronze | one file = 3 rows, one per table `daily_summary` / `hourly` / `interval5` (all strings, 44 / 98 / 578 columns) | none | |
+| power_usage (per area) | Silver | `daily_summary`: target_date; `hourly`: × hour_of_day; `interval5`: × slot_index | `year(target_date)` | 1 / 24 / 288 rows per day |
+| supply_demand_actuals (per company) | Bronze | target_date × target_time (hourly) | none | |
+| supply_demand_actuals (per company) | Silver | target_date × hour_of_day | `year(target_date)` | Unit: 10,000 kW |
+| area_supply_demand (per area) | Bronze | target_date × target_time (30 minutes, revisions appended) | none | |
+| area_supply_demand (per area) | Silver | target_date × slot_of_day (0-47) | `year(target_date)` | Unit: MW |
+| JMA forecast | Bronze | one value: block × series × area × element × time step (long, all strings) | none | |
+| JMA forecast | Silver (`daily`, `pop`, `temp`) | area × forecast date (or valid_from for `pop`) × report_datetime | `year(forecast_date)` | Every issuance is kept; `jma_area_mapping` is unpartitioned |
+| Pipeline run log | Metadata | run_id × step_seq | `month(logged_date)` | Append only |
+
+Rules the table follows:
+
+- **Bronze is not partitioned.** It is append-only and read by window (`target_date`), and Iceberg's column statistics skip files outside the window. Partition a bronze table only when a measured read needs it.
+- **Silver and Gold are partitioned by the column their write window is cut on**, so a replace touches only the partitions inside the window and its cost follows the new data, not the accumulated history.
+- **The transform follows the volume.** `year` is enough where a year is a few hundred thousand rows or less (JEPX, the hourly and 30-minute tables, daily summaries). OCCTO silver is unpivoted to about 26 million rows a year, so with `year` every daily run would rewrite the whole year's files; `day(target_date)` keeps a daily run to one partition. Details: `docs/tasks/plan_occto_pipeline.md` Phase 1 and Phase 4-6.
+- **Do not add the area to the partition** where tables are queried across areas more often than within one; column statistics handle the filter.
+
+The partition spec is declared in the schema CSV (`partition_transform`) and applied when a table is created. See Evolution Policy for changing it afterwards.
+
+## Evolution Policy
+
+The schema CSV under `configuration/iceberg/schema/<layer>/` is the only source of a table's shape. Code does not declare columns, and `build_table_schema()` adds the five audit fields itself, so a CSV must not declare them.
+
+| Change | How it is applied | Notes |
+|---|---|---|
+| Add a column | Add a row to the schema CSV. `provision_table()` diffs the CSV against the live table on the next write and adds the column as nullable | Old rows read as null. Files written before the column existed need no rewrite. area_supply_demand reads its source by column name, so a column a source adds later (as the eria_jukyu files did in 2026) is picked up once the CSV has it, and files without it read as null |
+| Remove or rename a column | Not applied. `provision_table()` only logs a warning for a column that is in the table but not the CSV | Drop or rename by creating a new table (or a new column) and rebuilding from the layer upstream. Never edit a published column's meaning in place |
+| Change a column's type | Not applied | Same as above: new column, rebuild, then retire the old one |
+| Add a partition field | `evolve-silver-partition-spec` (`evolve_partition_spec()`), a metadata-only change | Existing files stay in the old layout. Re-run the transform over the full history once (for example a silver run with no `--fiscal-year`) to rewrite them. `provision_table()` itself only warns when the spec drifts from the CSV |
+| Change the partition transform of an existing field | Not automated | Rebuild the table from the layer upstream |
+| New dataset | Add schema CSVs, the layer modules and a `CommandSpec`. A table is created on the first write | `tools/scaffold/new_dataset.py` scaffolds a source that publishes one CSV per calendar year |
+
+Rules for changes:
+
+- **Rebuild, don't patch.** A bronze or silver table that has to change in a way the CSV cannot express is dropped and rebuilt from the layer upstream. Raw is never changed, which is why a rebuild is always possible.
+- **Changes flow downstream in order.** Add the column to bronze first, then silver, then gold, so a layer never selects a column the layer upstream does not have yet.
+- **A source that changes shape is a failed run, not a silent skip.** A parse error in bronze fails the step. Fix the parser (or the schema CSV), then re-run the affected range.
+- **Snapshot history is not a recovery path.** Snapshots are kept per layer as a buffer against a bad run: 7 days for silver and gold, 30 for bronze, which silver is rebuilt from (`expire-snapshots --layer …`; nothing changes unless `--delete` is given). Recovery older than that rebuilds from raw through the layers (`replay_strategy.md`; `docs/design/iceberg-maintenance.md`).
+- **Schema CSVs of one dataset's companies or areas stay identical** where the code is shared; tests fail when they drift.
+- **Environment names stay out of schema CSVs and modules.** Bucket and catalog names are read from `cli.defaults` or derived from the catalog, so the same CSVs serve any environment (`docs/design/dev-prd-environment-separation.md`, still a draft).

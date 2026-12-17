@@ -1,0 +1,28 @@
+name: Setup Python with uv
+description: >
+  Install uv, provision the Python version named in .python-version, and sync
+  the locked dependencies. Every CI job needs this same preamble; keeping it
+  here means the Python version lives in one place instead of being repeated
+  as a literal in each job.
+
+runs:
+  using: composite
+
+  steps:
+    - name: Read the Python version
+      run: echo "PYTHON_VERSION=$(cat .python-version)" >> "$GITHUB_ENV"
+      shell: bash
+
+    - name: Install uv
+      # Third-party action: pinned to the commit of v10.0.1, since a tag can be
+      # moved. Renovate keeps the pin and its comment current.
+      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      with:
+        enable-cache: true
+        python-version: ${{ env.PYTHON_VERSION }}
+
+    - name: Install dependencies
+      # --locked rather than --frozen: a pyproject.toml edit that never made it
+      # into uv.lock should fail here, not resolve to something CI invented.
+      run: uv sync --locked
+      shell: bash

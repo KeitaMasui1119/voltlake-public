@@ -1,0 +1,152 @@
+"""Transform $dataset from bronze into silver.
+
+Bronze is already one row per (target_date, target_time), so no UNPIVOT is
+needed: the transform only casts types and derives hour_of_day and
+delivery_datetime. Several bronze revisions of the same (target_date,
+hour_of_day) are deduped by latest ingestion_time (bronze guards against this in
+the common case, but a backfill or a rerun can still produce a duplicate).
+
+TODO: this is the shape for a source with one value per hour. A source with a
+different grain, extra value columns or an UNPIVOT needs the SQL below changed,
+along with the silver schema CSV. To add a value column, add it to the typed CTE
+(TRY_CAST), to the final SELECT and to the schema CSV.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass
+from datetime import date
+
+import duckdb
+import polars as pl
+
+from common.duckdb_utils import create_duckdb_connection, iceberg_scan_relation
+from common.iceberg.catalog import get_catalog, table_location
+from common.iceberg_window_write import (
+    WindowWriteResult,
+    date_window,
+    write_window_replace,
+)
+from common.repo_paths import ICEBERG_SCHEMA_ROOT
+from common.utils import gen_uuid
+from pipeline.raw.source_to_raw_$dataset import DATASET_NAME
+
+logger = logging.getLogger(__name__)
+
+TARGET_DATE_COLUMN = "target_date"
+DELIVERY_TIMEZONE = "Asia/Tokyo"
+DEFAULT_SCHEMA_PATH = str(
+    ICEBERG_SCHEMA_ROOT / "silver" / DATASET_NAME / f"{DATASET_NAME}.csv"
+)
+BRONZE_NAMESPACE = "bronze"
+SILVER_TABLE = f"silver.{DATASET_NAME}"
+
+SILVER_KEY_COLUMNS = ("target_date", "hour_of_day")
+
+
+def _build_target_date_filter(from_date: date | None, to_date: date | None) -> str:
+    conditions = []
+    if from_date is not None:
+        conditions.append(f"target_date_d >= DATE '{from_date.isoformat()}'")
+    if to_date is not None:
+        conditions.append(f"target_date_d <= DATE '{to_date.isoformat()}'")
+    if not conditions:
+        return ""
+    return "WHERE " + " AND ".join(conditions)
+
+
+def extract_${dataset}_frame(
+    conn: duckdb.DuckDBPyConnection,
+    *,
+    source_relation: str,
+    from_date: date | None = None,
+    to_date: date | None = None,
+) -> pl.DataFrame:
+    """Cast bronze rows, dedupe to one per (target_date, hour_of_day), and derive
+    hour_of_day and delivery_datetime from target_time and target_date."""
+    filter_clause = _build_target_date_filter(from_date, to_date)
+
+    return conn.execute(f"""
+        WITH typed AS (
+            SELECT
+                try_strptime(target_date, '%Y-%m-%d') AS target_date_d,
+                CAST(split_part(target_time, ':', 1) AS INTEGER) AS hour_of_day,
+                TRY_CAST(actual_demand_10k_kw AS BIGINT) AS actual_demand_10k_kw,
+                ingestion_time
+            FROM {source_relation}
+        ),
+        deduplicated AS (
+            SELECT * FROM typed
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY target_date_d, hour_of_day
+                ORDER BY ingestion_time DESC NULLS LAST
+            ) = 1
+        )
+        SELECT
+            CAST(target_date_d AS DATE) AS target_date,
+            hour_of_day,
+            (target_date_d + (hour_of_day * INTERVAL 1 HOUR))
+                AT TIME ZONE '{DELIVERY_TIMEZONE}' AS delivery_datetime,
+            actual_demand_10k_kw
+        FROM deduplicated
+        {filter_clause}
+    """).pl()
+
+
+@dataclass(frozen=True)
+class ${class_prefix}BronzeToSilverResult:
+    execution_id: str
+    write: WindowWriteResult
+
+
+def run_bronze_to_silver_$dataset(
+    *,
+    catalog_name: str,
+    schema_path: str = DEFAULT_SCHEMA_PATH,
+    from_date: date | None = None,
+    to_date: date | None = None,
+    execution_id: str | None = None,
+) -> ${class_prefix}BronzeToSilverResult:
+    """Run the bronze-to-silver transform for $dataset.
+
+    `catalog_name` has no default on purpose. The bronze table's location is not
+    written down here either: it is derived from the catalog's warehouse, so the
+    same code reads dev's bronze with the dev catalog and prd's with prd's.
+    """
+    run_execution_id = execution_id or gen_uuid()
+    catalog = get_catalog(catalog_name)
+
+    conn = create_duckdb_connection()
+    try:
+        bronze_location = table_location(
+            catalog_name, BRONZE_NAMESPACE, DATASET_NAME, os.environ
+        )
+        source_relation = iceberg_scan_relation(bronze_location)
+        frame = extract_${dataset}_frame(
+            conn,
+            source_relation=source_relation,
+            from_date=from_date,
+            to_date=to_date,
+        )
+
+        overwrite_filter = date_window(
+            TARGET_DATE_COLUMN, frame, from_date=from_date, to_date=to_date
+        )
+
+        write = write_window_replace(
+            catalog,
+            table_identifier=SILVER_TABLE,
+            schema_path=schema_path,
+            frame=frame,
+            key_cols=SILVER_KEY_COLUMNS,
+            overwrite_filter=overwrite_filter,
+            execution_id=run_execution_id,
+        )
+    finally:
+        conn.close()
+
+    return ${class_prefix}BronzeToSilverResult(
+        execution_id=run_execution_id, write=write
+    )

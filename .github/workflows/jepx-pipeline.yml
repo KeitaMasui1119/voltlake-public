@@ -1,0 +1,170 @@
+name: JEPX pipeline
+
+# Keeps the JEPX silver and gold tables fresh. JEPX republishes the whole
+# fiscal-year file each time, so a missed run loses nothing -- unlike the JMA
+# forecast -- but until this job existed the pipeline was run by hand and sat
+# 18 days stale (2026-11-01 to 11-19). Design: docs/design/jepx-scheduled-pipeline.md.
+#
+# Runs against the dev bucket with the DEV_R2_* secrets, the same token as the
+# JMA workflow. The Iceberg catalog DB is local state, so the job restores it
+# from the newest backup first; the CLI backs it up again after each command
+# that writes to it.
+#
+# Started by the Cloudflare Worker in infra/cloudflare/jma-dispatch/ (via
+# workflow_dispatch at 13:20 and 21:20 JST): GitHub's `schedule` below ran once
+# a day and 22-160 minutes late in November 2026. Design:
+# docs/design/jepx-dispatch-worker.md. The schedule stays as the backup for a
+# dead Worker or token.
+
+on:
+  schedule:
+    # Backup only (issue #204): the Cloudflare Worker starts this workflow at
+    # 13:20 and 21:20 JST by workflow_dispatch (26 of 26 starts on time, success
+    # 2026-11-29 to 12-11). GitHub ran the schedule once a day, hours late, so
+    # one entry at 21:20 JST says what actually happens; the freshness check
+    # tolerates three days. The backup-needed job below runs the pipeline
+    # only when no dispatched run succeeded in the last 12 hours. Do not run
+    # the pipeline by hand within 30 minutes of 13:20 or 21:20: the WSL and CI
+    # copies of the catalog would collide.
+    - cron: "20 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Shared by every workflow that restores and backs up the dlh_dev catalog
+  # DB: each run restores latest.db, writes, and uploads it again, so two runs
+  # at once would erase one's catalog updates. Any new such workflow must use
+  # this group too. GitHub keeps one pending run per group and cancels an
+  # older pending one when a newer arrives, so stagger their schedules; a
+  # cancelled run of a re-fetchable dataset loses nothing. JMA's raw scrape
+  # does not touch the catalog and stays out of it, so it is never cancelled
+  # by this group.
+  group: dlh-dev-catalog
+  cancel-in-progress: false
+
+env:
+  # Stated rather than left to the stage 1 default, so stage 2 (an unset
+  # VOLTLAKE_CATALOG is an error) needs no change here.
+  VOLTLAKE_CATALOG: dlh_dev
+
+jobs:
+  backup-needed:
+    # The `schedule` is the backup for a dead Worker or token, and it fires at
+    # 21:20 JST, the same slot as a Worker dispatch. When the Worker's run has
+    # already succeeded in the last 12 hours, the backup only repeats it: about
+    # 6 billed Actions minutes a day for nothing (2026-12). This job, about one
+    # billed minute, lets the pipeline run only when no dispatched run
+    # succeeded. A dispatch (Worker or by hand) skips it and always runs.
+    name: Backup needed? (schedule only)
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Look for a dispatched run that succeeded in the last 12 hours
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          since="$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+          count="$(gh run list --workflow jepx-pipeline.yml --event workflow_dispatch \
+            --status success --created ">=${since}" --json databaseId --jq length)"
+          if [ "${count}" -gt 0 ]; then
+            echo "A dispatched run succeeded since ${since}; the backup is not needed."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No dispatched run succeeded since ${since}; running the backup. Is the Worker or its token alive?"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  pipeline:
+    name: JEPX raw to gold (R2 dev)
+    needs: backup-needed
+    # backup-needed is skipped on a dispatch, which would skip this job too
+    # without the explicit condition.
+    if: ${{ !cancelled() && (needs.backup-needed.result == 'skipped' || needs.backup-needed.outputs.run == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The secrets are set on the steps that use them, not on the job: the token
+    # can write to the dev bucket, and checkout and setup-uv (third-party
+    # code) have no need to see it.
+    steps:
+      - name: Require the R2 secrets
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+        run: |
+          missing=()
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secrets not set: ${missing[*]}"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - name: Restore the catalog DB
+        id: restore
+        # A fresh runner has no catalog DB; without one, provisioning would
+        # create empty tables. restore-catalog also checks the restored DB
+        # against the newest metadata on storage and exits 1 if it is behind,
+        # so a stale backup stops the run here instead of rewinding tables.
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py restore-catalog
+      - name: Raw, bronze and silver
+        # Exits 1 if any step failed. Gold is its own step below, so a
+        # failure shows which layer broke; --run-gold-step is not used.
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py run-jepx-orchestrator
+      - name: Gold
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py ingest-jepx-silver-to-gold
+      - name: Check the gold tables
+        # Fails the run on a stale or inconsistent gold table, so GitHub's
+        # failure email is how a stopped pipeline gets noticed.
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py check-jepx-gold
+      - name: Back up the catalog DB
+        # The CLI backs up only after a command succeeds. If the orchestrator
+        # wrote bronze or silver and a later step then failed, storage is ahead
+        # of latest.db, and every following run would stop at restore-catalog
+        # until someone repaired it by hand. So back up whatever state this run
+        # reached -- but only if the restore succeeded, because that check is
+        # what makes the local DB safe to publish as the newest copy.
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py backup-catalog
+      - name: Check the R2 token's expiry
+        # Last, after the pipeline and the catalog backup: from two weeks before the
+        # DEV_R2_* token expires this fails the run, and GitHub's failure email
+        # is the reminder. The date lives in the action (issue #169).
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/check-r2-token-expiry
