@@ -1,6 +1,6 @@
 # エリア需給実績(eria_jukyu)の月別 CSV を取り込む
 
-Status: approved
+Status: changes-requested
 
 関連: issue #141(未調査の電力会社)、#142(東京電力)、#137(でんき予報の拡張)、
 `docs/architecture/data_model.md` §3、`docs/design/dataset-scaffold.md`(暦年 CSV 型の雛形。今回は対象外の形)。
@@ -153,6 +153,21 @@ Status: approved
   あるため。ただし、手元のカタログへの書き込みは、JEPX の 13:20 / 21:20 JST の実行の前後 30 分を避け、
   先に `restore-catalog --force` が要る(CLAUDE.md)。2026-11-28 21:38 JST 時点では、その日の JEPX の実行が
   まだ起動しておらず(Worker 未デプロイで遅れている)、衝突の恐れがあったため、実機の確認は見送った。
+
+### 第2回 (2026-12-18) — Codex: changes-requested / Status: changes-requested
+
+対象は末尾の「追加: 東北・北陸・中国・四国」(`git diff main...HEAD`、e56b103)。
+ゲート: `uv run nox` 全成功(lint、format_check、typecheck、test 1520 件・カバレッジ 87.30%、worker、audit)
+
+| # | 重要度 | 箇所 | 指摘(要約) | 対応 |
+|---|---|---|---|---|
+| 1 | blocking | tests/pipeline/test_area_supply_demand_common.py:121 | 4 社の URL を完全一致で固定していない。`https://` で始まりファイル名で終われば、ホストやパスが違っても通る(受け入れ条件 2 が未検証) | 修正: 4 社の URL を完全一致で比べる(e56b103 の次のコミット) |
+| 2 | advisory | tests/pipeline/raw/test_source_to_raw_area_supply_demand.py:279 | 未公表の振り分けのテストが、古い順の月だけで、別の理由で失敗した月と未公表の月が同じ run にある場合を扱っていない(実装は一貫しているが、退行を拾えない) | 修正: 新しい順に渡すテストと、HTML で失敗した月と未公表の月が同じ run にあるテストを追加 |
+| 3 | advisory | src/cli/commands/area_supply_demand.py:102 | 未公表の月だけのとき、CLI の終了コードが 0 になることをテストしていない | 修正: `tests/cli/commands/test_area_supply_demand.py`(未公表だけなら終了コード 0、失敗があれば 1) |
+
+> The test does not pin the four new URLs as acceptance criterion 2 requires. A wrong host or path would still pass if the URL starts with `https://` and ends with the expected filename.
+
+未検証: 受け入れ条件 5(dev への過去分の取り込み。マージ後に行う)
 
 ## 追加: 東北・北陸・中国・四国(2026-12-18)
 

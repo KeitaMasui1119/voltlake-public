@@ -335,6 +335,45 @@ def test_an_unchanged_month_counts_as_published() -> None:
     assert [r.status for r in results] == ["skipped", "not_published"]
 
 
+def test_the_order_of_the_months_does_not_matter() -> None:
+    # Months compare as YYYYMM: newest first gives the same answer per month.
+    _, storage = _storage()
+    tohoku = AREAS["tohoku"]
+    scraper = _scraper(
+        {tohoku.url("202609"): (200, CSV), tohoku.url("202610"): (200, CSV + b"x")}
+    )
+
+    results = _run(
+        storage, scraper, area="tohoku", months=("202612", "202611", "202610", "202609")
+    )
+
+    assert {r.ym: r.status for r in results} == {
+        "202612": "not_published",
+        "202611": "not_published",
+        "202610": "saved",
+        "202609": "saved",
+    }
+
+
+def test_a_month_that_failed_otherwise_stays_failed_and_is_not_a_found_one() -> None:
+    # An HTML page for 202610 is a failure of its own; it neither becomes
+    # "not published" nor makes the later 404 a gap.
+    _, storage = _storage()
+    tohoku = AREAS["tohoku"]
+    scraper = _scraper(
+        {
+            tohoku.url("202609"): (200, CSV),
+            tohoku.url("202610"): (200, b"<html>maintenance</html>"),
+        }
+    )
+
+    results = _run(
+        storage, scraper, area="tohoku", months=("202609", "202610", "202611")
+    )
+
+    assert [r.status for r in results] == ["saved", "failed", "not_published"]
+
+
 # --- which months ---------------------------------------------------------
 
 
