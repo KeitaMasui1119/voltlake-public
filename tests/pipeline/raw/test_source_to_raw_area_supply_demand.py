@@ -24,6 +24,7 @@ from common.storage_client import ObjectStorageClient
 from pipeline.area_supply_demand_common import AREAS
 from pipeline.raw.source_to_raw_area_supply_demand import (
     AreaSupplyDemandScraper,
+    MonthNotPublishedError,
     resolve_months,
     run_source_to_raw_area_supply_demand,
 )
@@ -124,11 +125,19 @@ def test_scrape_refuses_an_html_page_served_as_the_file() -> None:
         scraper.scrape(tokyo, "202410")
 
 
-def test_a_missing_month_is_an_error_for_a_company_without_a_zip() -> None:
+def test_a_404_means_the_month_is_not_published_for_a_company_without_a_zip() -> None:
     scraper = _scraper({})
 
-    with pytest.raises(requests.HTTPError):
+    with pytest.raises(MonthNotPublishedError, match="202410"):
         scraper.scrape(AREAS["tokyo"], "202410")
+
+
+def test_a_server_error_is_not_taken_for_an_unpublished_month() -> None:
+    tokyo = AREAS["tokyo"]
+    scraper = _scraper({tokyo.url("202410"): (500, b"oops")})
+
+    with pytest.raises(requests.HTTPError):
+        scraper.scrape(tokyo, "202410")
 
 
 def test_chubu_falls_back_to_the_fiscal_year_zip_on_404() -> None:
@@ -161,10 +170,19 @@ def test_chubu_does_not_fall_back_on_a_server_error() -> None:
         scraper.scrape(chubu, "202410")
 
 
-def test_a_zip_without_the_month_is_an_error() -> None:
+def test_a_zip_without_the_month_means_the_month_is_not_published() -> None:
     scraper = _scraper({_zip_url("chubu", "202410"): (200, _zip({"other.csv": CSV}))})
 
-    with pytest.raises(ValueError, match=r"has no eria_jukyu_202410_04\.csv"):
+    with pytest.raises(
+        MonthNotPublishedError, match=r"has no eria_jukyu_202410_04\.csv"
+    ):
+        scraper.scrape(AREAS["chubu"], "202410")
+
+
+def test_a_missing_zip_means_the_month_is_not_published() -> None:
+    scraper = _scraper({})  # the monthly URL and the ZIP both answer 404
+
+    with pytest.raises(MonthNotPublishedError):
         scraper.scrape(AREAS["chubu"], "202410")
 
 
@@ -255,6 +273,107 @@ def test_one_failing_month_does_not_stop_the_others() -> None:
     assert "month=202411" in fake.log()["file_path"][0]
 
 
+# --- months not published yet ----------------------------------------------
+
+
+def test_the_newest_months_may_be_not_published_yet() -> None:
+    # Tohoku on 2026-12-18: 202609 and 202610 published, 202611 and 202612 not.
+    fake, storage = _storage()
+    tohoku = AREAS["tohoku"]
+    scraper = _scraper(
+        {tohoku.url("202609"): (200, CSV), tohoku.url("202610"): (200, CSV + b"x")}
+    )
+
+    results = _run(
+        storage, scraper, area="tohoku", months=("202609", "202610", "202611", "202612")
+    )
+
+    assert [r.status for r in results] == [
+        "saved",
+        "saved",
+        "not_published",
+        "not_published",
+    ]
+    assert fake.log().height == 2
+
+
+def test_a_missing_month_before_a_published_one_is_a_failure() -> None:
+    # A gap is not "not published yet": the company skipped a month or moved it.
+    _, storage = _storage()
+    tohoku = AREAS["tohoku"]
+    scraper = _scraper(
+        {tohoku.url("202609"): (200, CSV), tohoku.url("202611"): (200, CSV + b"x")}
+    )
+
+    results = _run(
+        storage, scraper, area="tohoku", months=("202609", "202610", "202611")
+    )
+
+    assert [r.status for r in results] == ["saved", "failed", "saved"]
+    assert "202611" in (results[1].error or "")
+
+
+def test_no_month_published_at_all_is_a_failure() -> None:
+    # Every month answering 404 looks like a moved URL, not a late publication.
+    _, storage = _storage()
+    scraper = _scraper({})
+
+    results = _run(storage, scraper, area="tohoku", months=("202611", "202612"))
+
+    assert [r.status for r in results] == ["failed", "failed"]
+    assert all(r.error for r in results)
+
+
+def test_an_unchanged_month_counts_as_published() -> None:
+    _, storage = _storage()
+    tokyo = AREAS["tokyo"]
+    scraper = _scraper({tokyo.url("202610"): (200, CSV)})
+    _run(storage, scraper, months=("202610",))
+
+    results = _run(storage, scraper, months=("202610", "202611"))
+
+    assert [r.status for r in results] == ["skipped", "not_published"]
+
+
+def test_the_order_of_the_months_does_not_matter() -> None:
+    # Months compare as YYYYMM: newest first gives the same answer per month.
+    _, storage = _storage()
+    tohoku = AREAS["tohoku"]
+    scraper = _scraper(
+        {tohoku.url("202609"): (200, CSV), tohoku.url("202610"): (200, CSV + b"x")}
+    )
+
+    results = _run(
+        storage, scraper, area="tohoku", months=("202612", "202611", "202610", "202609")
+    )
+
+    assert {r.ym: r.status for r in results} == {
+        "202612": "not_published",
+        "202611": "not_published",
+        "202610": "saved",
+        "202609": "saved",
+    }
+
+
+def test_a_month_that_failed_otherwise_stays_failed_and_is_not_a_found_one() -> None:
+    # An HTML page for 202610 is a failure of its own; it neither becomes
+    # "not published" nor makes the later 404 a gap.
+    _, storage = _storage()
+    tohoku = AREAS["tohoku"]
+    scraper = _scraper(
+        {
+            tohoku.url("202609"): (200, CSV),
+            tohoku.url("202610"): (200, b"<html>maintenance</html>"),
+        }
+    )
+
+    results = _run(
+        storage, scraper, area="tohoku", months=("202609", "202610", "202611")
+    )
+
+    assert [r.status for r in results] == ["saved", "failed", "not_published"]
+
+
 # --- which months ---------------------------------------------------------
 
 
@@ -262,6 +381,12 @@ def test_by_default_this_month_and_last_month() -> None:
     months = resolve_months(AREAS["tokyo"], from_month=None, to_month=None, today=NOW)
 
     assert months == ["202610", "202611"]
+
+
+def test_by_default_tohoku_goes_back_three_months() -> None:
+    months = resolve_months(AREAS["tohoku"], from_month=None, to_month=None, today=NOW)
+
+    assert months == ["202608", "202609", "202610", "202611"]
 
 
 def test_a_range_is_clipped_to_when_the_company_starts_publishing() -> None:

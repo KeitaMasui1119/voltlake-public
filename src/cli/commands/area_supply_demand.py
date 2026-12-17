@@ -55,7 +55,8 @@ def _configure_scrape(parser: argparse.ArgumentParser) -> None:
     _add_bucket_arg(parser)
     parser.add_argument(
         "--from-month",
-        help="First month to fetch, YYYYMM (default: last month)",
+        help="First month to fetch, YYYYMM (default: last month; for Tohoku,"
+        " which publishes late, three months back)",
     )
     parser.add_argument(
         "--to-month",
@@ -99,13 +100,23 @@ def _handle_scrape(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         scraper.close()
 
     failed = [result for result in results if result.status == "failed"]
+    not_published = [r.ym for r in results if r.status == "not_published"]
     logger.info(
-        "Area supply-demand (%s): %d saved, %d skipped, %d failed",
+        "Area supply-demand (%s): %d saved, %d skipped, %d not published yet, "
+        "%d failed",
         args.area,
         sum(result.status == "saved" for result in results),
         sum(result.status == "skipped" for result in results),
+        len(not_published),
         len(failed),
     )
+    if not_published:
+        # Not a failure: the newest months of a run may not be out yet.
+        logger.info(
+            "Area supply-demand (%s) not published yet: %s",
+            args.area,
+            ", ".join(not_published),
+        )
     if failed:
         logger.error(
             "Area supply-demand failed for month(s): %s",

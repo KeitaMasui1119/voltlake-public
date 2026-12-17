@@ -44,7 +44,7 @@ on:
         required: false
         default: ""
       areas:
-        description: "Space-separated area_supply_demand areas out of hokkaido tokyo chubu kansai (default: all four)"
+        description: "Space-separated area_supply_demand areas out of hokkaido tohoku tokyo chubu hokuriku kansai chugoku shikoku (default: hokkaido tokyo chubu kansai)"
         required: false
         default: ""
 
@@ -128,7 +128,7 @@ jobs:
           read -r -a areas <<< "${AREAS_INPUT:-hokkaido tokyo chubu kansai}"
           for area in "${areas[@]}"; do
             case "$area" in
-              hokkaido | tokyo | chubu | kansai) ;;
+              hokkaido | tohoku | tokyo | chubu | hokuriku | kansai | chugoku | shikoku) ;;
               *)
                 echo "::error::Unknown area: $area"
                 exit 1

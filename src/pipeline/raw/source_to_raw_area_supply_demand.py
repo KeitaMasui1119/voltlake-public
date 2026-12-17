@@ -8,6 +8,13 @@ snapshot only when a file's content changed (SHA256 against a per-month
 manifest). Unlike the JMA forecast nothing is lost by a missed run: every
 month stays published.
 
+A month the site does not have yet (a 404, or a ZIP without it) is "not
+published" rather than failed, as long as no later month of the run was found:
+on the first of a month the new file may not be out, and Tohoku publishes a
+month only weeks after it ends. A missing month before a found one is a gap,
+and a run that finds no month at all most likely means the URL moved; both
+stay failures.
+
 Chubu keeps only the current month at its monthly URL and moves older months
 into one ZIP per fiscal year. The CSV is taken out of the ZIP and saved under
 the same key as any other company's, so bronze never sees the difference.
@@ -23,7 +30,7 @@ import json
 import logging
 import zipfile
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
@@ -46,6 +53,10 @@ from pipeline.raw.source_to_raw_jma_forecast import JST
 logger = logging.getLogger(__name__)
 
 HTTP_NOT_FOUND = 404
+
+
+class MonthNotPublishedError(LookupError):
+    """The site has no file for this month (yet): a 404, or a ZIP without it."""
 
 
 @dataclass(frozen=True)
@@ -92,16 +103,18 @@ class AreaSupplyDemandScraper(BaseHttpScraper):
 
         The fallback is only for a company that has a ZIP and answered 404 for
         the monthly URL: any other failure (a 500, a timeout) is not "the month
-        moved", and is raised as it is.
+        moved", and is raised as it is. A 404 with nowhere else to look raises
+        MonthNotPublishedError.
         """
         url = config.url(ym)
         try:
             response = self._execute(RequestSpec(method="GET", url=url))
         except requests.HTTPError as exc:
-            zip_url = config.zip_url(ym)
-            status = exc.response.status_code if exc.response is not None else None
-            if zip_url is None or status != HTTP_NOT_FOUND:
+            if not _is_not_found(exc):
                 raise
+            zip_url = config.zip_url(ym)
+            if zip_url is None:
+                raise MonthNotPublishedError(f"{url} answered 404 ({ym})") from exc
             return self._scrape_from_zip(config, ym, zip_url)
 
         reject_html_body(
@@ -114,7 +127,12 @@ class AreaSupplyDemandScraper(BaseHttpScraper):
     def _scrape_from_zip(
         self, config: AreaConfig, ym: str, zip_url: str
     ) -> ScrapedMonth:
-        response = self._execute(RequestSpec(method="GET", url=zip_url))
+        try:
+            response = self._execute(RequestSpec(method="GET", url=zip_url))
+        except requests.HTTPError as exc:
+            if not _is_not_found(exc):
+                raise
+            raise MonthNotPublishedError(f"{zip_url} answered 404 ({ym})") from exc
         file_name = config.file_name(ym)
         try:
             with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
@@ -122,18 +140,26 @@ class AreaSupplyDemandScraper(BaseHttpScraper):
         except zipfile.BadZipFile as exc:
             raise ValueError(f"{zip_url} is not a ZIP file") from exc
         except KeyError as exc:
-            raise ValueError(f"{zip_url} has no {file_name}") from exc
+            raise MonthNotPublishedError(f"{zip_url} has no {file_name}") from exc
         reject_html_body(body, source=f"{zip_url}!{file_name}")
         return ScrapedMonth(file_name=file_name, body=body, source_url=zip_url)
 
 
+def _is_not_found(exc: requests.HTTPError) -> bool:
+    return exc.response is not None and exc.response.status_code == HTTP_NOT_FOUND
+
+
 @dataclass(frozen=True)
 class MonthResult:
-    """What happened to one month in a run."""
+    """What happened to one month in a run.
+
+    ``not_published``: the site has no file for the month yet, and no later
+    month of the run was found either (see the module docstring).
+    """
 
     area: str
     ym: str
-    status: Literal["saved", "skipped", "failed"]
+    status: Literal["saved", "skipped", "failed", "not_published"]
     sha256: str | None = None
     snapshot_prefix: str | None = None
     error: str | None = None
@@ -257,13 +283,55 @@ def resolve_months(
 ) -> list[str]:
     """The months a run fetches, oldest first.
 
-    Without a range: this month and the one before (the last one is corrected
-    during this one). A range is clipped to the months the company publishes.
+    Without a range: this month and the company's ``lookback_months`` before
+    it (by default just last month, which is corrected during this one). A
+    range is clipped to the months the company publishes.
     """
     current = month_of(today.astimezone(JST).date())
-    start = from_month or previous_month(current)
+    start = from_month or _months_before(current, config.lookback_months)
     end = to_month or current
     return [ym for ym in iter_months(start, end) if ym >= config.start_month]
+
+
+def _months_before(ym: str, count: int) -> str:
+    for _ in range(count):
+        ym = previous_month(ym)
+    return ym
+
+
+def _settle_unpublished(results: list[MonthResult]) -> list[MonthResult]:
+    """Keep "not published" only for the newest months of a run.
+
+    A month missing before a month that was found is a gap, and a run that
+    found nothing most likely hit a moved URL: both become failures.
+    """
+    found = [r.ym for r in results if r.status in ("saved", "skipped")]
+    newest_found = max(found, default=None)
+    settled: list[MonthResult] = []
+    for result in results:
+        if result.status != "not_published":
+            settled.append(result)
+        elif newest_found is None:
+            settled.append(
+                replace(
+                    result,
+                    status="failed",
+                    error=f"{result.error}; no month of the run is published,"
+                    " so the URL may have moved",
+                )
+            )
+        elif result.ym < newest_found:
+            settled.append(
+                replace(
+                    result,
+                    status="failed",
+                    error=f"{result.error}; {newest_found} is published, so this"
+                    " month is a gap, not a late one",
+                )
+            )
+        else:
+            settled.append(result)
+    return settled
 
 
 def run_source_to_raw_area_supply_demand(
@@ -277,9 +345,10 @@ def run_source_to_raw_area_supply_demand(
 ) -> list[MonthResult]:
     """Fetch each month of one area, saving the ones that changed.
 
-    A month that fails (HTTP error, an HTML page, a missing ZIP member, a
-    storage error) is recorded as failed and the run moves on; the caller
-    decides what a failure means for the exit code.
+    A month that fails (HTTP error, an HTML page, a storage error) is recorded
+    as failed and the run moves on; the caller decides what a failure means for
+    the exit code. A month the site does not have is ``not_published`` if it
+    is newer than every month found, and failed otherwise.
     """
     config = AREAS[area]
     # The orchestrator passes its run id so the log rows name the run that
@@ -300,6 +369,14 @@ def run_source_to_raw_area_supply_demand(
                     clock=clock,
                 )
             )
+        except MonthNotPublishedError as exc:
+            logger.info(
+                "Area supply-demand not published: area=%s, month=%s: %s",
+                area,
+                ym,
+                exc,
+            )
+            results.append(MonthResult(area, ym, "not_published", error=str(exc)))
         except Exception as exc:
             # exc_info: the run swallows the exception to keep going, so the
             # traceback here is the only place a coding error shows up.
@@ -311,4 +388,4 @@ def run_source_to_raw_area_supply_demand(
                 exc_info=True,
             )
             results.append(MonthResult(area, ym, "failed", error=str(exc)))
-    return results
+    return _settle_unpublished(results)

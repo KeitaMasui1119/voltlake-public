@@ -90,11 +90,67 @@ def test_chubu_urls_use_the_fiscal_year_zip() -> None:
 def test_every_company_names_its_own_dataset() -> None:
     assert {c.dataset_name for c in AREAS.values()} == {
         "area_supply_demand_hokkaido",
+        "area_supply_demand_tohoku",
         "area_supply_demand_tokyo",
         "area_supply_demand_chubu",
+        "area_supply_demand_hokuriku",
         "area_supply_demand_kansai",
+        "area_supply_demand_chugoku",
+        "area_supply_demand_shikoku",
     }
     assert AREAS["kansai"].file_name("202410") == "eria_jukyu_202410_06.csv"
+
+
+@pytest.mark.parametrize(
+    ("area", "area_no", "start_month", "url"),
+    [
+        (
+            "tohoku",
+            "02",
+            "202402",
+            "https://setsuden.nw.tohoku-epco.co.jp/common/demand/"
+            "eria_jukyu_202611_02.csv",
+        ),
+        (
+            "hokuriku",
+            "05",
+            "202403",
+            "https://www.rikuden.co.jp/nw/denki-yoho/csv/eria_jukyu_202611_05.csv",
+        ),
+        (
+            "chugoku",
+            "07",
+            "202402",
+            "https://www.energia.co.jp/nw/jukyuu/sys/eria_jukyu_202611_07.csv",
+        ),
+        (
+            "shikoku",
+            "08",
+            "202403",
+            "https://www.yonden.co.jp/nw/supply_demand/csv/eria_jukyu_202611_08.csv",
+        ),
+    ],
+)
+def test_the_companies_added_in_2026_12_use_their_area_number(
+    area: str, area_no: str, start_month: str, url: str
+) -> None:
+    # The URLs were checked against the live sites on 2026-12-18.
+    config = AREAS[area]
+
+    assert config.area_no == area_no
+    assert config.start_month == start_month
+    assert config.file_name("202611") == f"eria_jukyu_202611_{area_no}.csv"
+    assert config.url("202611") == url
+    assert config.zip_url("202611") is None
+
+
+def test_only_tohoku_looks_further_back_than_last_month() -> None:
+    # Tohoku publishes a month's file weeks after the month ends: on 2026-12-18
+    # its newest was 2026-10.
+    assert {
+        area: c.lookback_months for area, c in AREAS.items() if area != "tohoku"
+    } == {area: 1 for area in AREAS if area != "tohoku"}
+    assert AREAS["tohoku"].lookback_months == 3
 
 
 def _schema_rows(layer: str, area: str) -> list[dict[str, str]]:
