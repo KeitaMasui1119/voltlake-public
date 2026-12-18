@@ -131,13 +131,15 @@ class ObjectStorageClient:
         *,
         etag: str | None,
         content_type: str | None = None,
-    ) -> None:
+    ) -> str:
         """Write only if the object is still the one read with ``etag``.
 
         ``etag=None`` means "only if the key does not exist yet"
         (``If-None-Match: *``). R2 evaluates either condition atomically with
         the write, so of two writers that read the same version, exactly one
         succeeds; the other gets PreconditionFailedError and must re-read.
+
+        Returns the new object's ETag, to pass as ``etag`` on the next write.
         """
         params: dict[str, str | bytes] = {
             "Bucket": bucket_name,
@@ -152,7 +154,7 @@ class ObjectStorageClient:
             params["ContentType"] = content_type
 
         try:
-            self.s3.put_object(**params)
+            response = self.s3.put_object(**params)
         except ClientError as error:
             code = error.response.get("Error", {}).get("Code", "")
             if code in _LOST_RACE_ERROR_CODES:
@@ -162,6 +164,24 @@ class ObjectStorageClient:
             logger.error("Error uploading bytes: %s", error)
             raise
         logger.info("Uploaded bytes to %s/%s", bucket_name, object_name)
+        return response["ETag"]
+
+    def get_etag_or_none(self, bucket_name: str, object_name: str) -> str | None:
+        """The object's current ETag without downloading it; None if it is absent."""
+        try:
+            response = self.s3.head_object(Bucket=bucket_name, Key=object_name)
+        except ClientError as error:
+            error_code = error.response.get("Error", {}).get("Code", "")
+            if error_code in {"404", "NoSuchKey", "NotFound"}:
+                return None
+            logger.error(
+                "Error reading the ETag of %s in %s: %s",
+                object_name,
+                bucket_name,
+                error,
+            )
+            raise
+        return response["ETag"]
 
     def download_file(self, bucket_name: str, object_name: str, file_path: str) -> None:
         """Download an object into a local file path."""

@@ -38,13 +38,14 @@ class SingleWriterConditionalPut:
         *,
         etag: str | None,
         content_type: str | None = None,
-    ) -> None:
+    ) -> str:
         self.upload_bytes(  # type: ignore[attr-defined]
             bucket_name=bucket_name,
             object_name=object_name,
             body=body,
             content_type=content_type or "",
         )
+        return _etag(body)
 
 
 def route_conditional_io(client: MagicMock) -> MagicMock:
@@ -61,13 +62,14 @@ def route_conditional_io(client: MagicMock) -> MagicMock:
         *,
         etag: str | None,
         content_type: str | None = None,
-    ) -> None:
+    ) -> str:
         client.upload_bytes(
             bucket_name=bucket_name,
             object_name=object_name,
             body=body,
             content_type=content_type,
         )
+        return _etag(body)
 
     client.get_object_with_etag_or_none.side_effect = get_with_etag
     client.put_object_if_unchanged.side_effect = put_if_unchanged
