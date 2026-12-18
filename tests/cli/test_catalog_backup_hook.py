@@ -108,3 +108,23 @@ def test_backup_failure_is_logged_not_raised(
     assert calls == ["ingest-x"]
     assert "Catalog backup failed for 'dlh_dev'" in caplog.text
     assert "R2 unreachable" in caplog.text
+
+
+def test_backup_conflict_is_raised_not_logged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """latest.db moved on under this machine: going on would write more
+    through a catalog that is behind, so the command must fail."""
+
+    def conflicting_backup(catalog_name: str) -> str:
+        raise catalog_backup.CatalogBackupConflictError("latest.db changed")
+
+    monkeypatch.setattr(
+        catalog_backup, "backup_catalog_to_warehouse", conflicting_backup
+    )
+    spec, calls = _spec()
+
+    with pytest.raises(catalog_backup.CatalogBackupConflictError):
+        _run(spec, catalog="dlh_dev")
+
+    assert calls == ["ingest-x"]

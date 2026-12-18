@@ -18,6 +18,18 @@ orphan. Two halves guard against that:
 repair_catalog() is explicit, never automatic: a commit that wrote its metadata
 file but failed before updating the catalog leaves a newer, uncommitted file
 behind, and "newest on storage" would then be wrong.
+
+latest.db is written conditionally. Each machine restores it, writes, and
+uploads it again, and the scheduled workflows queue on one concurrency group,
+but a manual run on WSL is outside that group: a whole-file upload from a copy
+restored before someone else's backup would silently erase their catalog
+updates (2026-12-18: a local backfill and the 13:20 JEPX run). So restore
+records latest.db's ETag beside the DB (``<name>.db.latest-etag``), and backup
+replaces latest.db only while it still has that ETag (``If-Match``; with no
+ETag recorded, only if latest.db does not exist yet, ``If-None-Match: *``).
+A writer working from a stale copy gets CatalogBackupConflictError instead of
+overwriting newer state; its timestamped copy is still uploaded first, so
+nothing it wrote is lost from the backup history.
 """
 
 from __future__ import annotations
@@ -34,7 +46,7 @@ from pyiceberg.catalog import Catalog
 
 from common.iceberg.catalog import warehouse_bucket
 from common.repo_paths import ICEBERG_CATALOG_DIR
-from common.storage_client import ObjectStorageClient
+from common.storage_client import ObjectStorageClient, PreconditionFailedError
 from common.utils import get_logger, get_now_utc
 
 logger = get_logger(__name__)
@@ -42,10 +54,56 @@ logger = get_logger(__name__)
 BACKUP_PREFIX = "metadata/catalog_backup"
 _METADATA_FILE = re.compile(r"^(?P<version>\d+)-[^/]+\.metadata\.json$")
 _TIMESTAMP = "%Y%m%dT%H%M%SZ"
+_CONTENT_TYPE = "application/vnd.sqlite3"
+
+
+class CatalogBackupConflictError(Exception):
+    """latest.db changed since this catalog DB was restored or last backed up."""
 
 
 def _db_path(catalog_dir: Path, catalog_name: str) -> Path:
     return catalog_dir / f"{catalog_name}.db"
+
+
+def _etag_path(catalog_dir: Path, catalog_name: str) -> Path:
+    """Where the ETag of the latest.db this DB is based on is kept."""
+    return catalog_dir / f"{catalog_name}.db.latest-etag"
+
+
+def _read_etag(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    return path.read_text(encoding="utf-8").strip() or None
+
+
+def _write_etag(path: Path, etag: str | None) -> None:
+    if etag is None:
+        path.unlink(missing_ok=True)
+        return
+    partial = path.with_name(f"{path.name}.writing")
+    partial.write_text(f"{etag}\n", encoding="utf-8")
+    partial.replace(path)
+
+
+def _conflict_message(
+    bucket: str, catalog_name: str, saved_key: str, *, had_etag: bool
+) -> str:
+    latest = f"s3://{bucket}/{latest_backup_key(catalog_name)}"
+    cause = (
+        "changed since this catalog DB was restored or last backed up "
+        "(another machine or an Actions run backed it up in between)"
+        if had_etag
+        else "already exists, and this catalog DB was never restored from it "
+        f"(no {catalog_name}.db.latest-etag beside it)"
+    )
+    return (
+        f"Not overwriting {latest}: it {cause}. Overwriting it would erase "
+        f"the other writer's catalog updates. This DB was saved as "
+        f"s3://{bucket}/{saved_key}. To recover, once no catalog-writing "
+        f"workflow is running: `restore-catalog --force` (it reports BEHIND "
+        f"for the tables written here -- expected), then "
+        f"`verify-catalog --repair`."
+    )
 
 
 def latest_backup_key(catalog_name: str) -> str:
@@ -80,18 +138,33 @@ def backup_catalog(
 ) -> str:
     """Upload the catalog DB as a timestamped copy and as latest.db.
 
-    Returns the timestamped key.
+    latest.db is replaced only if it is still the one this DB was restored
+    from or last backed up to; otherwise CatalogBackupConflictError (the
+    timestamped copy is uploaded either way). Returns the timestamped key.
     """
     body = _snapshot_bytes(_db_path(catalog_dir, catalog_name))
     stamp = (taken_at or get_now_utc()).strftime(_TIMESTAMP)
     key = f"{BACKUP_PREFIX}/{catalog_name}/{stamp}.db"
-    for object_name in (key, latest_backup_key(catalog_name)):
-        client.upload_bytes(
-            bucket_name=bucket,
-            object_name=object_name,
-            body=body,
-            content_type="application/vnd.sqlite3",
+    # The timestamped copy first and unconditionally: its key is new, and it
+    # keeps this DB even when latest.db below refuses it.
+    client.upload_bytes(
+        bucket_name=bucket, object_name=key, body=body, content_type=_CONTENT_TYPE
+    )
+    etag_path = _etag_path(catalog_dir, catalog_name)
+    expected = _read_etag(etag_path)
+    try:
+        new_etag = client.put_object_if_unchanged(
+            bucket,
+            latest_backup_key(catalog_name),
+            body,
+            etag=expected,
+            content_type=_CONTENT_TYPE,
         )
+    except PreconditionFailedError as error:
+        raise CatalogBackupConflictError(
+            _conflict_message(bucket, catalog_name, key, had_etag=expected is not None)
+        ) from error
+    _write_etag(etag_path, new_etag)
     return key
 
 
@@ -107,10 +180,16 @@ def try_backup_catalog(catalog_name: str, after: str) -> str | None:
     For callers that have already changed the catalog: the change stands
     whether or not its backup can be taken, so a failed backup must not turn
     a successful command into a failed one -- the same rule
-    record_pipeline_run() follows for the run log.
+    record_pipeline_run() follows for the run log. The exception is
+    CatalogBackupConflictError, which is raised: it means latest.db moved on
+    under this machine, and the caller must stop and recover, not carry on.
     """
     try:
         key = backup_catalog_to_warehouse(catalog_name)
+    except CatalogBackupConflictError:
+        # Not a storage hiccup: this machine's catalog has fallen behind
+        # someone else's. Going on would write more through it, so stop.
+        raise
     except Exception:
         logger.exception(
             "Catalog backup failed for '%s' after %s; the command itself "
@@ -136,15 +215,25 @@ def restore_catalog(
     """Download a backup (latest.db unless source_key) into the catalog dir.
 
     Refuses to replace an existing DB unless force; a replaced DB is kept
-    beside it as ``<name>.db.replaced-<timestamp>``. Run check_catalog()
-    afterwards -- a backup can be older than the last run.
+    beside it as ``<name>.db.replaced-<timestamp>``. Records latest.db's ETag
+    beside the DB, which backup_catalog() requires before replacing latest.db.
+    Run check_catalog() afterwards -- a backup can be older than the last run.
     """
     db_path = _db_path(catalog_dir, catalog_name)
     if db_path.exists() and not force:
         raise FileExistsError(
             f"{db_path} exists; pass force=True to replace it (it is kept as a copy)"
         )
-    body = client.get_object(bucket, source_key or latest_backup_key(catalog_name))
+    latest_key = latest_backup_key(catalog_name)
+    source = source_key or latest_key
+    found = client.get_object_with_etag_or_none(bucket, source)
+    if found is None:
+        raise FileNotFoundError(f"No catalog backup at s3://{bucket}/{source}")
+    body, etag = found
+    if source != latest_key:
+        # Restoring an older copy on purpose: its next backup may replace the
+        # latest.db that exists now, but not one written after this point.
+        etag = client.get_etag_or_none(bucket, latest_key)
 
     catalog_dir.mkdir(parents=True, exist_ok=True)
     if db_path.exists():
@@ -153,6 +242,7 @@ def restore_catalog(
     partial = db_path.with_name(f"{db_path.name}.restoring")
     partial.write_bytes(body)
     partial.replace(db_path)
+    _write_etag(_etag_path(catalog_dir, catalog_name), etag)
     return db_path
 
 

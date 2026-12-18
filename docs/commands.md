@@ -32,6 +32,19 @@ same location and orphan cleanup then treats the old data as orphans.
 	`metadata/catalog_backup/<catalog>/` in the catalog's own warehouse bucket,
 	as `<UTC timestamp>.db` plus `latest.db`. A failed backup only logs an
 	error; `backup-catalog` takes one by hand.
+- **`latest.db` is replaced only from the copy it was restored from.**
+	`restore-catalog` writes `latest.db`'s ETag to `<name>.db.latest-etag`
+	beside the DB, and every backup replaces `latest.db` only while it still
+	has that ETag (a DB with no ETag file may only create `latest.db`). If
+	another machine or an Actions run backed up in between, the backup stops
+	with `CatalogBackupConflictError` and the command exits non-zero; the
+	timestamped copy is still uploaded. To recover, once no catalog-writing
+	workflow is running:
+
+	```bash
+	uv run python src/main.py restore-catalog --force   # reports BEHIND for what you wrote: expected
+	uv run python src/main.py verify-catalog --repair   # repoint those tables, then back up
+	```
 - **Restore** on a new machine or after losing the DB:
 
 	```bash

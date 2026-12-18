@@ -46,7 +46,9 @@ def test_r2_rejects_a_stale_etag_and_a_second_create(
         body, etag = found
         assert body == b"v1"
 
-        client.put_object_if_unchanged(bucket_name, unique_object_key, b"v2", etag=etag)
+        written = client.put_object_if_unchanged(
+            bucket_name, unique_object_key, b"v2", etag=etag
+        )
         with pytest.raises(PreconditionFailedError):
             client.put_object_if_unchanged(
                 bucket_name, unique_object_key, b"stale", etag=etag
@@ -55,6 +57,10 @@ def test_r2_rejects_a_stale_etag_and_a_second_create(
         latest = client.get_object_with_etag_or_none(bucket_name, unique_object_key)
         assert latest is not None
         assert latest[0] == b"v2"
+        # The catalog backup chains on the ETag the write returns, without a
+        # read in between, so R2 must return the same one a read gives.
+        assert written == latest[1]
+        assert client.get_etag_or_none(bucket_name, unique_object_key) == written
     finally:
         r2_client.delete_object(Bucket=bucket_name, Key=unique_object_key)
 

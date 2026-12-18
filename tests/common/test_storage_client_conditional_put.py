@@ -121,3 +121,21 @@ def test_other_write_failures_are_not_swallowed() -> None:
         )
         with pytest.raises(ClientError):
             client.put_object_if_unchanged(BUCKET, KEY, b"x", etag='"abc"')
+
+
+def test_conditional_write_returns_the_etag_a_read_would_give(
+    client: ObjectStorageClient,
+) -> None:
+    returned = client.put_object_if_unchanged(BUCKET, KEY, b"v1", etag=None)
+
+    found = client.get_object_with_etag_or_none(BUCKET, KEY)
+    assert found is not None
+    assert returned == found[1]
+    client.put_object_if_unchanged(BUCKET, KEY, b"v2", etag=returned)
+
+
+def test_get_etag_without_downloading(client: ObjectStorageClient) -> None:
+    assert client.get_etag_or_none(BUCKET, KEY) is None
+    returned = client.put_object_if_unchanged(BUCKET, KEY, b"v1", etag=None)
+
+    assert client.get_etag_or_none(BUCKET, KEY) == returned
