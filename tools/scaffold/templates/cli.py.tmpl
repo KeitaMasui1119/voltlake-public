@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime
 
 from cli.args import add_catalog_arg, add_date_range_args
 from cli.dates import parse_iso_date, parse_optional_date_range
-from cli.defaults import DEFAULT_BUCKET
+from cli.defaults import default_bucket
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
 from common.utils import resolve_default_target_date
@@ -43,8 +43,8 @@ logger = logging.getLogger(__name__)
 def _configure_scrape(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--bucket",
-        default=DEFAULT_BUCKET,
-        help=f"Target bucket name (default: {DEFAULT_BUCKET})",
+        default=default_bucket(),
+        help=f"Target bucket name (default: {default_bucket()})",
     )
     parser.add_argument(
         "--target-date",
@@ -91,8 +91,8 @@ def _handle_scrape(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
 def _configure_bronze(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--bucket",
-        default=DEFAULT_BUCKET,
-        help=f"Source bucket name (default: {DEFAULT_BUCKET})",
+        default=default_bucket(),
+        help=f"Source bucket name (default: {default_bucket()})",
     )
     parser.add_argument(
         "--object-key",
@@ -110,11 +110,6 @@ def _configure_bronze(parser: argparse.ArgumentParser) -> None:
         help="Target date in YYYY-MM-DD (the day to extract from the year file)",
     )
     add_catalog_arg(parser)
-    parser.add_argument(
-        "--allow-duplicate-target-date",
-        action="store_true",
-        help="Allow append even if this target_date already has rows in bronze",
-    )
 
 
 def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
@@ -128,7 +123,6 @@ def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         target_date=target_date,
         catalog_name=args.catalog,
         source_file_name=args.source_file_name,
-        skip_if_exists=not args.allow_duplicate_target_date,
     )
     logger.info(
         "Ingestion completed: dataset=%s, target_date=%s, rows=%s",

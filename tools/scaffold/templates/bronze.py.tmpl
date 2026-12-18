@@ -4,10 +4,13 @@ TODO: confirm the file really is a flat DATE,TIME,<value> CSV. If it is a
 multi-section report, write a parser the way power_usage_hokuriku does instead.
 
 The raw object is a whole calendar year, growing by one day daily, so ingestion
-filters to exactly one target_date's rows (default: yesterday) before appending.
-Every run's raw snapshot has a fresh, unique object key, so dedup cannot be
-"does this source_data already exist"; it checks whether bronze already holds
-rows for this target_date.
+filters to exactly one target_date's rows (default: yesterday) first. Every
+run's raw snapshot has a fresh, unique object key, so dedup cannot be "does this
+source_data already exist". Instead a row is appended only when bronze does not
+hold it as it is: its (target_date, target_time) is new, or a value differs from
+the latest bronze row for that key (`common/revision_diff.py`). A republished
+day with corrections adds just the corrected rows, and the history stays in
+bronze for silver to resolve by taking the latest row.
 """
 
 from __future__ import annotations
@@ -22,12 +25,14 @@ from common.iceberg.catalog import get_catalog
 from common.polars_utils import add_metadata, build_schema_exprs
 from common.raw_object_io import read_object_text
 from common.repo_paths import ICEBERG_SCHEMA_ROOT
+from common.revision_diff import rows_changed_since_latest
 from common.storage_client import ObjectStorageClient
 from pipeline.raw.source_to_raw_$dataset import DATASET_NAME
 
 logger = logging.getLogger(__name__)
 
 TABLE_IDENTIFIER = f"bronze.{DATASET_NAME}"
+KEY_COLUMNS = ("target_date", "target_time")
 SCHEMA_PATH = str(
     ICEBERG_SCHEMA_ROOT / "bronze" / DATASET_NAME / f"{DATASET_NAME}.csv"
 )
@@ -75,10 +80,25 @@ def extract_target_date_rows(df: pl.DataFrame, target_date: date) -> pl.DataFram
     ).drop("_date")
 
 
-def target_date_exists(table, target_date: date) -> bool:
-    row_filter = f"target_date == '{target_date.isoformat()}'"
-    existing = table.scan(row_filter=row_filter).to_arrow()
-    return existing.num_rows > 0
+def changed_rows(new: pl.DataFrame, existing: pl.DataFrame) -> pl.DataFrame:
+    """The rows of ``new`` that bronze does not already hold as they are.
+
+    ``existing`` is what bronze holds for the same target_date, any number of
+    revisions per key, with ``ingestion_time``. Nulls compare equal to nulls.
+    """
+    value_columns = [c for c in new.columns if c not in KEY_COLUMNS]
+    return rows_changed_since_latest(
+        new, existing, key_columns=KEY_COLUMNS, value_columns=value_columns
+    )
+
+
+def existing_rows(table, new: pl.DataFrame, target_date: date) -> pl.DataFrame:
+    """Bronze's rows (all revisions) for ``target_date``."""
+    scanned = table.scan(
+        row_filter=f"target_date == '{target_date.isoformat()}'",
+        selected_fields=(*new.columns, "ingestion_time"),
+    ).to_arrow()
+    return pl.from_arrow(scanned)  # pyright: ignore[reportReturnType]
 
 
 def run_source_to_bronze_$dataset(
@@ -89,10 +109,9 @@ def run_source_to_bronze_$dataset(
     *,
     catalog_name: str,
     source_file_name: str | None = None,
-    skip_if_exists: bool = True,
     execution_id: str | None = None,
 ) -> int:
-    """Ingest one target_date's rows from the year-file raw snapshot.
+    """Ingest one target_date's new or changed rows from the year-file snapshot.
 
     `catalog_name` has no default on purpose: the caller says which catalog
     (and so which environment) this run writes to.
@@ -109,15 +128,6 @@ def run_source_to_bronze_$dataset(
 
     catalog = get_catalog(catalog_name)
     table = catalog.load_table(TABLE_IDENTIFIER)
-
-    if skip_if_exists and target_date_exists(table, target_date):
-        logger.info(
-            "Skipped ingestion because target_date already exists: "
-            "dataset=%s, target_date=%s",
-            DATASET_NAME,
-            target_date,
-        )
-        return 0
 
     text = read_object_text(
         client=client,
@@ -138,6 +148,13 @@ def run_source_to_bronze_$dataset(
 
     select_exprs = build_schema_exprs(SCHEMA_PATH)
     cast_df = day_df.select(select_exprs)
+    cast_df = changed_rows(cast_df, existing_rows(table, cast_df, target_date))
+    if cast_df.is_empty():
+        logger.info(
+            "Nothing new for target_date=%s: bronze already holds these rows",
+            target_date,
+        )
+        return 0
     cast_df = cast_df.with_columns(
         pl.lit(source_file_name).alias("source_data"),
         pl.lit("new").alias("status"),

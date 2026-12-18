@@ -14,6 +14,7 @@ from datetime import datetime
 from unittest.mock import MagicMock
 
 import pytest
+from _storage_doubles import route_conditional_io
 
 from common.http_scraper import UnexpectedHtmlResponseError
 from pipeline.raw.source_to_raw_$dataset import (
@@ -77,7 +78,7 @@ def _make_scraper(body: bytes = CSV_BODY) -> MagicMock:
 
 
 def _make_storage(manifest_body: bytes | None = None) -> MagicMock:
-    client = MagicMock()
+    client = route_conditional_io(MagicMock())
 
     def _get_object_or_none(bucket_name: str, object_name: str) -> bytes | None:
         if object_name == _resolve_manifest_key(2026):

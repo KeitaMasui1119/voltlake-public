@@ -242,3 +242,52 @@ def test_main_rejects_bad_input_without_writing(
     assert code == 2
     assert "url" in capsys.readouterr().err
     assert list(tmp_path.rglob("*")) == []
+
+
+def test_generated_bronze_appends_only_new_or_changed_rows(
+    spec: scaffold.ScaffoldSpec,
+) -> None:
+    rendered = scaffold.render(spec)
+    bronze = rendered[f"src/pipeline/bronze/source_to_bronze_{DATASET}.py"]
+
+    assert "rows_changed_since_latest" in bronze
+    assert "def changed_rows(" in bronze
+    # The old "does this date already exist" shortcut would hide a corrected day.
+    assert "target_date_exists" not in bronze
+    assert "skip_if_exists" not in bronze
+
+
+def test_generated_cli_has_no_duplicate_target_date_switch(
+    spec: scaffold.ScaffoldSpec,
+) -> None:
+    cli = scaffold.render(spec)[f"src/cli/commands/{DATASET}.py"]
+
+    assert "allow-duplicate-target-date" not in cli
+    assert "skip_if_exists" not in cli
+
+
+def test_generated_bronze_test_covers_the_row_comparison(
+    spec: scaffold.ScaffoldSpec,
+) -> None:
+    text = scaffold.render(spec)[
+        f"tests/pipeline/bronze/test_source_to_bronze_{DATASET}.py"
+    ]
+
+    assert "changed_rows" in text
+
+
+def test_generated_cli_uses_the_bucket_default_function_not_a_removed_constant(
+    spec: scaffold.ScaffoldSpec,
+) -> None:
+    cli = scaffold.render(spec)[f"src/cli/commands/{DATASET}.py"]
+
+    assert "from cli.defaults import default_bucket" in cli
+    assert "DEFAULT_BUCKET" not in cli
+
+
+def test_generated_raw_test_routes_the_conditional_log_io(
+    spec: scaffold.ScaffoldSpec,
+) -> None:
+    text = scaffold.render(spec)[f"tests/pipeline/raw/test_source_to_raw_{DATASET}.py"]
+
+    assert "route_conditional_io" in text

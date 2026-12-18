@@ -12,8 +12,11 @@ from __future__ import annotations
 import inspect
 from datetime import date
 
+import polars as pl
+
 from pipeline.bronze.source_to_bronze_$dataset import (
     HEADER_SKIP_ROWS,
+    changed_rows,
     extract_target_date_rows,
     parse_year_csv,
     run_source_to_bronze_$dataset,
@@ -61,3 +64,55 @@ def test_the_catalog_is_chosen_by_the_caller_not_defaulted():
     ]
 
     assert parameter.default is inspect.Parameter.empty
+
+
+def _day(rows: list[tuple[str, str, str | None]]) -> pl.DataFrame:
+    return pl.DataFrame(
+        rows, schema=["target_date", "target_time", "value"], orient="row"
+    )
+
+
+def _bronze(rows: list[tuple[str, str, str | None, str]]) -> pl.DataFrame:
+    return pl.DataFrame(
+        rows,
+        schema=["target_date", "target_time", "value", "ingestion_time"],
+        orient="row",
+    )
+
+
+def test_changed_rows_keeps_everything_when_bronze_holds_nothing():
+    new = _day([("2026-01-01", "00:00", "933")])
+
+    assert changed_rows(new, _bronze([])).equals(new)
+
+
+def test_changed_rows_drops_rows_bronze_already_holds_as_they_are():
+    new = _day([("2026-01-01", "00:00", "933"), ("2026-01-01", "01:00", None)])
+    existing = _bronze(
+        [
+            ("2026-01-01", "00:00", "933", "2026-01-02T00:00:00"),
+            ("2026-01-01", "01:00", None, "2026-01-02T00:00:00"),
+        ]
+    )
+
+    assert changed_rows(new, existing).is_empty()
+
+
+def test_changed_rows_keeps_a_new_time_and_a_corrected_value_only():
+    new = _day(
+        [
+            ("2026-01-01", "00:00", "933"),  # unchanged
+            ("2026-01-01", "01:00", "999"),  # corrected
+            ("2026-01-01", "02:00", "910"),  # new key
+        ]
+    )
+    existing = _bronze(
+        [
+            ("2026-01-01", "00:00", "933", "2026-01-02T00:00:00"),
+            ("2026-01-01", "01:00", "925", "2026-01-02T00:00:00"),
+        ]
+    )
+
+    result = changed_rows(new, existing)
+
+    assert result["target_time"].to_list() == ["01:00", "02:00"]
