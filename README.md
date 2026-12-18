@@ -33,7 +33,7 @@ Source → Raw     files exactly as downloaded, plus manifests and an ingestion 
 | JEPX spot price | Japan Electric Power Exchange (JEPX) | system price and area prices, FY2005 on | twice a day |
 | OCCTO unit generation actuals | OCCTO, ユニット別発電実績公開システム | 30-minute output per generating unit | daily |
 | OCCTO area demand actuals | OCCTO, 系統情報サービス | hourly demand of all ten areas | daily |
-| power_usage (でんき予報) | Hokkaido, Tokyo, Hokuriku, Chubu, Chugoku, Kansai and Okinawa transmission operators | daily, hourly and 5-minute usage | daily (Hokkaido, Tokyo and Okinawa by hand) |
+| power_usage (でんき予報) | Hokkaido, Tokyo, Hokuriku, Chubu, Chugoku, Kansai and Okinawa transmission operators | daily, hourly and 5-minute usage | daily (Okinawa by hand) |
 | supply_demand_actuals (需給実績) | Tohoku, Chugoku and Shikoku transmission operators | hourly demand and supply | daily |
 | area_supply_demand (エリア需給実績) | Hokkaido, Tokyo, Chubu and Kansai transmission operators | 30-minute demand and supply by source | daily |
 | HJKS outages and units | 発電情報公開システム (HJKS) | every outage version, the unit list | daily |
