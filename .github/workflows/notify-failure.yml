@@ -1,0 +1,91 @@
+name: Notify failure
+
+# Posts to Slack (#voltlake-alerts) when one of the workflows below finishes
+# failed, so a broken pipeline is seen the same day rather than when its data
+# turns out stale. Layer 1 of the notification plan; a freshness check from the
+# Cloudflare Worker (a run GitHub never started sends no failure) and the
+# Worker's own errors are separate follow-ups.
+#
+# The webhook URL is the repository secret SLACK_WEBHOOK_URL. Without it the
+# job warns and succeeds, so a fork or a fresh clone does not fail here.
+#
+# workflow_run only fires for workflow files on the default branch, so this
+# takes effect after the merge. A manual run of this workflow posts a test
+# message, to check the webhook.
+
+on:
+  workflow_run:
+    # Every workflow that runs unattended (schedule, the Worker's dispatch) or
+    # by hand. Not CI: its failures show on the PR. Not this workflow, so it
+    # cannot trigger itself. A new workflow must be added here;
+    # tests/test_notify_failure_workflow.py fails until it is.
+    workflows:
+      - Audit
+      - HJKS pipeline
+      - Iceberg maintenance
+      - Integration
+      - JEPX pipeline
+      - JMA forecast
+      - JMA pipeline
+      - JMA XML
+      - OCCTO pipeline
+      - Power usage pipeline
+      - Production admin
+      - Supply and demand pipeline
+    types: [completed]
+  workflow_dispatch:
+
+# Needs no token: everything it posts comes from the event payload.
+permissions: {}
+
+jobs:
+  notify:
+    # `cancelled` is left out on purpose: the dlh-dev-catalog concurrency group
+    # keeps one pending run and cancels the one it replaces, which is expected.
+    # A skipped job is not billed, so successful runs cost no Actions minutes.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Post to Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          EVENT_NAME: ${{ github.event_name }}
+          # Passed as env, never interpolated into the script: branch and
+          # workflow names are data.
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          TRIGGER: ${{ github.event.workflow_run.event }}
+          STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          THIS_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "::warning::SLACK_WEBHOOK_URL is not set; no Slack notice sent."
+            exit 0
+          fi
+
+          # Slack mrkdwn treats & < > as markup.
+          esc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            text=":white_check_mark: voltlake-public の失敗通知のテストです (<${THIS_RUN_URL}|run>)"
+          else
+            started="$(TZ=Asia/Tokyo date -d "$STARTED_AT" '+%Y-%m-%d %H:%M JST' 2>/dev/null || echo "$STARTED_AT")"
+            attempt=""
+            if [ "${RUN_ATTEMPT:-1}" != "1" ]; then attempt=" (attempt ${RUN_ATTEMPT})"; fi
+            text=":rotating_light: *$(esc "$WORKFLOW_NAME")* が ${CONCLUSION} で終了${attempt}
+          開始: ${started} / ブランチ: $(esc "$HEAD_BRANCH") / 起動: $(esc "$TRIGGER")
+          <${RUN_URL}|runを開く>"
+          fi
+
+          payload="$(jq -n --arg text "$text" '{text: $text}')"
+          curl --fail --silent --show-error --max-time 20 \
+            --retry 3 --retry-all-errors --retry-delay 5 \
+            -H 'Content-Type: application/json' \
+            --data "$payload" \
+            "$SLACK_WEBHOOK_URL"
