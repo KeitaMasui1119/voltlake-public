@@ -287,7 +287,7 @@ uv run python src/main.py ingest-occto-raw-to-bronze \
 each day's actuals ~15:30 JST the following day). `run-occto-orchestrator`
 runs scrape -> bronze -> silver end to end for one day or a range.
 
-### 8) power_usage (でんき予報): Hokuriku / Chubu / Okinawa / Chugoku / Kansai
+### 8) power_usage (でんき予報): Hokkaido / Tokyo / Hokuriku / Chubu / Okinawa / Chugoku / Kansai
 
 The daily snapshot CSV (`juyo_NN_YYYYMMDD.csv`, NN the area number) is a
 multi-section report (today/next-day peak-summary blocks, an hourly table, a
@@ -299,7 +299,11 @@ report, so one implementation serves them all: the company table is
 (`scrape-power-usage-<area>`, `ingest-power-usage-<area>-raw-to-bronze`,
 `ingest-power-usage-<area>-bronze-to-silver`). Chubu's daily files start on
 2024-09-23; older days (from 2019-04) come out of its monthly ZIPs
-automatically. Kansai's daily files seem to cover recent days only, and its
+automatically. Hokkaido's daily URL keeps about one day, so any day whose
+daily file answers 404 is read from its quarterly ZIP (from 2021-04; the
+current quarter's ZIP holds up to yesterday). Tokyo works the same with
+monthly ZIPs (from 2022-04); its 5-minute table has one more value per row
+(solar as a % of demand), which bronze reads and drops. Kansai's daily files seem to cover recent days only, and its
 monthly ZIPs are not wired up. Designs: `docs/design/power-usage-areas.md`,
 `docs/design/power-usage-chugoku-kansai.md`.
 

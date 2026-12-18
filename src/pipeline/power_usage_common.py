@@ -1,6 +1,6 @@
 """What the power_usage (でんき予報 daily snapshot) layers share: the companies.
 
-Hokuriku, Chubu and Okinawa publish the same daily snapshot report,
+Hokuriku, Chubu, Okinawa and the others in AREAS publish the same daily snapshot report,
 ``juyo_NN_YYYYMMDD.csv`` (NN is the area number): today's and tomorrow's peak
 supply and forecast blocks, an hourly table and a 5-minute table of demand and
 solar output. The parser reads it by block order and position, not by header
@@ -42,6 +42,14 @@ class PowerUsageArea:
     monthly_zip_url_template: str | None = None
     monthly_zip_member_template: str | None = None
     daily_files_from: date | None = None
+    # How many calendar months one ZIP covers: 1 (Chubu, {period} is YYYYMM) or
+    # 3 (Hokkaido, one per quarter, {period} is e.g. 202504-06). Both URL
+    # templates also take {ym}, the day's own YYYYMM.
+    zip_months: int = 1
+    # Trailing values in each 5-minute row beyond demand and solar output that
+    # are read but not kept. Tokyo adds solar as a whole-percent share of
+    # demand, which the two kept values give back.
+    interval5_ignored_columns: int = 0
 
     @property
     def dataset_name(self) -> str:
@@ -75,12 +83,20 @@ class PowerUsageArea:
             return None
         fields = {
             "ym": target_date.strftime("%Y%m"),
+            "period": self._zip_period(target_date),
             "date_label": target_date.strftime("%Y%m%d"),
         }
         return (
             self.monthly_zip_url_template.format(**fields),
             self.monthly_zip_member_template.format(**fields),
         )
+
+    def _zip_period(self, target_date: date) -> str:
+        if self.zip_months == 1:
+            return target_date.strftime("%Y%m")
+        first = (target_date.month - 1) // self.zip_months * self.zip_months + 1
+        last = first + self.zip_months - 1
+        return f"{target_date.year}{first:02d}-{last:02d}"
 
     def table_identifier(self, namespace: str, table: str) -> str:
         return f"{namespace}.{self.dataset_name}_{table}"
@@ -95,6 +111,45 @@ class PowerUsageArea:
 AREAS: dict[str, PowerUsageArea] = {
     config.area: config
     for config in (
+        PowerUsageArea(
+            area="hokkaido",
+            area_no="01",
+            url_template=(
+                "https://denkiyoho.hepco.co.jp/area/data/juyo_01_{date_label}.csv"
+            ),
+            # The oldest quarterly ZIP on the download page (2026-12-18). The
+            # page says data since 2016-04, but ZIPs are listed from 2021-04.
+            earliest_date=date(2021, 4, 1),
+            # The daily URL keeps about one day (2026-12-18: yesterday 200, the
+            # day before 404), so there is no daily_files_from: any day whose
+            # daily file answers 404 is read from its quarter's ZIP, current
+            # quarter included (it holds up to yesterday).
+            monthly_zip_url_template=(
+                "https://denkiyoho.hepco.co.jp/area/data/zip/"
+                "{period}_hokkaido_denkiyohou.zip"
+            ),
+            monthly_zip_member_template="juyo_01_{date_label}.csv",
+            zip_months=3,
+        ),
+        PowerUsageArea(
+            area="tokyo",
+            area_no="03",
+            # Not linked from the download page, which lists the monthly ZIPs
+            # below; found by pattern and read on 2026-12-18. It answered 200
+            # back to 2024-04-01 and 404 for 2023-04-01 and earlier.
+            url_template=(
+                "https://www.tepco.co.jp/forecast/html/images/juyo_03_{date_label}.csv"
+            ),
+            # The oldest monthly ZIP on the download page (202203 is a 404).
+            earliest_date=date(2022, 4, 1),
+            # As Hokkaido: no daily_files_from, a 404 on the daily URL means
+            # the ZIP, which holds every day up to yesterday.
+            monthly_zip_url_template=(
+                "https://www.tepco.co.jp/forecast/html/images/{period}_power_usage.zip"
+            ),
+            monthly_zip_member_template="{date_label}_power_usage.csv",
+            interval5_ignored_columns=1,
+        ),
         PowerUsageArea(
             area="hokuriku",
             area_no="05",

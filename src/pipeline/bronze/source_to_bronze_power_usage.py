@@ -215,6 +215,7 @@ def _parse_table_block(
     row_count: int,
     metrics: list[str],
     field_name_for: Callable[[int, str], str],
+    ignored_columns: int = 0,
 ) -> dict[str, str]:
     """A table block is a header line + `row_count` data rows (DATE,TIME,<metrics>).
 
@@ -231,9 +232,10 @@ def _parse_table_block(
     result: dict[str, str] = {}
     for row_index, line in enumerate(data_lines):
         values = line.split(",")
+        # skip DATE,TIME; the ignored columns must be there, then are dropped
         metric_values = _take_expected_values(
-            values[2:], len(metrics), line
-        )  # skip DATE,TIME
+            values[2:], len(metrics) + ignored_columns, line
+        )[: len(metrics)]
         for metric, value in zip(metrics, metric_values, strict=True):
             result[field_name_for(row_index, metric)] = value
     return result
@@ -250,7 +252,10 @@ def _interval5_field_name(row_index: int, metric: str) -> str:
 
 
 def _assemble_snapshot(
-    blocks: list[list[str]], file_updated_at: str, target_date: date
+    blocks: list[list[str]],
+    file_updated_at: str,
+    target_date: date,
+    interval5_ignored_columns: int = 0,
 ) -> PowerUsageSnapshotRows:
     if len(blocks) != EXPECTED_BLOCK_COUNT:
         raise ValueError(f"Expected {EXPECTED_BLOCK_COUNT} blocks, got {len(blocks)}")
@@ -271,7 +276,11 @@ def _assemble_snapshot(
         daily_summary.update(_parse_simple_block(next(block_iter), field_names))
 
     interval5 = _parse_table_block(
-        next(block_iter), INTERVAL5_ROW_COUNT, INTERVAL5_METRICS, _interval5_field_name
+        next(block_iter),
+        INTERVAL5_ROW_COUNT,
+        INTERVAL5_METRICS,
+        _interval5_field_name,
+        ignored_columns=interval5_ignored_columns,
     )
 
     keys = {"target_date": target_date.isoformat(), "file_updated_at": file_updated_at}
@@ -282,7 +291,9 @@ def _assemble_snapshot(
     )
 
 
-def parse_snapshot(text: str, target_date: date) -> PowerUsageSnapshotRows:
+def parse_snapshot(
+    text: str, target_date: date, *, interval5_ignored_columns: int = 0
+) -> PowerUsageSnapshotRows:
     """Parse one juyo_05_YYYYMMDD.csv snapshot into three wide rows.
 
     Fixed block order: 4 "today" summary blocks, an hourly table (24 rows), a
@@ -297,6 +308,10 @@ def parse_snapshot(text: str, target_date: date) -> PowerUsageSnapshotRows:
     primary rule because it's ambiguous with a legitimate all-empty-values
     data line (e.g. a "next day" block fetched before next day's figures are
     published).
+
+    ``interval5_ignored_columns`` is the number of values a company puts after
+    demand and solar output in each 5-minute row that are not kept (Tokyo: 1).
+    They must be present; any other extra value is still an error.
     """
     lines = text.splitlines()
     if not lines:
@@ -307,10 +322,14 @@ def parse_snapshot(text: str, target_date: date) -> PowerUsageSnapshotRows:
 
     try:
         blocks = _split_into_blocks(body_lines, is_separator=_is_blank_line)
-        return _assemble_snapshot(blocks, file_updated_at, target_date)
+        return _assemble_snapshot(
+            blocks, file_updated_at, target_date, interval5_ignored_columns
+        )
     except ValueError:
         blocks = _split_into_blocks(body_lines, is_separator=_is_padded_separator_line)
-        return _assemble_snapshot(blocks, file_updated_at, target_date)
+        return _assemble_snapshot(
+            blocks, file_updated_at, target_date, interval5_ignored_columns
+        )
 
 
 def source_data_exists(table, source_file_name: str) -> bool:
@@ -457,7 +476,9 @@ def run_source_to_bronze_power_usage(
     text = read_object_text(
         client=client, bucket_name=bucket_name, object_key=object_key, encoding="cp932"
     )
-    snapshot = parse_snapshot(text, target_date)
+    snapshot = parse_snapshot(
+        text, target_date, interval5_ignored_columns=config.interval5_ignored_columns
+    )
 
     rows_by_table = {
         "daily_summary": snapshot.daily_summary,
