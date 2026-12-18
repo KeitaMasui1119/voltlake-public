@@ -136,6 +136,25 @@ dev / prd の分離の障害になっている（設計メモ参照）。**雛�
   実行していない（この変更と無関係）。
 - 範囲外のまま: 生成した bronze の `run_*` が Iceberg に追記する経路のテストは無い（既存のデータセットにも無い）。
 
+### 2026-12-18 テンプレートの見直し
+
+JEPX の bronze を差分 append に変えた (#8) のを機に、雛形を最新の型へ合わせた。
+
+- **bronze は差分 append にした。** それまでは「その `target_date` の行が bronze に 1 行でもあれば取り込まない」
+  近道で、同じ日が訂正されて再公開されても拾えなかった。今は `common/revision_diff.py` の
+  `rows_changed_since_latest()` で、`(target_date, target_time)` が新しい行と、最新の bronze 行から値が
+  変わった行だけを append する。訂正の履歴は bronze に残り、silver が最新行を採る。差分が 0 行なら append しない。
+  `skip_if_exists` と CLI の `--allow-duplicate-target-date` は、役目がなくなったので外した。
+- **CLI テンプレートが、廃止済みの `DEFAULT_BUCKET` を import していた。** `cli.defaults` は定数から
+  `default_bucket()` 関数に変わっていて、生成した CLI は型チェックで落ちた。関数を使う形に直した。
+- **raw のテストテンプレートが、条件付き書き込みの double を使っていなかった。** 取得ログの読み書きが
+  `get_object_with_etag_or_none` に変わったあとも `MagicMock` のままで、生成した 2 件が失敗した。
+  `tests/_storage_doubles.route_conditional_io` を通す形に直した。
+- 上の 2 点は、使い捨ての名前で実際に生成して `ruff` / `pyright` / 生成テストを通して見つけた。
+  同じ劣化を雛形のテスト (`tests/tools/test_scaffold.py`) で固定した。
+- 範囲外のまま: 生成した bronze の `run_*` が Iceberg に追記する経路のテストは無い（既存のデータセットにも無い）。
+  `changed_rows()` の比較は、生成するテストで単体として検証する。
+
 ## レビュー指摘
 
 ### 第1回 (2026-11-22) — VERDICT: approved
