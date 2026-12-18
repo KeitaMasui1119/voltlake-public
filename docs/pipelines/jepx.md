@@ -32,7 +32,7 @@ flowchart LR
 | 層 | 入力 | 出力 | 主キー / 粒度 | 冪等性の方針 | 実装(コマンド) |
 | --- | --- | --- | --- | --- | --- |
 | Raw | JEPX の年度ファイル（CSV） | `raw/jepx/spot_summary/spot_summary_<年度>.csv` | 年度ごとに 1 ファイル | 内容の sha256 が保存済みと同じならスキップ | `scrape-jepx` |
-| Bronze | Raw の CSV（CP932） | `bronze.jepx_spot_price`（Iceberg に append） | ソースの 1 行（受渡日 × コマ） | `source_data` 列で取り込み済みを判定し、同じスナップショットは取り込まない（`--allow-duplicate-source` で上書き可） | `ingest-jepx-raw-to-bronze` |
+| Bronze | Raw の CSV（CP932） | `bronze.jepx_spot_price`（Iceberg に append） | ソースの 1 行（受渡日 × コマ） | 年度の累積ファイルなので、Bronze に無い行（新しい `delivery_date × time_code`）と、最新行から値が変わった行だけを append する（`common/revision_diff.py`）。訂正の履歴は Bronze に残り、Silver が最新行を採る。`source_data` が既にあるスナップショットは読まずに飛ばす（`--allow-duplicate-source` でこの近道だけ外せるが、行の比較は常に行うので重複は入らない） | `ingest-jepx-raw-to-bronze` |
 | Silver | Bronze | `silver.jepx_spot_price_base` / `_block` / `_area` | base と block は（受渡日, コマ）、area はそれにエリアを加えた粒度。受渡日の年でパーティション | 会計年度の窓を物理的に置き換える。キー重複は書き込み前に検査し、違反があればどのテーブルも書かない | `ingest-jepx-bronze-to-silver` |
 | Gold | Silver の base と area | `gold.jepx_spot_price_daily`（受渡日 × エリア）、`_period_profile`（対象月 × エリア × 曜日区分 × コマ）、`_area_spread`（受渡日 × コマ × エリア）、`_monthly`（対象月 × エリア。Silver のコマから直接集計）、`_events`（受渡日の中の、連続したスパイク / 下限張り付きのコマの塊） | 左のとおり。`_area_spread` だけ集約せず、年でパーティション。イベントは受渡日をまたがない | 区間置換。`_events` は窓にイベントが無くても、窓の古い行を消す。daily・profile・monthly・events はパーティション無しで全件を書き直す | `ingest-jepx-silver-to-gold` |
 
