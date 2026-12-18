@@ -164,3 +164,21 @@ ZIP を要求せずに失敗する。境界と最近の 404 のテストが、�
 **Codex が検証できなかったこと**: 受け入れ条件 5(実機)。
 
 **Claude Code の追記**: Status は blocking が無いため `approved`。Codex の VERDICT と一致。
+
+### 第3回 (2026-12-18) — Codex: changes-requested / Status: changes-requested(第4回で解消)
+
+対象: 北海道・東京の追加(「北海道・東京の追加」の節)。`git diff main...HEAD`。
+ゲート: `uv run nox` 全成功(test 1578 passed。format_check は `nox -s fmt` の後に成功)
+
+| # | 重要度 | 箇所 | 指摘(要約) | 対応 |
+|---|---|---|---|---|
+| 1 | blocking | `.github/workflows/power-usage-pipeline.yml:112` | 定期実行の既定の会社(北海道・東京を入れない)と、手動の `areas` 入力に全社が通ることを確かめるテストが無い | 済(第4回で確認)。`tests/test_power_usage_workflow_areas.py` を追加 |
+
+> No test exercises the scheduled workflow's default areas or confirms that Hokkaido and Tokyo are accepted as manual inputs.
+
+未検証: 実ファイルでの読み取り(北海道 1 日、東京 1 日と 2022-04 の ZIP 30 日分で 44 / 98 / 578 件)は 2026-12-18 に手で確認した。テストには残していない(実ファイルはコミットしない)。受け入れ後の実機確認(取り込み)はマージ後。
+
+### 第4回 (2026-12-18) — Codex: approved / Status: approved
+
+対象: 第3回の指摘 1 の修正(テストの追加のみ)。ゲート: lint・format_check 成功、追加の 2 件 passed。
+指摘: なし。指摘 1 は解決。正規表現が空振りで通ることはない(一致を必須にしている)。
