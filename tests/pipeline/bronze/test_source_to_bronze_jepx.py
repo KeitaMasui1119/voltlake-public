@@ -10,6 +10,7 @@ from _storage_doubles import route_conditional_io
 
 from pipeline.bronze.source_to_bronze_jepx_spot_price import (
     INGESTION_LOG_KEY,
+    changed_rows,
     mark_ingestion_log_processed,
     resolve_raw_object_from_ingestion_log,
 )
@@ -133,3 +134,88 @@ def test_mark_ingestion_log_processed_updates_target_row() -> None:
     target = updated_df.filter(pl.col("file_path") == target_object)
     assert target.item(0, "bronze_status") == "processed"
     assert target.item(0, "bronze_processed_at") == "2026-05-24T12:00:00+00:00"
+
+
+def _spot_frame(rows: list[tuple[str, str, str | None, str | None]]) -> pl.DataFrame:
+    return pl.DataFrame(
+        rows,
+        schema=["delivery_date", "time_code", "system_price", "area_price_tokyo"],
+        orient="row",
+    )
+
+
+def _bronze_frame(
+    rows: list[tuple[str, str, str | None, str | None, str]],
+) -> pl.DataFrame:
+    return pl.DataFrame(
+        rows,
+        schema=[
+            "delivery_date",
+            "time_code",
+            "system_price",
+            "area_price_tokyo",
+            "ingestion_time",
+        ],
+        orient="row",
+    )
+
+
+def test_changed_rows_returns_everything_when_bronze_is_empty() -> None:
+    new = _spot_frame([("2026/04/01", "1", "10.0", "11.0")])
+    existing = _bronze_frame([])
+
+    result = changed_rows(new, existing)
+
+    assert result.equals(new)
+
+
+def test_changed_rows_drops_rows_identical_to_the_latest_bronze_row() -> None:
+    new = _spot_frame(
+        [("2026/04/01", "1", "10.0", "11.0"), ("2026/04/01", "2", "10.5", None)]
+    )
+    existing = _bronze_frame(
+        [
+            ("2026/04/01", "1", "10.0", "11.0", "2026-04-02T00:00:00"),
+            ("2026/04/01", "2", "10.5", None, "2026-04-02T00:00:00"),
+        ]
+    )
+
+    assert changed_rows(new, existing).is_empty()
+
+
+def test_changed_rows_keeps_new_keys_and_corrected_values_only() -> None:
+    new = _spot_frame(
+        [
+            ("2026/04/01", "1", "10.0", "11.0"),  # unchanged
+            ("2026/04/01", "2", "99.0", "11.0"),  # corrected
+            ("2026/04/02", "1", "12.0", "13.0"),  # new key
+        ]
+    )
+    existing = _bronze_frame(
+        [
+            ("2026/04/01", "1", "10.0", "11.0", "2026-04-02T00:00:00"),
+            ("2026/04/01", "2", "10.5", "11.0", "2026-04-02T00:00:00"),
+        ]
+    )
+
+    result = changed_rows(new, existing)
+
+    assert result.select("delivery_date", "time_code").rows() == [
+        ("2026/04/01", "2"),
+        ("2026/04/02", "1"),
+    ]
+
+
+def test_changed_rows_compares_against_the_latest_revision_not_the_first() -> None:
+    new = _spot_frame([("2026/04/01", "1", "10.0", "11.0")])
+    existing = _bronze_frame(
+        [
+            ("2026/04/01", "1", "10.0", "11.0", "2026-04-01T00:00:00"),
+            ("2026/04/01", "1", "99.0", "11.0", "2026-04-02T00:00:00"),
+        ]
+    )
+
+    result = changed_rows(new, existing)
+
+    # The source reverted to the first value: it differs from the latest row.
+    assert result.height == 1

@@ -17,6 +17,7 @@ from common.raw_ingestion_log import (
 )
 from common.raw_object_io import read_object_text
 from common.repo_paths import ICEBERG_SCHEMA_ROOT
+from common.revision_diff import rows_changed_since_latest
 from common.storage_client import ObjectStorageClient
 from common.target_env import target_catalog
 from pipeline.jepx_common import (
@@ -35,6 +36,7 @@ SCHEMA_PATH = str(
     ICEBERG_SCHEMA_ROOT / "bronze" / "jepx_spot_price" / "jepx_spot_price.csv"
 )
 INGESTION_LOG_KEY = DEFAULT_INGESTION_LOG_KEY
+KEY_COLUMNS = ("delivery_date", "time_code")
 
 
 def resolve_default_raw_object(target_at: datetime) -> tuple[str, str]:
@@ -48,6 +50,31 @@ def source_data_exists(table, source_file_name: str) -> bool:
     row_filter = f"source_data == '{source_file_name}'"
     existing = table.scan(row_filter=row_filter).to_arrow()
     return existing.num_rows > 0
+
+
+def changed_rows(new: pl.DataFrame, existing: pl.DataFrame) -> pl.DataFrame:
+    """The rows of ``new`` that bronze does not already hold as they are.
+
+    JEPX publishes one cumulative file per fiscal year, so every new snapshot
+    repeats all earlier rows. A row is kept when its (delivery_date, time_code)
+    is new to bronze or any value differs from the latest row bronze holds for
+    it; nulls compare equal to nulls.
+    """
+    value_columns = [c for c in new.columns if c not in KEY_COLUMNS]
+    return rows_changed_since_latest(
+        new, existing, key_columns=KEY_COLUMNS, value_columns=value_columns
+    )
+
+
+def _existing_rows(table, new: pl.DataFrame) -> pl.DataFrame:
+    """Bronze's rows (all revisions) for the delivery dates ``new`` covers."""
+    first = new["delivery_date"].min()
+    last = new["delivery_date"].max()
+    scanned = table.scan(
+        row_filter=f"delivery_date >= '{first}' AND delivery_date <= '{last}'",
+        selected_fields=(*new.columns, "ingestion_time"),
+    ).to_arrow()
+    return pl.from_arrow(scanned)  # pyright: ignore[reportReturnType]
 
 
 def resolve_raw_object_from_ingestion_log(
@@ -163,22 +190,24 @@ def run_source_to_bronze_jepx_spot_price(
     select_exprs = build_schema_exprs(schema_path)
     cast_df = raw_df.select(select_exprs)
 
+    # Append only what bronze does not hold yet: the file is cumulative.
+    cast_df = changed_rows(cast_df, _existing_rows(table, cast_df))
     cast_df = cast_df.with_columns(
         pl.lit(source_file_name).alias("source_data"),
         pl.lit("new").alias("status"),
     )
     df_with_metadata = add_metadata(cast_df, execution_id=execution_id)
 
-    target_schema = table.schema().as_arrow()
-
-    arrow_table = df_with_metadata.to_arrow()
-    casted_arrow_table = arrow_table.cast(target_schema)
-    table.append(casted_arrow_table)
+    if not df_with_metadata.is_empty():
+        target_schema = table.schema().as_arrow()
+        casted_arrow_table = df_with_metadata.to_arrow().cast(target_schema)
+        table.append(casted_arrow_table)
 
     row_count = len(df_with_metadata)
     logger.info(
-        "Ingested %s rows into %s from source_data=%s",
+        "Ingested %s of %s rows into %s from source_data=%s",
         row_count,
+        len(raw_df),
         table_identifier,
         source_file_name,
     )

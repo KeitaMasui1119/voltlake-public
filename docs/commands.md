@@ -100,8 +100,7 @@ uv run python src/main.py ingest-jepx-raw-to-bronze \
 	--source-file-name spot_summary_2025.csv
 ```
 
-By default, ingestion skips append when the same `source_data` already exists.
-Use `--allow-duplicate-source` only when intentional re-append is required.
+JEPX bronze appends only rows that are new or whose values changed since the latest bronze row for the same `delivery_date` and `time_code`; the yearly file is cumulative, so unchanged rows are not repeated. By default a snapshot whose `source_data` already exists is skipped without being read. `--allow-duplicate-source` turns off only that shortcut (rows are still compared, so no duplicates are written).
 
 ### 4) Provision silver tables from schema CSV
 

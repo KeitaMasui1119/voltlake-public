@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -208,3 +208,33 @@ def test_running_again_with_the_same_source_changes_nothing(
     _run_orchestrator(tmp_path, bucket_name, catalog_name)
 
     assert {t: _count(bucket_name, t) for t in first} == first
+
+
+def test_a_republished_file_appends_only_new_and_corrected_rows(
+    provisioned_catalog: Catalog,
+    fake_session: _FakeSession,
+    tmp_path: Path,
+    bucket_name: str,
+    catalog_name: str,
+) -> None:
+    _run_orchestrator(tmp_path, bucket_name, catalog_name)
+    before = _count(bucket_name, "bronze/jepx_spot_price")
+
+    # JEPX republishes the year: one price corrected, one new delivery day.
+    columns = _source_columns()
+    rows = list(csv.reader(io.StringIO(_jepx_csv().decode("cp932"))))
+    rows[1][5] = "77.00"  # system price column
+    new_day = DAYS[-1] + timedelta(days=1)
+    for slot in range(1, SLOTS + 1):
+        rows.append(
+            [new_day.strftime("%Y/%m/%d"), str(slot), "1000", "900", "800", "5.00"]
+            + ["5.00"] * AREAS
+            + ["0"] * (len(columns) - 6 - AREAS)
+        )
+    buffer = io.StringIO()
+    csv.writer(buffer, lineterminator="\r\n").writerows(rows)
+    fake_session.content = buffer.getvalue().encode("cp932")
+
+    _run_orchestrator(tmp_path, bucket_name, catalog_name)
+
+    assert _count(bucket_name, "bronze/jepx_spot_price") == before + 1 + SLOTS
