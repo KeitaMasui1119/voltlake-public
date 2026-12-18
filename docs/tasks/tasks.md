@@ -81,7 +81,7 @@ Issue の無い未完了項目だけが、このファイルにチェックボ�
       実データ（2026-08-14分）で検証済み。他社は未着手。
 - [x] 各社オーケストレーターを実装する（`src/orchestration/`）
       → 完了（#140、設計書 `docs/design/power-demand-orchestrators.md`）。データセット系統ごとに1本で、
-      会社は引数で選ぶ: `run-power-usage-orchestrator --area {hokuriku,chubu,okinawa,chugoku,kansai}` /
+      会社は引数で選ぶ: `run-power-usage-orchestrator --area {hokkaido,tokyo,hokuriku,chubu,okinawa,chugoku,kansai}` /
       `run-supply-demand-actuals-orchestrator --company {tohoku,chugoku,shikoku}`。
       実データ（2026-12-03分、北陸・東北）でRaw→Bronze→Silverと `metadata.pipeline_run_log` への記録を確認済み。
       Silverの行数検証は未着手。定期実行は power_usage が `.github/workflows/power-usage-pipeline.yml`、

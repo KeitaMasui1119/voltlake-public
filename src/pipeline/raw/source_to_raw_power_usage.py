@@ -6,10 +6,11 @@ or disclaimer flow (unlike OCCTO), e.g. Hokuriku's
 Where each company's file lives is ``pipeline/power_usage_common.AREAS``.
 
 Chubu keeps only recent days at its daily URL (from 2024-09-23) and bundles
-older days one ZIP per month. When the daily URL answers 404 for a company
+older days one ZIP per month; Hokkaido keeps about one day and bundles the rest
+one ZIP per quarter. When the daily URL answers 404 for a company
 that has such a ZIP, the day's CSV is taken out of the ZIP and saved under the
 same key as a daily download, so bronze never sees the difference. A ZIP is
-fetched once per scraper and month, not once per day.
+fetched once per scraper and period, not once per day.
 """
 
 from __future__ import annotations

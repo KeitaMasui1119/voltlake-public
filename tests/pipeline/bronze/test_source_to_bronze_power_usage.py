@@ -312,6 +312,12 @@ HEADER_VARIANTS = {
         "DATE,TIME,当日実績(万kW),予測値(万kW),使用率(%),供給力(万kW)",
         "DATE,TIME,当日実績(５分間隔値)(万kW),太陽光発電実績(５分間隔値)(万kW)",
     ),
+    # Hokkaido's real file (juyo_01_20261217.csv) parsed unchanged on 2026-12-18
+    # (44 / 98 / 578 keys); only the 5-minute header differs from the fixture.
+    "hokkaido": (
+        "DATE,TIME,当日実績(万kW),予測値(万kW),使用率(%),供給力想定値(万kW)",
+        "DATE,TIME,当日実績(５分間隔値)(万kW),太陽光発電実績(５分間隔値)(万kW)",
+    ),
     "hokuriku_2026": (
         "DATE,TIME,当日実績(万kW),予測値(万kW),使用率(%),供給力(万kW)",
         "DATE,TIME,当日実績（５分間隔値）(万kW),太陽光発電実績（５分間隔値）(万kW)",
@@ -338,3 +344,59 @@ def test_parse_snapshot_does_not_depend_on_header_wording(area: str) -> None:
     parsed = parse_snapshot(variant, date(2020, 4, 1))
 
     assert parsed == expected
+
+
+# ---------------------------------------------------------------------------
+# Tokyo: the 5-minute table has a third value (solar as a % of demand)
+# ---------------------------------------------------------------------------
+#
+# Tokyo's real files (juyo_03_20261217.csv, 2026-12-18) have the same blocks as
+# the others; only the 5-minute table has DATE,TIME,demand,solar,share. The
+# share is the solar output over demand, truncated to a whole percent, so it is
+# not kept: it can be recomputed from the two values that are.
+
+TOKYO_INTERVAL5_HEADER = (
+    "DATE,TIME,当日実績(５分間隔値)(万kW),太陽光発電実績(５分間隔値)(万kW),"
+    "太陽光発電量(電力使用量に対する割合)(%)"
+)
+
+
+def _tokyo_text(share: str = "1") -> str:
+    """The Hokuriku fixture with a third value added to every 5-minute row."""
+    text = _load("juyo_05_20200401.csv")
+    lines = text.splitlines()
+    assert FIXTURE_HEADERS[1] in lines, "the fixture changed"
+    start = lines.index(FIXTURE_HEADERS[1])
+    lines[start] = TOKYO_INTERVAL5_HEADER
+    for i in range(start + 1, start + 1 + 288):
+        lines[i] = f"{lines[i]},{share}"
+    return "\n".join(lines) + "\n"
+
+
+def test_parse_snapshot_ignores_the_extra_tokyo_interval5_column_when_told_to() -> None:
+    expected = parse_snapshot(_load("juyo_05_20200401.csv"), date(2020, 4, 1))
+
+    parsed = parse_snapshot(
+        _tokyo_text(), date(2020, 4, 1), interval5_ignored_columns=1
+    )
+
+    assert parsed == expected
+
+
+def test_parse_snapshot_still_rejects_an_unexpected_extra_column() -> None:
+    with pytest.raises(ValueError, match="non-empty extras"):
+        parse_snapshot(_tokyo_text(), date(2020, 4, 1))
+
+
+def test_parse_snapshot_with_an_ignored_column_rejects_a_missing_one() -> None:
+    with pytest.raises(ValueError, match="at least 3 values"):
+        parse_snapshot(
+            _load("juyo_05_20200401.csv"), date(2020, 4, 1), interval5_ignored_columns=1
+        )
+
+
+def test_parse_snapshot_with_an_ignored_column_still_rejects_a_second_extra() -> None:
+    text = _tokyo_text().replace(",1\n", ",1,7\n")
+
+    with pytest.raises(ValueError, match="non-empty extras"):
+        parse_snapshot(text, date(2020, 4, 1), interval5_ignored_columns=1)

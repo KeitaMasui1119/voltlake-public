@@ -9,6 +9,9 @@ name: Power usage pipeline
 # fetched them from the runner without a 403 and took about 11 minutes for the
 # two. Okinawa is not collected by default: its site answered 403 to the Actions
 # runner (2026-12-05), while the same command worked from the home PC.
+# Hokkaido and Tokyo can be run by hand (areas input) but are not default areas
+# yet: their tables are created and backfilled by hand first, then they join
+# the default.
 # Design: docs/design/power-usage-scheduled-pipeline.md.
 #
 # Runs against the dev bucket with the DEV_R2_* secrets, like the OCCTO job. The
@@ -33,7 +36,7 @@ on:
         required: false
         default: ""
       areas:
-        description: "Space-separated areas out of hokuriku chubu okinawa chugoku kansai (default: hokuriku chubu chugoku kansai)"
+        description: "Space-separated areas out of hokkaido tokyo hokuriku chubu okinawa chugoku kansai (default: hokuriku chubu chugoku kansai)"
         required: false
         default: ""
 
@@ -113,7 +116,7 @@ jobs:
           fi
           for area in "${areas[@]}"; do
             case "$area" in
-              hokuriku | chubu | okinawa | chugoku | kansai) ;;
+              hokkaido | tokyo | hokuriku | chubu | okinawa | chugoku | kansai) ;;
               *)
                 echo "::error::Unknown area: $area"
                 exit 1

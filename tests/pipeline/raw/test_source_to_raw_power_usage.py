@@ -362,6 +362,75 @@ def test_a_zip_without_the_day_is_an_error() -> None:
         scraper.scrape(OLD_DAY)
 
 
+HOKKAIDO = AREAS["hokkaido"]
+RECENT = date(2026, 12, 11)  # a day whose daily file is already gone
+
+
+def _hokkaido_scraper(answers: dict[str, tuple[int, bytes]]):
+    session = _UrlSession(answers)
+    return PowerUsageScraper(HOKKAIDO, session=session), session  # type: ignore[arg-type]
+
+
+def test_hokkaido_takes_a_recent_day_out_of_the_quarterly_zip_on_404() -> None:
+    zip_url, member = HOKKAIDO.monthly_zip(RECENT)  # type: ignore[misc]
+    scraper, _ = _hokkaido_scraper({zip_url: (200, _zip({member: CSV_BODY}))})
+
+    scraped = scraper.scrape(RECENT)
+
+    assert scraped.body == CSV_BODY
+    assert scraped.file_name == "juyo_01_20261211.csv"
+    assert scraped.source_url == f"{zip_url}!{member}"
+
+
+def test_hokkaido_prefers_the_daily_file_and_does_not_touch_the_zip() -> None:
+    scraper, session = _hokkaido_scraper({HOKKAIDO.url(RECENT): (200, CSV_BODY)})
+
+    scraper.scrape(RECENT)
+
+    assert session.requested == [HOKKAIDO.url(RECENT)]
+
+
+def test_hokkaido_fetches_a_quarters_zip_once_for_all_its_days() -> None:
+    zip_url, member = HOKKAIDO.monthly_zip(RECENT)  # type: ignore[misc]
+    other = HOKKAIDO.monthly_zip(date(2026, 12, 12))[1]  # type: ignore[index]
+    scraper, session = _hokkaido_scraper(
+        {zip_url: (200, _zip({member: CSV_BODY, other: CSV_BODY + b"2"}))}
+    )
+
+    scraper.scrape(RECENT)
+    scraper.scrape(date(2026, 12, 12))
+
+    assert session.requested.count(zip_url) == 1
+
+
+def test_hokkaido_does_not_fall_back_on_a_server_error() -> None:
+    scraper, _ = _hokkaido_scraper({HOKKAIDO.url(RECENT): (500, b"oops")})
+
+    with pytest.raises(requests.HTTPError):
+        scraper.scrape(RECENT)
+
+
+def test_hokkaido_zip_without_the_day_is_an_error() -> None:
+    zip_url, _ = HOKKAIDO.monthly_zip(RECENT)  # type: ignore[misc]
+    scraper, _ = _hokkaido_scraper({zip_url: (200, _zip({"other.csv": CSV_BODY}))})
+
+    with pytest.raises(ValueError, match=r"has no juyo_01_20261211"):
+        scraper.scrape(RECENT)
+
+
+def test_tokyo_takes_a_day_out_of_the_monthly_zip_on_404() -> None:
+    tokyo = AREAS["tokyo"]
+    day = date(2023, 5, 3)
+    zip_url, member = tokyo.monthly_zip(day)  # type: ignore[misc]
+    session = _UrlSession({zip_url: (200, _zip({member: CSV_BODY}))})
+
+    scraped = PowerUsageScraper(tokyo, session=session).scrape(day)  # type: ignore[arg-type]
+
+    assert scraped.body == CSV_BODY
+    assert scraped.file_name == "juyo_03_20230503.csv"
+    assert member == "20230503_power_usage.csv"
+
+
 def test_a_company_without_a_zip_raises_the_404() -> None:
     scraper = PowerUsageScraper(AREAS["okinawa"], session=_UrlSession({}))  # type: ignore[arg-type]
 

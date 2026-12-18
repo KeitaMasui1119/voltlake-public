@@ -270,6 +270,8 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
     **_power_usage_commands("okinawa"),
     **_power_usage_commands("chugoku"),
     **_power_usage_commands("kansai"),
+    **_power_usage_commands("hokkaido"),
+    **_power_usage_commands("tokyo"),
     "scrape-jma-forecast": (
         [],
         {"bucket": "jp-power-grid-dev"},

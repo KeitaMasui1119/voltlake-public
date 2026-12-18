@@ -64,6 +64,58 @@ def test_chubu_uses_the_zip_only_before_its_daily_files_start() -> None:
     assert chubu.monthly_zip(date(2026, 11, 27)) is None
 
 
+def test_hokkaido_bundles_older_days_one_zip_per_quarter() -> None:
+    hokkaido = AREAS["hokkaido"]
+
+    assert hokkaido.url(DAY) == (
+        "https://denkiyoho.hepco.co.jp/area/data/juyo_01_20260807.csv"
+    )
+    assert hokkaido.file_name(DAY) == "juyo_01_20260807.csv"
+    assert hokkaido.earliest_date == date(2021, 4, 1)
+    assert hokkaido.monthly_zip(date(2025, 4, 1)) == (
+        "https://denkiyoho.hepco.co.jp/area/data/zip/202504-06_hokkaido_denkiyohou.zip",
+        "juyo_01_20250401.csv",
+    )
+
+
+@pytest.mark.parametrize(
+    ("day", "period"),
+    [
+        (date(2026, 1, 31), "202601-03"),
+        (date(2026, 3, 31), "202601-03"),
+        (date(2026, 4, 1), "202604-06"),
+        (date(2026, 9, 30), "202607-09"),
+        (date(2026, 12, 17), "202610-12"),
+    ],
+)
+def test_hokkaido_zip_period_is_the_calendar_quarter(day: date, period: str) -> None:
+    zip_url, member = AREAS["hokkaido"].monthly_zip(day)  # type: ignore[misc]
+
+    assert zip_url.endswith(f"/{period}_hokkaido_denkiyohou.zip")
+    assert member == f"juyo_01_{day:%Y%m%d}.csv"
+
+
+def test_hokkaido_has_no_daily_files_from_so_any_day_may_use_the_zip() -> None:
+    assert AREAS["hokkaido"].monthly_zip(date(2026, 12, 17)) is not None
+
+
+def test_tokyo_has_daily_files_and_monthly_zips_and_an_extra_interval5_column() -> None:
+    tokyo = AREAS["tokyo"]
+
+    assert tokyo.url(DAY) == (
+        "https://www.tepco.co.jp/forecast/html/images/juyo_03_20260807.csv"
+    )
+    assert tokyo.file_name(DAY) == "juyo_03_20260807.csv"
+    assert tokyo.earliest_date == date(2022, 4, 1)
+    assert tokyo.monthly_zip(date(2022, 4, 1)) == (
+        "https://www.tepco.co.jp/forecast/html/images/202204_power_usage.zip",
+        "20220401_power_usage.csv",
+    )
+    # Its 5-minute table carries a derived third value (solar as a share of demand)
+    assert tokyo.interval5_ignored_columns == 1
+    assert AREAS["hokuriku"].interval5_ignored_columns == 0
+
+
 def test_okinawa_is_a_daily_file_without_a_zip() -> None:
     okinawa = AREAS["okinawa"]
 
@@ -107,6 +159,8 @@ def test_every_company_has_its_own_dataset_and_prefix() -> None:
         "power_usage_okinawa",
         "power_usage_chugoku",
         "power_usage_kansai",
+        "power_usage_hokkaido",
+        "power_usage_tokyo",
     }
     assert len({c.object_prefix for c in AREAS.values()}) == len(AREAS)
 
