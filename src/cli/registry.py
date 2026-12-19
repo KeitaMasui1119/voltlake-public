@@ -5,8 +5,11 @@ list of CommandSpec definitions contributed by src/cli/commands/*.
 from __future__ import annotations
 
 import argparse
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -46,10 +49,29 @@ def dispatch(
     parser: argparse.ArgumentParser,
     *,
     after_success: Callable[[CommandSpec, argparse.Namespace], None] | None = None,
+    after_failure: Callable[[CommandSpec, argparse.Namespace], None] | None = None,
 ) -> None:
-    """Run the matching handler, then after_success only if it returned."""
+    """Run the matching handler, then after_success if it returned.
+
+    after_failure runs when it raised an Exception or was interrupted
+    (KeyboardInterrupt), and the original error is re-raised afterwards whatever
+    after_failure does. SystemExit is left out: parser.error() raises it before
+    anything is written. Neither hook may hide why the command failed.
+    """
     by_name = {spec.name: spec for spec in commands}
     spec = by_name[args.command]
-    spec.handler(args, parser)
+    try:
+        spec.handler(args, parser)
+    except Exception, KeyboardInterrupt:
+        if after_failure is not None:
+            try:
+                after_failure(spec, args)
+            except Exception:
+                logger.exception(
+                    "The after-failure step of %s failed; "
+                    "re-raising the command's own error",
+                    spec.name,
+                )
+        raise
     if after_success is not None:
         after_success(spec, args)

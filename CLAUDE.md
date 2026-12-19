@@ -62,7 +62,7 @@ Datasets through Raw → Bronze → Silver: JEPX spot price, OCCTO unit generati
 
 ### Cross-cutting rules (detail in the nested CLAUDE.md files)
 
-- **Add a new CLI command by adding a `CommandSpec`, not by editing `src/main.py`.** After any successful command that took `--catalog`, `dispatch()` backs that catalog up — its only off-machine copy.
+- **Add a new CLI command by adding a `CommandSpec`, not by editing `src/main.py`.** After any command that took `--catalog`, `dispatch()` backs that catalog up — its only off-machine copy — whether the command succeeded, failed or was interrupted: it has usually committed rows by then, and a stale `latest.db` makes every workflow that restores the catalog stop on BEHIND (2026-12-18).
 - **`src/common/` holds dataset-agnostic primitives only; nothing new goes in `utils.py`.** Dataset-specific helpers go under `src/pipeline/`.
 - **Every ingestion-log write goes through `update_ingestion_log()`'s conditional-write retry loop**, so a new writer must too.
 - **Every scraper's `scrape()` must call `reject_html_body()`** before saving; it is not in `BaseHttpScraper`.
