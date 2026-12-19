@@ -1,9 +1,10 @@
 # jma-dispatch — Cloudflare Cron Trigger for the JMA collection and the JEPX pipeline
 
-A Worker whose only job is to start two workflows (via `workflow_dispatch`) on a
-schedule: `.github/workflows/jma-forecast.yml` and
-`.github/workflows/jepx-pipeline.yml`. Which cron starts which is
-`WORKFLOW_BY_CRON` in `src/index.js`.
+A Worker that starts two workflows (via `workflow_dispatch`) on a schedule:
+`.github/workflows/jma-forecast.yml` and `.github/workflows/jepx-pipeline.yml`.
+Which cron starts which is `WORKFLOW_BY_CRON` in `src/index.js`. It also checks
+once a day that every dataset's raw data in R2 is recent enough, and posts its
+own errors and the late datasets to Slack (see "Slack alerts" below).
 
 It was written for JMA and the JEPX pipeline was added later
 (`docs/design/jepx-dispatch-worker.md`), so the Worker and this directory keep
@@ -129,11 +130,72 @@ gh run list --workflow jepx-pipeline.yml --event workflow_dispatch --limit 3
   in raw for several days in a row. Silver keeps every issuance, so
   `silver.jma_forecast_daily` grouped by `report_datetime` shows it.
 
+## Slack alerts
+
+The third layer of the failure notices (`notify-failure.yml` is the first, for
+a workflow run that failed). Both go to `#voltlake-alerts` through the Worker
+secret `SLACK_WEBHOOK_URL`, the same Incoming Webhook URL as the repository
+secret of that name. Without the secret the Worker logs what it would have
+posted and otherwise works as before.
+
+- **Worker errors** (`src/index.js`): a dispatch GitHub refused (JMA or JEPX),
+  the freshness check failing, an unmapped cron. A failed JMA scrape posts only
+  from the last slot of its window (:55): the earlier slots retry ten minutes
+  later and their dispatched Actions run covers for them, so posting each one
+  would send up to 18 messages a day for one flaky office. The invocation still
+  fails as before, so Cloudflare's logs show every failure.
+- **Data freshness** (`src/freshness.js`, cron `20 9 * * *` = 18:20 JST): a
+  run whose GitHub `schedule` never started sends no failure notice, so the
+  Worker reads key names and upload times in R2 (no data) and posts the
+  datasets past their limit. Nothing is posted when everything is on time.
+
+| Dataset | What is read | Late when |
+|---|---|---|
+| JEPX spot price | `raw/jepx/spot_price/manifests/year=<FY>/latest.json` upload time | older than 30 h |
+| JMA forecast JSON (each of the 10 offices) | `raw/jma/forecast/manifests/office=<code>/latest.json` upload time | older than 8 h (neither the 11:00 nor the 17:00 issuance saved) |
+| Power usage (the four default areas) | `raw/power_usage/<area>/manifests/target_date=<D>/latest.json` | no manifest for D-1 or D-2 |
+| OCCTO unit generation | `raw/occto/unit_generation/manifests/target_date=<D>/latest.json` | no manifest for D-1 or D-2 |
+| OCCTO area demand (the last step of the supply-demand pipeline) | `raw/occto/area_demand_actuals/target_range=<from>_<to>/` | no range ending D-1 or D-2 |
+| HJKS outages | `raw/hjks/manifests/outages/latest.json` upload time | older than 72 h |
+| Catalog | `metadata/catalog_backup/dlh_dev/latest.db` upload time | older than 30 h |
+
+D is the JST date the check runs on. The daily datasets are late only after
+about two days without a successful fetch: GitHub starts their `schedule` hours
+late or drops a day, and every run re-fetches D-7..D-1, so one missed day loses
+nothing. The catalog row stands in for every bronze/silver/gold step, the JMA
+bronze/silver pipeline included. Not checked: the JMA XML feed, the yearly and
+monthly supply-demand files (saved only when they change, so their age says
+nothing; the OCCTO row proves their workflow ran) and the HJKS unit list.
+
+### Setting it up
+
+```bash
+cd infra/cloudflare/jma-dispatch
+npm ci
+npx wrangler secret put SLACK_WEBHOOK_URL   # paste the Incoming Webhook URL
+npx wrangler deploy
+```
+
+### Trying it without waiting for 18:20
+
+`--remote` runs the Worker on Cloudflare against the real dev bucket; it only
+reads there. `FRESHNESS_REPORT_ALL=true` makes it post a summary even when
+nothing is late.
+
+```bash
+# .dev.vars is gitignored; delete it afterwards
+printf 'SLACK_WEBHOOK_URL=<the URL>\nFRESHNESS_REPORT_ALL=true\n' > .dev.vars
+npx wrangler dev --remote --test-scheduled
+# in another terminal:
+curl "http://localhost:8787/__scheduled?cron=20+9+*+*+*"
+```
+
 ## Token expiry
 
 | Token | Expires | Where it lives |
 |---|---|---|
 | GitHub fine-grained token (`GITHUB_TOKEN`) | _fill in after step 1_ | Worker secret only |
+| Slack Incoming Webhook (`SLACK_WEBHOOK_URL`) | does not expire | Worker secret and repository secret |
 
 GitHub emails before a fine-grained token expires. To rotate: create a new
 token and run `npx wrangler secret put GITHUB_TOKEN` again; no redeploy is needed.

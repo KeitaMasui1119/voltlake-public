@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
+  NON_DISPATCH_CRONS,
   SCRAPE_CRONS,
   WORKFLOW_BY_CRON,
   createWorker,
@@ -186,11 +187,20 @@ test("an unknown cron dispatches nothing and fails the invocation", async () => 
   assert.equal(calls.length, 0);
 });
 
-test("every cron in wrangler.jsonc maps to a workflow, and every mapping is scheduled", () => {
+test("every cron in wrangler.jsonc maps to a workflow or a non-dispatch job, and every mapping is scheduled", () => {
   const configured = [...configuredCrons()].sort();
-  const mapped = Object.keys(WORKFLOW_BY_CRON).sort();
+  const mapped = [
+    ...Object.keys(WORKFLOW_BY_CRON),
+    ...NON_DISPATCH_CRONS,
+  ].sort();
 
   assert.deepEqual(configured, mapped);
+});
+
+test("no cron both dispatches and runs a non-dispatch job", () => {
+  for (const cron of NON_DISPATCH_CRONS) {
+    assert.equal(WORKFLOW_BY_CRON[cron], undefined, cron);
+  }
 });
 
 test("the JEPX cron stays out of the JMA collection windows", () => {
