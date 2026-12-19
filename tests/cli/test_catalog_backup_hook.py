@@ -1,9 +1,15 @@
-"""The automatic catalog backup that runs after a successful catalog command.
+"""The automatic catalog backup that runs after a catalog command.
 
 Every command that writes Iceberg takes --catalog, so backing up after any
-successful --catalog command covers them all from one place instead of 20
-handlers. A failed backup is logged, not raised: the command already moved its
-rows, the same rule record_pipeline_run() follows.
+--catalog command covers them all from one place instead of 20 handlers. A
+failed backup is logged, not raised: the command already moved its rows, the
+same rule record_pipeline_run() follows.
+
+A command that fails or is interrupted is backed up too. It writes to storage
+as it goes (a backfill commits one day at a time), so the rows it already
+committed must reach latest.db: otherwise every workflow that restores the
+catalog sees BEHIND and stops (2026-12-18, a Hokkaido backfill whose last
+commit came after its last backup).
 """
 
 from __future__ import annotations
@@ -18,13 +24,18 @@ from cli.registry import CommandSpec, dispatch
 from common.iceberg import catalog_backup
 
 
-def _spec(name: str = "ingest-x", *, backs_up_catalog: bool = True, fail: bool = False):
+def _spec(
+    name: str = "ingest-x",
+    *,
+    backs_up_catalog: bool = True,
+    error: BaseException | None = None,
+):
     calls: list[str] = []
 
     def handler(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         calls.append(name)
-        if fail:
-            raise RuntimeError("handler failed")
+        if error is not None:
+            raise error
 
     spec = CommandSpec(
         name=name,
@@ -55,6 +66,7 @@ def _run(spec: CommandSpec, **args: object) -> None:
         namespace,
         argparse.ArgumentParser(),
         after_success=catalog_backup_hook.backup_catalog_after,
+        after_failure=catalog_backup_hook.backup_catalog_after_failure,
     )
 
 
@@ -84,13 +96,88 @@ def test_command_that_opts_out_is_not_backed_up(backups: list[str]) -> None:
     assert backups == []
 
 
-def test_failed_command_is_not_backed_up(backups: list[str]) -> None:
-    spec, _ = _spec(fail=True)
+def test_failed_command_is_still_backed_up(backups: list[str]) -> None:
+    """Rows it committed before failing must reach latest.db."""
+    spec, _ = _spec(error=RuntimeError("handler failed"))
+
+    with pytest.raises(RuntimeError, match="handler failed"):
+        _run(spec, catalog="dlh_dev")
+
+    assert backups == ["dlh_dev"]
+
+
+def test_interrupted_command_is_still_backed_up(backups: list[str]) -> None:
+    """Ctrl-C in the middle of a backfill is the likeliest way to be left behind."""
+    spec, _ = _spec(error=KeyboardInterrupt())
+
+    with pytest.raises(KeyboardInterrupt):
+        _run(spec, catalog="dlh_dev")
+
+    assert backups == ["dlh_dev"]
+
+
+def test_argument_error_is_not_backed_up(backups: list[str]) -> None:
+    """parser.error() exits with SystemExit before anything is written."""
+    spec, _ = _spec(error=SystemExit(2))
+
+    with pytest.raises(SystemExit):
+        _run(spec, catalog="dlh_dev")
+
+    assert backups == []
+
+
+def test_failed_command_that_opts_out_is_not_backed_up(backups: list[str]) -> None:
+    spec, _ = _spec("verify-catalog", backs_up_catalog=False, error=RuntimeError("x"))
 
     with pytest.raises(RuntimeError):
         _run(spec, catalog="dlh_dev")
 
     assert backups == []
+
+
+def test_failed_command_without_a_catalog_is_not_backed_up(
+    backups: list[str],
+) -> None:
+    spec, _ = _spec("scrape-x", error=RuntimeError("x"))
+
+    with pytest.raises(RuntimeError):
+        _run(spec)
+
+    assert backups == []
+
+
+def test_backup_failure_after_a_failed_command_keeps_the_original_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken_backup(catalog_name: str) -> str:
+        raise ConnectionError("R2 unreachable")
+
+    monkeypatch.setattr(catalog_backup, "backup_catalog_to_warehouse", broken_backup)
+    spec, _ = _spec(error=RuntimeError("handler failed"))
+
+    with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError, match="handler"):
+        _run(spec, catalog="dlh_dev")
+
+    assert "R2 unreachable" in caplog.text
+
+
+def test_backup_conflict_after_a_failed_command_keeps_the_original_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The conflict is reported, but it must not hide why the command failed."""
+
+    def conflicting_backup(catalog_name: str) -> str:
+        raise catalog_backup.CatalogBackupConflictError("latest.db changed")
+
+    monkeypatch.setattr(
+        catalog_backup, "backup_catalog_to_warehouse", conflicting_backup
+    )
+    spec, _ = _spec(error=RuntimeError("handler failed"))
+
+    with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError, match="handler"):
+        _run(spec, catalog="dlh_dev")
+
+    assert "latest.db changed" in caplog.text
 
 
 def test_backup_failure_is_logged_not_raised(

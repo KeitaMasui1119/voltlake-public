@@ -8,7 +8,7 @@ for the extraction history of this module.
 import argparse
 import logging
 
-from cli.catalog_backup_hook import backup_catalog_after
+from cli.catalog_backup_hook import backup_catalog_after, backup_catalog_after_failure
 from cli.commands import ALL_COMMANDS
 from cli.registry import build_parser as _build_registry_parser
 from cli.registry import dispatch
@@ -31,7 +31,13 @@ def main() -> None:
         logger.info("No command given; running bootstrap-storage for compatibility.")
         args.command = "bootstrap-storage"
 
-    dispatch(ALL_COMMANDS, args, parser, after_success=backup_catalog_after)
+    dispatch(
+        ALL_COMMANDS,
+        args,
+        parser,
+        after_success=backup_catalog_after,
+        after_failure=backup_catalog_after_failure,
+    )
 
 
 if __name__ == "__main__":
