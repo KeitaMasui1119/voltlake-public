@@ -8,7 +8,9 @@
 // a schedule is. See infra/cloudflare/jma-dispatch/README.md and
 // docs/design/jepx-dispatch-worker.md.
 
+import { FRESHNESS_CRON, runFreshnessCheck } from "./freshness.js";
 import { scrapeJmaForecast } from "./scrape.js";
+import { escapeSlack, postToSlack } from "./slack.js";
 
 const GITHUB_API_VERSION = "2022-11-28";
 const USER_AGENT = "voltlake-jma-dispatch";
@@ -80,51 +82,106 @@ export async function dispatchWorkflow(env, workflow, fetchImpl = fetch) {
 }
 
 /**
- * @param {{scrape?: typeof scrapeJmaForecast}} [deps] replaced in tests, which
- *   would otherwise wait out the pause between offices
+ * Crons that start no workflow. Each must be in wrangler.jsonc, and every cron
+ * there is either a key of WORKFLOW_BY_CRON or one of these (a test checks).
  */
-export function createWorker({ scrape = scrapeJmaForecast } = {}) {
+export const NON_DISPATCH_CRONS = new Set([FRESHNESS_CRON]);
+
+/**
+ * Whether a failed JMA scrape is worth a Slack message: only in the last slot
+ * of a collection window (:55). Earlier slots retry ten minutes later and the
+ * dispatched Actions run covers for them; posting every failed slot would send
+ * up to 18 messages a day for one flaky office. A failure at :55 is the last
+ * try at that issuance from the Worker.
+ */
+export function isLastJmaSlot(scheduledTime) {
+  return new Date(scheduledTime).getUTCMinutes() >= 55;
+}
+
+/**
+ * Post a Worker error to Slack. Never throws: the original error is what the
+ * invocation must fail with, and a Slack outage must not replace it.
+ */
+async function reportError(env, cron, error) {
+  const text =
+    `:warning: *Cloudflare Worker (${USER_AGENT})* でエラー\n` +
+    `cron: \`${escapeSlack(cron)}\`\n` +
+    escapeSlack(String(error?.message ?? error));
+  try {
+    await postToSlack(env, text);
+  } catch (slackError) {
+    console.error(`could not post the error to Slack: ${slackError.message}`);
+  }
+}
+
+/**
+ * @param {{scrape?: typeof scrapeJmaForecast, freshness?: typeof runFreshnessCheck}} [deps]
+ *   replaced in tests, which would otherwise wait out the pause between offices
+ */
+export function createWorker({
+  scrape = scrapeJmaForecast,
+  freshness = runFreshnessCheck,
+} = {}) {
   return {
     async scheduled(controller, env, ctx) {
-      const workflow = WORKFLOW_BY_CRON[controller.cron];
-      if (!workflow) {
-        // A cron added to wrangler.jsonc but not to the table above. Starting
-        // some default workflow instead would run the wrong pipeline silently.
-        throw new Error(
-          `no workflow is mapped to cron "${controller.cron}"; add it to WORKFLOW_BY_CRON`,
-        );
-      }
-      // The scrape never throws for one office; it reports. The dispatch goes
-      // out only when the scrape did not cover every office (an office failed,
-      // the scrape threw, or it reported nothing), so the Actions scraper
-      // covers for it, and the failure is raised afterwards so the invocation
-      // shows red in the logs. When every office was saved or unchanged, the
-      // dispatched run would only find the manifest current and skip, at about
-      // a billed Actions minute each: 18 a day, about 540 minutes a month
-      // (2026-12). The workflow's own sparse `schedule` stays as the backup.
-      if (SCRAPE_CRONS.has(controller.cron)) {
-        let scrapeFailure = null;
-        try {
-          const results = await scrape(env);
-          const failed = results.filter((result) => result.status === "failed");
-          if (failed.length > 0) {
-            scrapeFailure = new Error(
-              `JMA scrape failed for ${failed.length} office(s): ` +
-                failed.map((r) => `${r.officeCode} (${r.error})`).join("; "),
-            );
-          } else if (results.length === 0) {
-            scrapeFailure = new Error("JMA scrape reported no office");
-          }
-        } catch (error) {
-          scrapeFailure = error;
+      try {
+        await runCron(controller, env);
+      } catch (error) {
+        // A failed scrape posts only from the window's last slot; everything
+        // else (a dispatch GitHub refused, the freshness check itself
+        // failing, an unmapped cron) posts every time.
+        if (!error?.quietUnlessLastSlot || isLastJmaSlot(controller.scheduledTime)) {
+          await reportError(env, controller.cron, error);
         }
-        if (!scrapeFailure) return;
-        await dispatchWorkflow(env, workflow);
-        throw scrapeFailure;
+        throw error;
       }
-      await dispatchWorkflow(env, workflow);
     },
   };
+
+  async function runCron(controller, env) {
+    if (controller.cron === FRESHNESS_CRON) {
+      await freshness(env);
+      return;
+    }
+    const workflow = WORKFLOW_BY_CRON[controller.cron];
+    if (!workflow) {
+      // A cron added to wrangler.jsonc but not to the table above. Starting
+      // some default workflow instead would run the wrong pipeline silently.
+      throw new Error(
+        `no workflow is mapped to cron "${controller.cron}"; add it to WORKFLOW_BY_CRON`,
+      );
+    }
+    // The scrape never throws for one office; it reports. The dispatch goes
+    // out only when the scrape did not cover every office (an office failed,
+    // the scrape threw, or it reported nothing), so the Actions scraper
+    // covers for it, and the failure is raised afterwards so the invocation
+    // shows red in the logs. When every office was saved or unchanged, the
+    // dispatched run would only find the manifest current and skip, at about
+    // a billed Actions minute each: 18 a day, about 540 minutes a month
+    // (2026-12). The workflow's own sparse `schedule` stays as the backup.
+    if (SCRAPE_CRONS.has(controller.cron)) {
+      let scrapeFailure = null;
+      try {
+        const results = await scrape(env);
+        const failed = results.filter((result) => result.status === "failed");
+        if (failed.length > 0) {
+          scrapeFailure = new Error(
+            `JMA scrape failed for ${failed.length} office(s): ` +
+              failed.map((r) => `${r.officeCode} (${r.error})`).join("; "),
+          );
+        } else if (results.length === 0) {
+          scrapeFailure = new Error("JMA scrape reported no office");
+        }
+      } catch (error) {
+        scrapeFailure =
+          error instanceof Error ? error : new Error(String(error));
+      }
+      if (!scrapeFailure) return;
+      await dispatchWorkflow(env, workflow);
+      throw Object.assign(scrapeFailure, { quietUnlessLastSlot: true });
+    }
+    await dispatchWorkflow(env, workflow);
+  }
 }
 
 export default createWorker();

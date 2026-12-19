@@ -6,8 +6,9 @@
   "observability": {
     "enabled": true
   },
-  // Where to dispatch. Not secrets, so plain vars; GITHUB_TOKEN is a Worker
-  // secret (`wrangler secret put GITHUB_TOKEN`), never written here. Which
+  // Where to dispatch. Not secrets, so plain vars; GITHUB_TOKEN and
+  // SLACK_WEBHOOK_URL are Worker secrets (`wrangler secret put <NAME>`),
+  // never written here. Which
   // workflow each cron starts is WORKFLOW_BY_CRON in src/index.js.
   "vars": {
     "GITHUB_REPO": "KeitaMasui1119/voltlake-public",
@@ -29,6 +30,12 @@
     //    after the first success only finds unchanged bodies and is skipped.
     // 2. The JEPX pipeline at 13:20 and 21:20 JST. A single slot: a second
     //    run is not skipped, it reruns everything.
-    "crons": ["5,15,25,35,45,55 20,2,8 * * *", "20 4,12 * * *"]
+    // 3. The data freshness check at 18:20 JST (src/freshness.js). It starts
+    //    no workflow, so it is in NON_DISPATCH_CRONS instead.
+    "crons": [
+      "5,15,25,35,45,55 20,2,8 * * *",
+      "20 4,12 * * *",
+      "20 9 * * *"
+    ]
   }
 }
