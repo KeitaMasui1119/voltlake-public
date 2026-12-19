@@ -9,9 +9,9 @@ name: Power usage pipeline
 # fetched them from the runner without a 403 and took about 11 minutes for the
 # two. Okinawa is not collected by default: its site answered 403 to the Actions
 # runner (2026-12-05), while the same command worked from the home PC.
-# Hokkaido and Tokyo can be run by hand (areas input) but are not default areas
-# yet: their tables are created and backfilled by hand first, then they join
-# the default.
+# Hokkaido and Tokyo joined the default areas once their tables were created and
+# backfilled by hand (2026-12-18). Both keep only recent days at the daily URL,
+# so most of their seven days come out of a ZIP.
 # Design: docs/design/power-usage-scheduled-pipeline.md.
 #
 # Runs against the dev bucket with the DEV_R2_* secrets, like the OCCTO job. The
@@ -36,7 +36,7 @@ on:
         required: false
         default: ""
       areas:
-        description: "Space-separated areas out of hokkaido tokyo hokuriku chubu okinawa chugoku kansai (default: hokuriku chubu chugoku kansai)"
+        description: "Space-separated areas out of hokkaido tokyo hokuriku chubu okinawa chugoku kansai (default: all but okinawa)"
         required: false
         default: ""
 
@@ -60,7 +60,7 @@ jobs:
     name: Power usage raw to silver (R2 dev)
     runs-on: ubuntu-latest
     # One area took about 12 minutes on 2026-12-05, before the silver read
-    # moved to PyIceberg; since then two areas take 5-11 minutes. Four areas
+    # moved to PyIceberg; since then two areas take 5-11 minutes. Six areas
     # leave this limit a wide margin.
     timeout-minutes: 60
     # The secrets are set on the steps that use them, not on the job: the token
@@ -109,7 +109,7 @@ jobs:
             echo "::error::from_date ($from) is after to_date ($to)"
             exit 1
           fi
-          read -r -a areas <<< "${AREAS_INPUT:-hokuriku chubu chugoku kansai}"
+          read -r -a areas <<< "${AREAS_INPUT:-hokkaido tokyo hokuriku chubu chugoku kansai}"
           if [ "${#areas[@]}" -eq 0 ]; then
             echo "::error::No area given"
             exit 1

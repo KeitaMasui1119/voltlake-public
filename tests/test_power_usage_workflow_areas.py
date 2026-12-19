@@ -16,7 +16,7 @@ from pipeline.power_usage_common import AREAS
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "power-usage-pipeline.yml"
 # Companies whose tables exist and that run every day. Add one here only in the
 # PR that adds it to the workflow's default, after its backfill.
-SCHEDULED_BY_DEFAULT = {"hokuriku", "chubu", "chugoku", "kansai"}
+SCHEDULED_BY_DEFAULT = {"hokkaido", "tokyo", "hokuriku", "chubu", "chugoku", "kansai"}
 
 
 def _workflow_text() -> str:
