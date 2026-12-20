@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
@@ -195,4 +196,14 @@ test("a late dataset is posted even without a webhook URL set, it is only logged
   delete objects[CATALOG_LATEST_KEY];
   const results = await runFreshnessCheck({ RAW_BUCKET: fakeBucket(objects) }, { now: () => NOW });
   assert.deepEqual(lateNames(results), ["カタログ (latest.db)"]);
+});
+
+test("the power usage areas are the workflow's default areas", () => {
+  const workflow = readFileSync(
+    new URL("../../../../.github/workflows/power-usage-pipeline.yml", import.meta.url),
+    "utf8",
+  );
+  const match = workflow.match(/AREAS_INPUT:-([a-z ]+)\}/);
+  assert.ok(match, "default areas not found in power-usage-pipeline.yml");
+  assert.deepEqual([...POWER_USAGE_AREAS].sort(), match[1].trim().split(/\s+/).sort());
 });
