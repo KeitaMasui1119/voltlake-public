@@ -153,7 +153,7 @@ posted and otherwise works as before.
 |---|---|---|
 | JEPX spot price | `raw/jepx/spot_price/manifests/year=<FY>/latest.json` upload time | older than 30 h |
 | JMA forecast JSON (each of the 10 offices) | `raw/jma/forecast/manifests/office=<code>/latest.json` upload time | older than 8 h (neither the 11:00 nor the 17:00 issuance saved) |
-| Power usage (the four default areas) | `raw/power_usage/<area>/manifests/target_date=<D>/latest.json` | no manifest for D-1 or D-2 |
+| Power usage (the six default areas of `power-usage-pipeline.yml`) | `raw/power_usage/<area>/manifests/target_date=<D>/latest.json` | no manifest for D-1 or D-2 |
 | OCCTO unit generation | `raw/occto/unit_generation/manifests/target_date=<D>/latest.json` | no manifest for D-1 or D-2 |
 | OCCTO area demand (the last step of the supply-demand pipeline) | `raw/occto/area_demand_actuals/target_range=<from>_<to>/` | no range ending D-1 or D-2 |
 | HJKS outages | `raw/hjks/manifests/outages/latest.json` upload time | older than 72 h |
