@@ -19,6 +19,7 @@ from cli.defaults import SCHEMA_ROOT, SILVER_SCHEMA_ROOT, default_bucket
 from cli.registry import CommandSpec
 from cli.schema_files import iter_schema_files
 from common.iceberg.catalog import evolve_partition_spec, get_catalog, provision_table
+from common.iceberg.catalog_backup import try_backup_catalog
 from common.iceberg.maintenance import (
     delete_orphan_data_files,
     expire_old_snapshots,
@@ -164,6 +165,15 @@ def _handle_expire(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
             expired = expire_old_snapshots(
                 catalog, table_identifier, cutoff, dry_run=dry_run
             )
+            if expired and not dry_run:
+                # Expiring commits new table metadata at once; the orphan scan
+                # after it can take many minutes for a large table. Back the
+                # catalog up between the two, so a run that is killed later
+                # (the job's time limit, 2026-12-20) does not leave latest.db
+                # behind storage and stop every pipeline at restore.
+                try_backup_catalog(
+                    args.catalog, after=f"expiring snapshots of {table_identifier}"
+                )
             orphans = find_orphan_data_files(
                 catalog,
                 table_identifier,
