@@ -101,6 +101,11 @@ set -a && . ./.env && set +a && AWS_ACCESS_KEY_ID=$BASIN_POC_S3_ACCESS_KEY_ID AW
 
 1 コミットの秒数: 手元 __ 秒 / Actions __ 秒(SQLite のとき: __ 秒)
 
-## Codex レビュー
+## レビュー指摘
 
-(実装後に記入)
+### 第1回 (2026-12-21) — Codex: approved / Status: approved
+ゲート: uv run nox 全成功(lint / format_check / typecheck / test 1635 passed / worker / audit)
+
+指摘なし(blocking・advisory とも 0 件)。専用テーブルへの変更は妥当と判断された。
+
+未検証: 実際の Basin に対する動作すべて(認証と書き込み、同時コミットの再試行あり / なし、取り込み結果と行数、DuckDB の読み取り経路、register_table、スナップショットとサービス側の保守、本番ワークフローとの並走)。手順1の手作業の後、手順3以降で確かめて「結果」の表に書く。
