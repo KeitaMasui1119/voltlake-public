@@ -1,0 +1,142 @@
+# Basin Catalog への本移行(移行スクリプトと切り替え手順)
+
+Status: draft(2026-12-22。設計のみ。実装は Basin Catalog 検証の go 判定の後。go の条件は確認項目 4(費用、12/28 以降)と 7(サービス側の保守、12/24 以降)の合格)
+
+関連: `docs/design/basin-catalog-poc.md`(検証の設計と結果)、`docs/design/iceberg-maintenance.md`、`.github/workflows/CLAUDE.md`(カタログの restore / backup)。
+
+## 背景
+
+検証(`basin-catalog-poc.md`)で次のことが分かった。
+
+- 手元と Actions のどちらから書いても、カタログは 1 つのまま。ずれは出ない(確認 1、6)。
+- 同時コミットは競合する。PyIceberg 0.12 は自動で再試行しないので、呼び出し側で再試行が要る(確認 2)。
+- **既存テーブルは `register_table` できない(確認 5)。** Basin は `s3://<bucket>/__r2_data_catalog/` の外にある metadata を `InvalidLocation` で拒否する。Cloudflare の文書にも、`create_table` で場所を指定する方法はない。そのため移行はテーブルの**書き直し**になる。
+- Basin はテーブルを `__r2_data_catalog/<UUID>/<UUID>/` に置く。`bronze/<table>` のような名前のパスは使わない。
+
+本番カタログ `dlh_dev` の中身(2026-12-22 時点)は次のとおり。
+
+- テーブルは 88 個:bronze 38、silver 44、gold 5、`metadata.pipeline_run_log` 1。
+- `bronze/` `silver/` `gold/` `metadata/pipeline_run_log/` の合計は、データファイル約 1.1 GB、metadata 約 2.3 GB。期限切れ前の古いファイルも含む。
+- 一番大きいのは `bronze.power_usage_hokkaido_interval5` で、データファイルは 393 MB、1,320 個。次が `gold.jepx_spot_price_area_spread` の 202 MB。
+
+## 決定
+
+### 移行先
+
+- **Data Catalog は `jp-power-grid-dev` 自体で有効にする**(2026-12-22 Keita が決定)。
+  - raw、`metadata/raw_ingestion_log.parquet`、今の R2 キー(`.env` の `AWS_*` と GitHub の `DEV_R2_*`)はそのまま使える。
+  - 移行前のテーブルファイル(`bronze/` など)も同じバケットに残るので、それがロールバック先になる。
+- 文書から読み取れなかった点が 1 つある:データの入ったバケットで有効にしたとき、既存オブジェクトや S3 トークンがどうなるか。文書には「既存のバケット名を入れてよい」とだけある。そこで `jp-power-grid-dev` で有効にする前に、`jp-power-grid-r2-poc`(週次の結合テスト用。パイプラインのデータはない)で試す(手順 0)。
+- カタログ設定の名前は `dlh_basin`(`type: rest`、`bucket: jp-power-grid-dev`)。`dlh_dev`(SQL)は、ロールバック期間が終わるまで消さない。切り替えは `VOLTLAKE_CATALOG` と既定のカタログ名で行う(「未決」の 1)。
+
+### 移行の全体の順序
+
+移行スクリプトは、全体の一部にすぎない。今のコードは Basin ではそのまま動かないので、先に次の準備 PR を入れる。どれも SQL カタログでの動きは変えないので、go 判定の後すぐに 1 本ずつマージできる。
+
+| 順 | 内容 | 理由 |
+| --- | --- | --- |
+| P1 | テーブルの場所をカタログから取る | `common/iceberg/catalog.table_location()` は `s3://<bucket>/<ns>/<table>` を組み立てる。これを使っているのが silver の 10 モジュール、gold の build と品質チェック、`dashboard/queries.py` で、約 20 か所ある。Basin ではすべて誤ったパスになる。CLI の `--bronze-location` などの引数(14 個)も、場所を手で渡す前提なので見直す。カタログの `load_table(...).metadata_location` を `iceberg_scan` に渡す形に変える。metadata ファイルを直接渡せば、版の推測(`unsafe_enable_version_guessing`)にも頼らずに済む。今の `_TABLE_LOCATION` の正規表現は、このパスを受け付ける |
+| P2 | コミットの再試行を共通部品にする | 確認 2。append、ウィンドウ置き換え(`iceberg_window_write`)、`metadata.pipeline_run_log` への追記など、書き込みはすべて `CommitFailedException` のときにテーブルを読み直して再試行する。ウィンドウ置き換えは、削除と追加を 1 つのトランザクションとして最初からやり直す |
+| P3 | `dlh_basin` をカタログ設定に足す | 検証の `dlh_basin_poc` と同じ形。トークンは `BASIN_TOKEN`(`.env` と GitHub シークレット)。S3 のキーは今のものを使う |
+| P4 | 移行スクリプト `tools/migrate_to_basin.py` とワークフロー `basin-migrate.yml` | 下の「移行スクリプト」 |
+| 切替 | 書き込みを止め、移行、検証、切り替え | 下の「切り替え手順」 |
+| P5 | restore / backup の段を外す | 切り替えと同じ PR。対象は、restore / backup を持つ 7 本(hjks、jepx、jma、occto、power-usage、supply-demand の各パイプラインと iceberg-maintenance)。`dlh-dev-catalog` の `concurrency` は残す。カタログの整合のためではなく、同時コミットの競合を減らすため |
+| P6 | Iceberg の保守を Basin に合わせる | 確認 7 の結果しだい。Basin の期限切れが働くなら、`iceberg-maintenance.yml` の期限切れの段は外す。孤児ファイルの削除は Basin の自動保守に含まれない(文書に「スナップショットに参照されたことのないファイルは消えない」とある)ので、今の `find_orphan_data_files()` を P1 の場所の取り方で残す |
+
+### 移行スクリプト `tools/migrate_to_basin.py`
+
+argparse のサブコマンドで作る。既定は読むだけで、書くのは `--apply` を付けたときだけ。
+
+- `plan`:移行元(`dlh_dev`)の全テーブルを一覧し、行数とデータファイルの大きさ、パーティション、移行先にもうあるかどうかを出す。
+- `copy [--table NS.NAME ...] --apply`:テーブルを 1 つずつ書き直す。
+- `verify [--table ...]`:移行元と移行先を比べ、表にして出す(下の「検証」)。結果は `--report` の JSON にも書く。
+
+**移行先は、CSV ではなく移行元のテーブルから作る。** `provision_table()` はスキーマを足すことがあるので、生きているテーブルが CSV と一致する保証はない。移行先の作り方は次のとおり。
+
+- `create_table(identifier, schema=src.schema(), partition_spec=src.spec(), sort_order=src.sort_order(), properties=…)` で作る。
+- properties は移行元から写す。ただし、場所に関わるキー(`write.data.path`、`write.metadata.path`、`write.object-storage.*`)は写さない。
+- フィールド ID は移行先で振り直される。名前と型と必須かどうかが一致すればよい。
+
+**行はそのまま写す。raw から作り直すことはしない。** 理由は次の 2 つ。
+
+- 監査列(`source_data`、`status`、`ingestion_time`、`ingestion_date`、`execution_id`)と、bronze の「変わった行だけ持つ」履歴を、元のまま残すため。
+- raw からの再実行は時間がかかるうえ、今は手に入らなくなった元データ(Tohoku の止まったホストなど)もある。
+
+**1 テーブル = 1 コミット。メモリは一定に保つ。**
+
+- `src.scan().to_arrow_batch_reader()` で読み、約 128 MB ずつまとめて、1 つのトランザクションの中で `txn.append()` する。
+- コミットは最後の 1 回だけ。途中で落ちたときは、移行先のテーブルに行が入っていない状態で残る。
+- 小さいファイルもここでまとめ直される(北海道 interval5 の 1,320 ファイルは数個になる)。
+- スナップショットの履歴は引き継がない。古いスナップショット ID やタイムトラベルを使うコードはない(2026-12-22 に `snapshot_id` / `as_of` / `history()` を検索して確認)。
+
+**テーブル単位でやり直せるようにする。**
+
+- 移行先に既にあって `verify` が合格したテーブルは飛ばす。
+- 移行先にあるが合格していないテーブルは、`purge_table` で消してから写し直す。消すときは、必ずカタログを通す。Cloudflare の文書に「ファイルを直接消すとカタログが壊れる」とある。
+- 写す前に、移行元の metadata の場所を記録する。写している間に移行元が動いたら、そのテーブルは失敗にする(書き込みを止め忘れたときの安全策)。
+
+**どこで動かすか。** Actions の `basin-migrate.yml` で動かす(`workflow_dispatch` のみ)。検証の手順 4 では、手元の回線が 2 回切れた。
+
+- 最初の段で `restore-catalog --force` をして、最新の `latest.db` から移行元を読む。
+- `concurrency` は `dlh-dev-catalog` に入れる。
+- 入力は、action(plan / copy / verify)、table(空なら全部)、apply(既定 false)。
+- レポートは成果物として残す。
+
+### 検証(`verify`)
+
+テーブルごとに、次をすべて満たしたら合格とする。
+
+1. 行数が同じ。
+2. スキーマが同じ(列名、型、必須かどうか、列の順番)。パーティションとソート順が同じ。
+3. 中身のチェックサムが同じ。DuckDB で、移行元と移行先それぞれについて `SELECT count(*), sum(hash(t)::HUGEINT) FROM iceberg_scan(...) t` を計算する。行の順番には左右されない。型や値の変化は行数では分からないので、これで見る。
+
+全テーブルが合格するまで、切り替えには進まない。
+
+### 切り替え手順
+
+1. **書き込みを止める。**
+   - `gh workflow disable` で、カタログに書く定期ワークフロー(上の 7 本)を止める。
+   - JEPX は Worker がワークフローを起動する。ワークフローが止まっている間、Worker の起動は失敗する。ただし JEPX の raw は公開されたまま残るので、再開後の実行で取り戻せる。
+   - raw だけを書くワークフロー(`jma-forecast.yml`、`jma-xml.yml`)と Worker の JMA の保存は止めない。カタログに書かないからだ。気象庁の予報は後から取れないので、止めてはいけない。
+   - `gh run list --status in_progress` と `--status queued` が空になるのを待つ。
+2. `basin-migrate.yml` を `plan`、`copy --apply`、`verify` の順で動かす。全テーブル合格まで繰り返す。データは約 1.1 GB なので、1 回で終わる見込み。
+3. 切り替えの PR(P5 を含む)をマージする:既定のカタログを `dlh_basin` にし、restore / backup の段を外す。
+4. ワークフローを戻す(`gh workflow enable`)。
+5. 各パイプラインを 1 回ずつ手で動かして、成功することを確かめる。その後、次の定期実行を確かめる。
+6. JEPX の Worker 起動が、次の 13:20 / 21:20 JST で成功することを確かめる。
+
+書き込みを止める時間は、2〜4 の間。各パイプラインは D-7..D-1 を取り直すので、1 日以内なら取りこぼしはない。
+
+### ロールバック
+
+- 切り替えから **30 日間**は、次のものを消さない:`dlh_dev`(SQLite と `latest.db`)、`bronze/` `silver/` `gold/` `metadata/pipeline_run_log/` の旧ファイル。
+- その間、`iceberg-maintenance.yml` は `dlh_dev` に対して動かさない。期限切れと孤児削除で、旧ファイルが消えるのを防ぐためだ。
+- 戻し方:既定のカタログを `dlh_dev` に戻し、restore / backup の段を戻す。そのあと `restore-catalog --force`。
+- 切り替えの後に Basin にだけ書かれた分は、各パイプラインの D-7..D-1 の取り直しで埋まる。7 日を超えて戻すときは、その期間をバックフィルする。
+
+### 後片付け(ロールバック期間の後)
+
+- 旧ファイルを消す。消すのは `bronze/`、`silver/`、`gold/`、`metadata/pipeline_run_log/` の下だけ。`raw/`、`metadata/raw_ingestion_log.parquet`、`__r2_data_catalog/` は消さない。
+- `metadata/catalog_backup/` と `configuration/iceberg/local_catalog/` を消す。
+- 次のコードを消す:`catalog_backup*`、`restore-catalog` / `verify-catalog`、`catalog_backup_hook`、`dlh_dev` の設定。
+- `CLAUDE.md` と `.github/workflows/CLAUDE.md` から、restore / backup / If-Match / BACKUP 関係の規則を消す。
+- 検証用の `voltlake-basin-poc`、そのトークンとシークレット、`tools/basin_poc.py` を片付ける。
+
+## 手順 0(`jp-power-grid-dev` で有効にする前に)
+
+`jp-power-grid-r2-poc` で Data Catalog を有効にし、次の 3 点を確かめる。
+
+- 既存のオブジェクトの数と中身が変わらない。
+- 今の S3 トークンで、`__r2_data_catalog/` の外を読み書きできる。
+- 週次の結合テスト(`uv run nox -s integration`)が通る。
+
+確かめたら無効にする。どれか 1 つでも崩れたら、移行先を新しいバケットに変えて設計し直す。
+
+## 未決
+
+1. **既定のカタログ名。** `dlh_dev` という名前は、`src/` の literal を数える仕組み(`tests/test_no_hardcoded_environment_names.py`)と `cli.defaults` に入っている。案は 2 つある。
+   - (a) `dlh_basin` を新しく足して既定を切り替え、30 日後に `dlh_dev` を消す。
+   - (b) 30 日後に `dlh_basin` を `dlh_dev` に改名する。
+   - 改名は literal の数え直しとワークフローの書き換えが要るので、(a) を推す。P3 で決める。
+2. **圧縮(compaction)を有効にするか。** 確認 4 で費用を見てから決める。月 10 GB までは無料。
+3. **`dlh_sandbox` も移すか。** 今回は移さない。sandbox は手元だけで使うので、ずれが起きないからだ。
