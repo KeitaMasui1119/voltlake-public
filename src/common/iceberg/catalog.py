@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Protocol
 from urllib.parse import urlparse
 
 import yaml
@@ -179,6 +180,17 @@ def warehouse_bucket(
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9_\-]+")
 
 
+class _MetadataLocated(Protocol):
+    @property
+    def metadata_location(self) -> str: ...
+
+
+class TableLoader(Protocol):
+    """The part of a catalog table_location() uses: a PyIceberg Catalog fits."""
+
+    def load_table(self, identifier: str, /) -> _MetadataLocated: ...
+
+
 def table_location(
     catalog_name: str,
     namespace: str,
@@ -186,20 +198,31 @@ def table_location(
     environ: Mapping[str, str],
     *,
     config_path: Path = CATALOG_CONFIG_PATH,
+    catalog_loader: Callable[[str], TableLoader] | None = None,
 ) -> str:
-    """Return the s3:// location of a table in the catalog's warehouse.
+    """Return the s3:// location a query scans for a table of the catalog.
 
-    Derived rather than written down: the bucket is whatever the catalog's
-    warehouse says, so a module that scans `bronze.<table>` names no bucket and
-    runs against dev or prd by the choice of catalog alone. The result is what
-    `common.duckdb_utils.iceberg_scan_relation()` accepts.
+    For a SQL catalog it is built from names, `s3://<bucket>/<namespace>/<table>`:
+    the bucket is whatever the catalog's warehouse says, so a module that scans
+    `bronze.<table>` names no bucket and runs against dev or prd by the choice
+    of catalog alone, and no catalog DB is opened.
 
+    A REST catalog (Basin) puts a table under `__r2_data_catalog/<uuid>/<uuid>/`,
+    which no name gives, so the catalog is asked and the table's current
+    metadata file is returned (docs/design/basin-catalog-migration.md, P1).
+    Naming the file also spares DuckDB from guessing the newest version.
+    `catalog_loader` replaces `get_catalog` in tests.
+
+    Either result is what `common.duckdb_utils.iceberg_scan_relation()` accepts.
     `namespace` and `table` end up in a path that a query scans, so anything but
     a plain name (letters, digits, `_`, `-`) is refused rather than escaped.
     """
     for label, value in (("namespace", namespace), ("table", table)):
         if not _PLAIN_NAME.fullmatch(value):
             raise ValueError(f"{label} must be a plain name, got {value!r}")
+    if not is_sql_catalog(catalog_name, config_path=config_path):
+        catalog = (catalog_loader or get_catalog)(catalog_name)
+        return catalog.load_table(f"{namespace}.{table}").metadata_location
     bucket = warehouse_bucket(catalog_name, environ, config_path=config_path)
     return f"s3://{bucket}/{namespace}/{table}"
 
