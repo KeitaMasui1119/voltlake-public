@@ -27,7 +27,8 @@ Status: draft(2026-12-22。設計のみ。実装は Basin Catalog 検証の go �
   - raw、`metadata/raw_ingestion_log.parquet`、今の R2 キー(`.env` の `AWS_*` と GitHub の `DEV_R2_*`)はそのまま使える。
   - 移行前のテーブルファイル(`bronze/` など)も同じバケットに残るので、それがロールバック先になる。
 - 文書から読み取れなかった点が 1 つある:データの入ったバケットで有効にしたとき、既存オブジェクトや S3 トークンがどうなるか。文書には「既存のバケット名を入れてよい」とだけある。そこで `jp-power-grid-dev` で有効にする前に、`jp-power-grid-r2-poc`(週次の結合テスト用。パイプラインのデータはない)で試す(手順 0)。
-- カタログ設定の名前は `dlh_basin`(`type: rest`、`bucket: jp-power-grid-dev`)。`dlh_dev`(SQL)は、ロールバック期間が終わるまで消さない。切り替えは `VOLTLAKE_CATALOG` と既定のカタログ名で行う(「未決」の 1)。
+- カタログ設定の名前は `dlh_basin`(`type: rest`、`bucket: jp-power-grid-dev`)。`dlh_dev`(SQL)は、ロールバック期間が終わるまで消さない。切り替えは `VOLTLAKE_CATALOG` と既定のカタログ名で行う。
+- **切り替えた後も、名前は `dlh_basin` のまま使う**(2026-12-22 Keita が決定)。30 日のロールバック期間が過ぎたら `dlh_dev` を消し、`dlh_basin` を `dlh_dev` に改名することはしない。改名すると、`tests/test_no_hardcoded_environment_names.py` が数えている `src/` の literal をすべて数え直すことになり、ワークフローも書き換えになるからだ。`dlh_dev` の literal は、既定の切り替えと後片付けで `dlh_basin` に置き換えるか、消す。
 
 ### 移行の全体の順序
 
@@ -134,9 +135,5 @@ argparse のサブコマンドで作る。既定は読むだけで、書くの�
 
 ## 未決
 
-1. **既定のカタログ名。** `dlh_dev` という名前は、`src/` の literal を数える仕組み(`tests/test_no_hardcoded_environment_names.py`)と `cli.defaults` に入っている。案は 2 つある。
-   - (a) `dlh_basin` を新しく足して既定を切り替え、30 日後に `dlh_dev` を消す。
-   - (b) 30 日後に `dlh_basin` を `dlh_dev` に改名する。
-   - 改名は literal の数え直しとワークフローの書き換えが要るので、(a) を推す。P3 で決める。
-2. **圧縮(compaction)を有効にするか。** 確認 4 で費用を見てから決める。月 10 GB までは無料。
-3. **`dlh_sandbox` も移すか。** 今回は移さない。sandbox は手元だけで使うので、ずれが起きないからだ。
+1. **圧縮(compaction)を有効にするか。** 確認 4 で費用を見てから決める。月 10 GB までは無料。
+2. **`dlh_sandbox` も移すか。** 今回は移さない。sandbox は手元だけで使うので、ずれが起きないからだ。
