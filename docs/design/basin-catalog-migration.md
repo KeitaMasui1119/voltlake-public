@@ -1,6 +1,6 @@
 # Basin Catalog への本移行(移行スクリプトと切り替え手順)
 
-Status: draft(2026-12-22。設計のみ。実装は Basin Catalog 検証の go 判定の後。go の条件は確認項目 4(費用、12/28 以降)と 7(サービス側の保守、12/24 以降)の合格)
+Status: draft(P1 のみ approved、2026-12-22 第1回レビュー。それ以外は 2026-12-22 時点で設計のみ。設計のみ。実装は Basin Catalog 検証の go 判定の後。go の条件は確認項目 4(費用、12/28 以降)と 7(サービス側の保守、12/24 以降)の合格)
 
 関連: `docs/design/basin-catalog-poc.md`(検証の設計と結果)、`docs/design/iceberg-maintenance.md`、`.github/workflows/CLAUDE.md`(カタログの restore / backup)。
 
@@ -36,7 +36,7 @@ Status: draft(2026-12-22。設計のみ。実装は Basin Catalog 検証の go �
 
 | 順 | 内容 | 理由 |
 | --- | --- | --- |
-| P1 | テーブルの場所をカタログから取る | `common/iceberg/catalog.table_location()` は `s3://<bucket>/<ns>/<table>` を組み立てる。これを使っているのが silver の 10 モジュール、gold の build と品質チェック、`dashboard/queries.py` で、約 20 か所ある。Basin ではすべて誤ったパスになる。CLI の `--bronze-location` などの引数(14 個)も、場所を手で渡す前提なので見直す。カタログの `load_table(...).metadata_location` を `iceberg_scan` に渡す形に変える。metadata ファイルを直接渡せば、版の推測(`unsafe_enable_version_guessing`)にも頼らずに済む。今の `_TABLE_LOCATION` の正規表現は、このパスを受け付ける |
+| P1 | テーブルの場所をカタログから取る | `common/iceberg/catalog.table_location()` は `s3://<bucket>/<ns>/<table>` を組み立てる。これを使っているのが silver の 10 モジュール、gold の build と品質チェック、`dashboard/queries.py` で、約 20 か所ある。Basin ではすべて誤ったパスになる。CLI の `--bronze-location` などの引数(14 個)も、場所を手で渡す前提なので見直す。カタログの `load_table(...).metadata_location` を `iceberg_scan` に渡す形に変える。metadata ファイルを直接渡せば、版の推測(`unsafe_enable_version_guessing`)にも頼らずに済む。今の `_TABLE_LOCATION` の正規表現は、このパスを受け付ける。**実装(2026-12-22):** 呼び出し側は変えず、`table_location()` の中でカタログの種類によって分ける。SQL カタログは今と同じく名前から組み立て、カタログ DB を開かない。REST カタログは `get_catalog(name).load_table(...).metadata_location` を返す。CLI の `--*-location` 引数は手で場所を渡すときの上書きとして残す |
 | P2 | コミットの再試行を共通部品にする | 確認 2。append、ウィンドウ置き換え(`iceberg_window_write`)、`metadata.pipeline_run_log` への追記など、書き込みはすべて `CommitFailedException` のときにテーブルを読み直して再試行する。ウィンドウ置き換えは、削除と追加を 1 つのトランザクションとして最初からやり直す |
 | P3 | `dlh_basin` をカタログ設定に足す | 検証の `dlh_basin_poc` と同じ形。トークンは `BASIN_TOKEN`(`.env` と GitHub シークレット)。S3 のキーは今のものを使う |
 | P4 | 移行スクリプト `tools/migrate_to_basin.py` とワークフロー `basin-migrate.yml` | 下の「移行スクリプト」 |
@@ -137,3 +137,12 @@ argparse のサブコマンドで作る。既定は読むだけで、書くの�
 
 1. **圧縮(compaction)を有効にするか。** 確認 4 で費用を見てから決める。月 10 GB までは無料。
 2. **`dlh_sandbox` も移すか。** 今回は移さない。sandbox は手元だけで使うので、ずれが起きないからだ。
+
+## レビュー指摘
+
+### 第1回 (2026-12-22) — Codex: approved / Status: approved(P1 のみ)
+対象: P1(`table_location()` の REST 分岐)。ゲート: `uv run nox` 全成功(1640 passed)
+
+指摘なし。
+
+未検証(Codex): 実際の Basin の metadata ファイルを DuckDB で読めるか。→ Claude が検証カタログで確かめた。`table_location("dlh_basin_poc", "bronze", "power_usage_hokkaido_daily_summary")` が `…/__r2_data_catalog/<uuid>/<uuid>/metadata/00031-….gz.metadata.json` を返し、`iceberg_scan_relation()` を通した DuckDB の count は 30 行。検証の結果と一致した。

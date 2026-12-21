@@ -209,9 +209,6 @@ def test_the_bucket_key_wins_over_the_warehouse(tmp_path: Path) -> None:
     assert catalog_module.warehouse_bucket("poc", {}, config_path=config) == (
         "poc-bucket"
     )
-    assert catalog_module.table_location(
-        "poc", "bronze", "t", {}, config_path=config
-    ) == ("s3://poc-bucket/bronze/t")
 
 
 def test_configured_buckets_are_those_of_sql_catalogs_only(tmp_path: Path) -> None:
