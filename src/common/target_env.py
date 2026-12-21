@@ -21,9 +21,8 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from urllib.parse import urlparse
 
-from common.iceberg.catalog import CATALOG_CONFIG_PATH, read_catalog_settings
+from common.iceberg.catalog import CATALOG_CONFIG_PATH, warehouse_bucket
 
 CATALOG_ENV_VAR = "VOLTLAKE_CATALOG"
 STAGE1_DEFAULT_CATALOG = "dlh_dev"
@@ -41,5 +40,4 @@ def target_bucket(
     config_path: Path = CATALOG_CONFIG_PATH,
 ) -> str:
     """Return the bucket of the target catalog's warehouse."""
-    settings = read_catalog_settings(target_catalog(environ), config_path=config_path)
-    return urlparse(settings["warehouse"]).netloc
+    return warehouse_bucket(target_catalog(environ), {}, config_path=config_path)
