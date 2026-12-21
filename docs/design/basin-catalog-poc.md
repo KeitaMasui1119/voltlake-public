@@ -87,19 +87,28 @@ PYTHONPATH=src uv run --env-file .env python tools/basin_poc.py register-test
 set -a && . ./.env && set +a && AWS_ACCESS_KEY_ID=$BASIN_POC_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$BASIN_POC_S3_SECRET_ACCESS_KEY VOLTLAKE_CATALOG=dlh_basin_poc uv run python src/main.py ingest-power-usage-hokkaido-raw-to-bronze --object-key <key> --target-date 2026-11-01
 ```
 
-## 結果(検証後に記入)
+## 結果(2026-12-21〜22 実施。4 と 7 は後日)
 
 | # | 確認項目 | 結果 | メモ |
 | --- | --- | --- | --- |
-| 1 | 手元と Actions の両方から書ける | | |
-| 2 | 同時コミット(再試行なし / あり) | | |
-| 3 | DuckDB ATTACH の行数一致 | | |
-| 4 | 費用(1 週間のカタログ操作) | | |
-| 5 | register_table | | |
-| 6 | パス直読み | | |
-| 7 | サービス側の保守 | | |
+| 1 | 手元と Actions の両方から書ける | 合格 | 手元が 11/1〜15、Actions が 11/16〜30。restore / backup なしで互いの書き込みが見え、daily_summary は 30 行・30 スナップショット |
+| 2 | 同時コミット | 再試行込みで合格 | 再試行なしでは Actions 側に `CommitFailedException` が 2 回出て、その 2 行が入らなかった(20 + 18 = 38)。PyIceberg 0.12 は自動では再試行しない。読み直して最大 5 回の再試行を入れると、競合 2 回を吸収して 40/40(78 行)。壊れた metadata はなし(3 経路とも 78 行) |
+| 3 | DuckDB ATTACH の行数一致 | 合格 | 3 テーブルとも PyIceberg・ATTACH・パス直読みで一致(30 / 30 / 29) |
+| 4 | 費用(1 週間のカタログ操作) | 未(12/28 以降に確認) | |
+| 5 | register_table | 不合格 | `InvalidLocation`: metadata が `s3://<bucket>/__r2_data_catalog` の外にあると登録できない。本番の 88 テーブルはそのままでは登録できず、本移行は書き直す方式になる |
+| 6 | パス直読み | 合格 | `iceberg_scan` に PyIceberg の `table.location()` を渡し、版の推測(`unsafe_enable_version_guessing`)で gzip の metadata も読めた |
+| 7 | サービス側の保守 | 未(設定のみ済) | 12/22 にカタログ全体(30 日・100 件)と daily_summary(2 日・5 件)の期限切れ、daily_summary の圧縮(64 MB)を有効化。表単位の期限切れはカタログ全体を先に有効にしないと 40013 で拒否される |
 
-1 コミットの秒数: 手元 __ 秒 / Actions __ 秒(SQLite のとき: __ 秒)
+1 コミットの秒数(取り込み 1 日 = 3 コミット): 手元 約 4 秒(1 日 11〜14 秒、1 回だけ 35 秒) / Actions 約 6 秒(1 日 17〜21 秒)。同時 append の平均は手元 3.9〜4.4 秒、Actions 9.3〜11.5 秒(競合の再試行込み)。SQLite のときの値は測っていない。
+
+### 検証で分かったこと
+
+- **ファイルの置き場所:** Basin はテーブルを `s3://<bucket>/__r2_data_catalog/<UUID>/<UUID>/` の下に置き、名前(`bronze/<table>`)のパスは使わない。`common/iceberg/catalog.table_location()` の「バケット/名前空間/テーブル」から場所を組み立てる読み方は、本移行では使えない。場所はカタログから取る必要がある。
+- **metadata の名前:** `00030-<UUID>.gz.metadata.json`(gzip)。
+- **3 テーブルへの書き込みは非原子的:** 11/11 は daily_summary と hourly を書いたところで手元のネットワークが切れ、interval5 の 11/11 だけが欠けた(interval5 は 29 行)。再実行は daily_summary を見て「取り込み済み」と判断するので、欠けは埋まらない。本番の SQLite でも同じ作り。
+- **手元のネットワーク:** 取り込み中に接続・DNS のタイムアウトが 2 回出た(3 秒で打ち切り)。どちらも再実行で続けられた。
+- **GitHub シークレット:** 最初の Actions 実行は、`BASIN_POC_URI` に S3 の URL が入っていて `Missing x-amz-content-sha256` で失敗した。`.env` の値で登録し直して解決。
+- **検証バケットに残したもの:** register_table を試したテーブルのファイルが `s3://voltlake-basin-poc/register_test/` に残っている。片付けのときにバケットごと消える。
 
 ## レビュー指摘
 
