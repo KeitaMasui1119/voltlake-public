@@ -92,7 +92,7 @@ set -a && . ./.env && set +a && AWS_ACCESS_KEY_ID=$BASIN_POC_S3_ACCESS_KEY_ID AW
 | # | 確認項目 | 結果 | メモ |
 | --- | --- | --- | --- |
 | 1 | 手元と Actions の両方から書ける | 合格 | 手元が 11/1〜15、Actions が 11/16〜30。restore / backup なしで互いの書き込みが見え、daily_summary は 30 行・30 スナップショット |
-| 2 | 同時コミット | 再試行込みで合格 | 再試行なしでは Actions 側に `CommitFailedException` が 2 回出て、その 2 行が入らなかった(20 + 18 = 38)。PyIceberg 0.12 は自動では再試行しない。読み直して最大 5 回の再試行を入れると、競合 2 回を吸収して 40/40(78 行)。壊れた metadata はなし(3 経路とも 78 行) |
+| 2 | 同時コミット | 再試行込みで合格 | 外側の再試行なしでは Actions 側に `CommitFailedException` が 2 回出て、その 2 行が入らなかった(20 + 18 = 38)。PyIceberg 0.12 にも内部の再試行(`commit.retry.num-retries`、既定 4 回、100 ms から倍々に待つ)はあり、ログには 4 回とも出ている。しかし Basin のコミットは 1 回に数秒かかるので、その 4 回を使い切ってから失敗した(2026-12-22 に Actions のログで確認。当初「自動では再試行しない」と書いたのは誤り)。読み直して最大 5 回の再試行を入れると、競合 2 回を吸収して 40/40(78 行)。壊れた metadata はなし(3 経路とも 78 行) |
 | 3 | DuckDB ATTACH の行数一致 | 合格 | 3 テーブルとも PyIceberg・ATTACH・パス直読みで一致(30 / 30 / 29) |
 | 4 | 費用(1 週間のカタログ操作) | 未(12/28 以降に確認) | |
 | 5 | register_table | 不合格 | `InvalidLocation`: metadata が `s3://<bucket>/__r2_data_catalog` の外にあると登録できない。本番の 88 テーブルはそのままでは登録できず、本移行は書き直す方式になる |
