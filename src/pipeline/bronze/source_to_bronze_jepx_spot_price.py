@@ -1,3 +1,4 @@
+import functools
 import io
 import logging
 import sys
@@ -5,10 +6,12 @@ from datetime import datetime
 from pathlib import Path
 
 import polars as pl
+from pyiceberg.table import Table
 
 sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
 
 from common.iceberg.catalog import get_catalog
+from common.iceberg.commit_retry import retry_read_then_write
 from common.polars_utils import add_metadata, build_schema_exprs
 from common.raw_ingestion_log import (
     DEFAULT_INGESTION_LOG_KEY,
@@ -158,20 +161,58 @@ def run_source_to_bronze_jepx_spot_price(
     logger.info("Starting raw-to-bronze ingestion: s3://%s/%s", bucket_name, object_key)
 
     catalog = get_catalog(catalog_name or target_catalog())
-    table = catalog.load_table(table_identifier)
-    if skip_if_exists and source_data_exists(table, source_file_name):
+    # Read and cast the raw file once, and only if a try needs it: the
+    # source_data check comes first, as before.
+    prepare = functools.cache(
+        lambda: _read_cast(client, bucket_name, object_key, schema_path)
+    )
+
+    def ingest(table: Table) -> int | None:
+        # Both reads (source_data, the rows bronze holds) and the append share
+        # one fresh table, so a retry after a lost race decides again (Basin P2b).
+        if skip_if_exists and source_data_exists(table, source_file_name):
+            return None
+        raw_height, cast_df = prepare()
+        # Append only what bronze does not hold yet: the file is cumulative.
+        new_rows = changed_rows(cast_df, _existing_rows(table, cast_df)).with_columns(
+            pl.lit(source_file_name).alias("source_data"),
+            pl.lit("new").alias("status"),
+        )
+        df_with_metadata = add_metadata(new_rows, execution_id=execution_id)
+        if not df_with_metadata.is_empty():
+            target_schema = table.schema().as_arrow()
+            table.append(df_with_metadata.to_arrow().cast(target_schema))
+        logger.info(
+            "Ingested %s of %s rows into %s from source_data=%s",
+            len(df_with_metadata),
+            raw_height,
+            table_identifier,
+            source_file_name,
+        )
+        return len(df_with_metadata)
+
+    row_count = retry_read_then_write(catalog, table_identifier, ingest)
+    if row_count is None:
         logger.info(
             "Skipped ingestion because source_data already exists: %s",
             source_file_name,
         )
-        if use_ingestion_log and update_ingestion_log_status:
-            mark_ingestion_log_processed(
-                client=client,
-                bucket_name=bucket_name,
-                object_key=object_key,
-            )
-        return 0
+        row_count = 0
 
+    if use_ingestion_log and update_ingestion_log_status:
+        mark_ingestion_log_processed(
+            client=client,
+            bucket_name=bucket_name,
+            object_key=object_key,
+        )
+
+    return row_count
+
+
+def _read_cast(
+    client: ObjectStorageClient, bucket_name: str, object_key: str, schema_path: str
+) -> tuple[int, pl.DataFrame]:
+    """The raw file's row count and its rows cast through the schema CSV."""
     try:
         decoded = read_object_text(
             client=client,
@@ -183,40 +224,5 @@ def run_source_to_bronze_jepx_spot_price(
         raise ValueError(
             f"Failed to decode object with cp932: s3://{bucket_name}/{object_key}"
         ) from error
-
-    csv_string_io = io.StringIO(decoded)
-    raw_df = pl.read_csv(csv_string_io, infer_schema_length=0)
-
-    select_exprs = build_schema_exprs(schema_path)
-    cast_df = raw_df.select(select_exprs)
-
-    # Append only what bronze does not hold yet: the file is cumulative.
-    cast_df = changed_rows(cast_df, _existing_rows(table, cast_df))
-    cast_df = cast_df.with_columns(
-        pl.lit(source_file_name).alias("source_data"),
-        pl.lit("new").alias("status"),
-    )
-    df_with_metadata = add_metadata(cast_df, execution_id=execution_id)
-
-    if not df_with_metadata.is_empty():
-        target_schema = table.schema().as_arrow()
-        casted_arrow_table = df_with_metadata.to_arrow().cast(target_schema)
-        table.append(casted_arrow_table)
-
-    row_count = len(df_with_metadata)
-    logger.info(
-        "Ingested %s of %s rows into %s from source_data=%s",
-        row_count,
-        len(raw_df),
-        table_identifier,
-        source_file_name,
-    )
-
-    if use_ingestion_log and update_ingestion_log_status:
-        mark_ingestion_log_processed(
-            client=client,
-            bucket_name=bucket_name,
-            object_key=object_key,
-        )
-
-    return row_count
+    raw_df = pl.read_csv(io.StringIO(decoded), infer_schema_length=0)
+    return raw_df.height, raw_df.select(build_schema_exprs(schema_path))

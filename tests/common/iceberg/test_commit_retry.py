@@ -18,8 +18,14 @@ from pyiceberg.exceptions import (
     CommitStateUnknownException,
     ValidationException,
 )
+from pyiceberg.table import Table
 
-from common.iceberg.commit_retry import COMMIT_MAX_ATTEMPTS, retry_commit
+from common.iceberg.commit_retry import (
+    COMMIT_MAX_ATTEMPTS,
+    INTERNAL_RETRIES_PROPERTY,
+    retry_commit,
+    retry_read_then_write,
+)
 
 
 def _no_sleep(_: float) -> None:
@@ -172,4 +178,53 @@ def test_a_retry_reads_again_so_it_never_writes_twice(catalog: SqlCatalog) -> No
         return len(missing)
 
     assert retry_commit(append_missing, what="ns.t", sleep=_no_sleep) == 0
+    assert catalog.load_table("ns.t").scan().to_arrow().num_rows == 1
+
+
+# ---------------------------------------------------------------------------
+# retry_read_then_write(): bronze's read-then-append (Basin migration P2b)
+# ---------------------------------------------------------------------------
+
+
+def _internal_retries(catalog: SqlCatalog) -> str | None:
+    return catalog.load_table("ns.t").properties.get(INTERNAL_RETRIES_PROPERTY)
+
+
+def test_a_read_then_write_turns_pyicebergs_own_replay_off(
+    catalog: SqlCatalog,
+) -> None:
+    retry_read_then_write(catalog, "ns.t", lambda table: None, sleep=_no_sleep)
+
+    assert _internal_retries(catalog) == "0"
+
+
+def test_the_replay_setting_is_committed_only_once(catalog: SqlCatalog) -> None:
+    retry_read_then_write(catalog, "ns.t", lambda table: None, sleep=_no_sleep)
+    metadata = catalog.load_table("ns.t").metadata_location
+
+    retry_read_then_write(catalog, "ns.t", lambda table: None, sleep=_no_sleep)
+
+    assert catalog.load_table("ns.t").metadata_location == metadata
+
+
+def test_a_read_then_write_never_appends_what_another_writer_added(
+    catalog: SqlCatalog,
+) -> None:
+    # The other writer commits the same key between this writer's read and
+    # its append: the retry reads again and appends nothing.
+    seen: list[int] = []
+
+    def append_missing(table: Table) -> int:
+        held = set(table.scan().to_arrow().column("key").to_pylist())
+        missing = [key for key in ("a",) if key not in held]
+        seen.append(len(missing))
+        if missing and len(seen) == 1:
+            catalog.load_table("ns.t").append(_rows("a"))  # the other writer
+        if missing:
+            table.append(_rows(*missing))
+        return len(missing)
+
+    appended = retry_read_then_write(catalog, "ns.t", append_missing, sleep=_no_sleep)
+
+    assert (appended, seen) == (0, [1, 0])
     assert catalog.load_table("ns.t").scan().to_arrow().num_rows == 1
