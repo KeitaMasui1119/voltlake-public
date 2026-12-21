@@ -1,6 +1,6 @@
 # Basin Catalog への本移行(移行スクリプトと切り替え手順)
 
-Status: draft(P1 と P2a は approved、2026-12-22 第1回・第2回レビュー。それ以外は 2026-12-22 時点で設計のみ。設計のみ。実装は Basin Catalog 検証の go 判定の後。go の条件は確認項目 4(費用、12/28 以降)と 7(サービス側の保守、12/24 以降)の合格)
+Status: draft(P1、P2a、P2b は approved、2026-12-22 第1〜3回レビュー。それ以外は 2026-12-22 時点で設計のみ。設計のみ。実装は Basin Catalog 検証の go 判定の後。go の条件は確認項目 4(費用、12/28 以降)と 7(サービス側の保守、12/24 以降)の合格)
 
 関連: `docs/design/basin-catalog-poc.md`(検証の設計と結果)、`docs/design/iceberg-maintenance.md`、`.github/workflows/CLAUDE.md`(カタログの restore / backup)。
 
@@ -39,7 +39,7 @@ Status: draft(P1 と P2a は approved、2026-12-22 第1回・第2回レビュー
 | P1 | テーブルの場所をカタログから取る | `common/iceberg/catalog.table_location()` は `s3://<bucket>/<ns>/<table>` を組み立てる。これを使っているのが silver の 10 モジュール、gold の build と品質チェック、`dashboard/queries.py` で、約 20 か所ある。Basin ではすべて誤ったパスになる。CLI の `--bronze-location` などの引数(14 個)も、場所を手で渡す前提なので見直す。カタログの `load_table(...).metadata_location` を `iceberg_scan` に渡す形に変える。metadata ファイルを直接渡せば、版の推測(`unsafe_enable_version_guessing`)にも頼らずに済む。今の `_TABLE_LOCATION` の正規表現は、このパスを受け付ける。**実装(2026-12-22):** 呼び出し側は変えず、`table_location()` の中でカタログの種類によって分ける。SQL カタログは今と同じく名前から組み立て、カタログ DB を開かない。REST カタログは `get_catalog(name).load_table(...).metadata_location` を返す。CLI の `--*-location` 引数は手で場所を渡すときの上書きとして残す |
 | P2 | コミットの再試行を共通部品にする | 確認 2。共通部品は `common/iceberg/commit_retry.retry_commit()`。テーブルの読み込みから書き込みまでを 1 回の試行として、最初からやり直す。やり直すのは、PyIceberg が「何も書かれていない」と保証する `CommitFailedException` と `ValidationException` だけ。`ValidationException` は、上書きしようとした範囲を別の書き手が変えたときに出る。`CommitStateUnknownException` はやり直さない。書けている可能性があり、やり直すと二重に書くからだ。**PyIceberg の内部の再試行は、同じ行を読み直さずに重ねる**(2026-12-22 に SQLite のカタログで確認)。そのため次の 2 本に分ける |
 | P2a | ウィンドウ置き換えと実行ログ | silver と gold の書き込みはすべて `iceberg_window_write.write_window_replace()` を通るので、ここで置き換え(`overwrite`)と空の範囲の削除(`delete`)を包む。用意した行は範囲全体を作り直したものなので、やり直しでは表を読み込み直してスキーマに合わせ直すだけでよい。`metadata.pipeline_run_log` への追記も包む。全パイプラインが書くので一番競合しやすく、しかも `record_pipeline_run()` は失敗を報告するだけで止まらないので、競合で負けた分が黙って消える。この 2 つは PyIceberg の内部の再試行が働いても害がないので、そのまま残す。**実装(2026-12-22):** この PR |
-| P2b | bronze の追記(11 モジュール) | jepx、hjks、area_supply_demand、occto などは、表を読んで「まだない行」を決めてから追記する(モジュールごとに確かめるのは P2b で行う)。内部の再試行は古い判断のまま同じ行を重ねるので、二重に書きうる。そこで、これらのテーブルは `commit.retry.num-retries=0` で内部の再試行を切る。そのうえで、読み込み、差分の計算、追記を 1 つの試行として `retry_commit()` で包む。これはテーブルのプロパティなので、移行スクリプト(P4)は移行元から写すのではなく、意図して設定する。power_usage の 3 テーブルへの書き込みが原子的でない問題(検証の 11/11 の interval5 の欠け)は再試行では直らない。これは別の問題として扱う |
+| P2b | bronze の追記(10 モジュール) | jepx、hjks(outages と units が共通の関数)、area_supply_demand、occto(unit と area_demand)、supply_demand_actuals ×3、power_usage、jma_forecast は、どれも表を読んで決めてから追記する(2026-12-22 にモジュールごとに確認)。決め方は 3 種類:`source_data` があるか、`target_date` があるか、まだない行や hash の差分。内部の再試行は古い判断のまま同じ行を重ねるので、二重に書きうる。**実装(2026-12-22):** `retry_read_then_write(catalog, identifier, attempt)` を足した。これは、テーブルの `commit.retry.num-retries` が `"0"` でなければ 1 回だけ `"0"` にコミットし、そのあと試行ごとに読み込み直して `attempt(table)` を呼ぶ。各モジュールは「読む → 決める → 追記する」をこの `attempt` に入れた。raw の読み込みと変換は `functools.cache` で 1 回だけにした。存在の確認が先、という順番は今と同じ。power_usage では、daily_summary が「取り込むかどうか」を決めるのでこれで包む。hourly と interval5 はその決定に従う追記で、表を読まないので `retry_commit` だけで包み、内部の再試行は残す。hjks は hash の集合を 1 回読み、手元で更新して使い続ける。ただし表の現在のスナップショットが、この実行が最後に書いたものと違えば読み直す。`commit.retry.num-retries` はテーブルのプロパティなので、移行スクリプト(P4)は移行元から写すのではなく、意図して設定する(写しても `"0"` だが、移行先で最初の取り込みが設定するので、どちらでもよい)。power_usage の 3 テーブルへの書き込みが原子的でない問題(検証の 11/11 の interval5 の欠け)は、再試行では直らない。これは別の問題として扱う |
 | P3 | `dlh_basin` をカタログ設定に足す | 検証の `dlh_basin_poc` と同じ形。トークンは `BASIN_TOKEN`(`.env` と GitHub シークレット)。S3 のキーは今のものを使う |
 | P4 | 移行スクリプト `tools/migrate_to_basin.py` とワークフロー `basin-migrate.yml` | 下の「移行スクリプト」 |
 | 切替 | 書き込みを止め、移行、検証、切り替え | 下の「切り替え手順」 |
@@ -155,3 +155,10 @@ argparse のサブコマンドで作る。既定は読むだけで、書くの�
 指摘なし。
 
 未検証(Codex): 実際の Basin で競合したときの動き。PyIceberg の内部の再試行については、Codex がインストール済みのソースで確かめた。Claude は検証の Actions ログ(run 50829468617)で、内部の再試行が 4 回とも出てから `CommitFailedException` になったことを確かめた。
+
+### 第3回 (2026-12-22) — Codex: approved / Status: approved(P2b)
+対象: P2b(`retry_read_then_write()` と bronze 10 モジュールの書き換え)。差分全体を見てもらった。ゲート: `uv run nox` 全成功(1662 passed)。全体を流したあとに lint の指摘が 2 件出た。テストにだけある 2 つのクラス属性を `ClassVar` にして直し、bronze のテスト 116 件が通ることを確かめた。
+
+指摘なし。
+
+未検証: 実際の Basin で bronze どうしが競合したときの動き。SQLite のカタログを使ったテストで、「確認と追記の間に別の書き手が同じ日を入れた → やり直しで確認し直し、何も追記しない」ことは確かめた。

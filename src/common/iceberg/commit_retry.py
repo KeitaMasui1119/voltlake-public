@@ -28,7 +28,9 @@ import random
 import time
 from collections.abc import Callable
 
+from pyiceberg.catalog import Catalog
 from pyiceberg.exceptions import CommitFailedException, ValidationException
+from pyiceberg.table import Table
 
 from common.utils import get_logger
 
@@ -72,3 +74,47 @@ def retry_commit[T](
             )
             sleep(delay)
     raise AssertionError("unreachable: the loop returns or raises")
+
+
+INTERNAL_RETRIES_PROPERTY = "commit.retry.num-retries"
+
+
+def _without_internal_retries(table: Table) -> Table:
+    """Turn PyIceberg's own commit retry off for this table, once.
+
+    That retry rebases the same rows onto newer metadata without reading the
+    table again, so a write whose rows were decided by a read would be applied
+    on a decision another writer has since made stale. A table property, so it
+    holds for every writer; it is committed only when not already "0".
+    """
+    if table.properties.get(INTERNAL_RETRIES_PROPERTY) == "0":
+        return table
+    with table.transaction() as txn:
+        txn.set_properties({INTERNAL_RETRIES_PROPERTY: "0"})
+    logger.info("Turned PyIceberg's internal commit retry off for %s", table.name())
+    return table
+
+
+def retry_read_then_write[T](
+    catalog: Catalog,
+    identifier: str,
+    attempt: Callable[[Table], T],
+    *,
+    max_attempts: int = COMMIT_MAX_ATTEMPTS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> T:
+    """Run a write that reads the table first, retrying it whole on a lost race.
+
+    For bronze, which appends only the rows (or files) the table does not hold
+    yet. Each try loads the table afresh and hands it to ``attempt``, which must
+    do its reads and its write on that table, so a retry decides again from
+    what is there now (docs/design/basin-catalog-migration.md, P2b).
+    """
+
+    def one_try() -> T:
+        table = _without_internal_retries(catalog.load_table(identifier))
+        return attempt(table)
+
+    return retry_commit(
+        one_try, what=identifier, max_attempts=max_attempts, sleep=sleep
+    )

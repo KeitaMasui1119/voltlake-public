@@ -13,14 +13,18 @@ every company (their header wording differs slightly; the layout does not).
 
 from __future__ import annotations
 
+import functools
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 
 import polars as pl
+from pyiceberg.catalog import Catalog
+from pyiceberg.table import Table
 
 from common.iceberg.catalog import get_catalog
+from common.iceberg.commit_retry import retry_commit, retry_read_then_write
 from common.polars_utils import add_metadata
 from common.raw_ingestion_log import (
     DEFAULT_INGESTION_LOG_KEY,
@@ -461,9 +465,34 @@ def run_source_to_bronze_power_usage(
 
     catalog = get_catalog(catalog_name)
     daily_summary_table_id = tables["daily_summary"]
-    daily_summary_table = catalog.load_table(daily_summary_table_id)
+    # Read and parse the raw report once, and only if a try needs it: the
+    # source_data check comes first, as before.
+    rows_by_table = functools.cache(
+        lambda: _rows_by_table(
+            client,
+            bucket_name,
+            object_key,
+            target_date,
+            source_file_name,
+            execution_id,
+            config.interval5_ignored_columns,
+        )
+    )
 
-    if skip_if_exists and source_data_exists(daily_summary_table, source_file_name):
+    def ingest_daily_summary(table: Table) -> int | None:
+        # daily_summary decides whether this file is ingested, so its check
+        # and its append share one fresh table: a retry after a lost race sees
+        # the file another writer ingested (Basin P2b).
+        if skip_if_exists and source_data_exists(table, source_file_name):
+            return None
+        df = rows_by_table()["daily_summary"]
+        table.append(df.to_arrow().cast(table.schema().as_arrow()))
+        return len(df)
+
+    ingested = retry_read_then_write(
+        catalog, daily_summary_table_id, ingest_daily_summary
+    )
+    if ingested is None:
         logger.info(
             "Skipped ingestion because source_data already exists: %s", source_file_name
         )
@@ -473,39 +502,11 @@ def run_source_to_bronze_power_usage(
             )
         return {name: 0 for name in tables}
 
-    text = read_object_text(
-        client=client, bucket_name=bucket_name, object_key=object_key, encoding="cp932"
-    )
-    snapshot = parse_snapshot(
-        text, target_date, interval5_ignored_columns=config.interval5_ignored_columns
-    )
-
-    rows_by_table = {
-        "daily_summary": snapshot.daily_summary,
-        "hourly": snapshot.hourly,
-        "interval5": snapshot.interval5,
+    _log_ingested(ingested, daily_summary_table_id, source_file_name)
+    row_counts = {
+        "daily_summary": ingested,
+        **_append_decided_tables(catalog, tables, rows_by_table(), source_file_name),
     }
-
-    row_counts: dict[str, int] = {}
-    for name, table_id in tables.items():
-        table = (
-            daily_summary_table
-            if name == "daily_summary"
-            else catalog.load_table(table_id)
-        )
-        df = _build_row_dataframe(
-            rows_by_table[name], source_file_name, execution_id=execution_id
-        )
-        target_schema = table.schema().as_arrow()
-        arrow_table = df.to_arrow().cast(target_schema)
-        table.append(arrow_table)
-        row_counts[name] = len(df)
-        logger.info(
-            "Ingested %s row(s) into %s from source_data=%s",
-            len(df),
-            table_id,
-            source_file_name,
-        )
 
     if use_ingestion_log and update_ingestion_log_status:
         mark_ingestion_log_processed(
@@ -513,3 +514,65 @@ def run_source_to_bronze_power_usage(
         )
 
     return row_counts
+
+
+def _rows_by_table(
+    client: ObjectStorageClient,
+    bucket_name: str,
+    object_key: str,
+    target_date: date,
+    source_file_name: str,
+    execution_id: str | None,
+    interval5_ignored_columns: int,
+) -> dict[str, pl.DataFrame]:
+    """The report's rows for each of the three tables, stamped."""
+    text = read_object_text(
+        client=client, bucket_name=bucket_name, object_key=object_key, encoding="cp932"
+    )
+    snapshot = parse_snapshot(
+        text, target_date, interval5_ignored_columns=interval5_ignored_columns
+    )
+    return {
+        name: _build_row_dataframe(rows, source_file_name, execution_id=execution_id)
+        for name, rows in (
+            ("daily_summary", snapshot.daily_summary),
+            ("hourly", snapshot.hourly),
+            ("interval5", snapshot.interval5),
+        )
+    }
+
+
+def _append_decided_tables(
+    catalog: Catalog,
+    tables: Mapping[str, str],
+    rows_by_table: Mapping[str, pl.DataFrame],
+    source_file_name: str,
+) -> dict[str, int]:
+    """Append hourly and interval5, once daily_summary has taken the file.
+
+    Decided by daily_summary's commit, not by reading these tables, so these
+    are blind appends: PyIceberg's own retry may replay them.
+    """
+    row_counts: dict[str, int] = {}
+    for name, table_id in tables.items():
+        if name == "daily_summary":
+            continue
+        df = rows_by_table[name]
+
+        def append(table_id: str = table_id, df: pl.DataFrame = df) -> None:
+            table = catalog.load_table(table_id)
+            table.append(df.to_arrow().cast(table.schema().as_arrow()))
+
+        retry_commit(append, what=table_id)
+        row_counts[name] = len(df)
+        _log_ingested(len(df), table_id, source_file_name)
+    return row_counts
+
+
+def _log_ingested(count: int, table_id: str, source_file_name: str) -> None:
+    logger.info(
+        "Ingested %s row(s) into %s from source_data=%s",
+        count,
+        table_id,
+        source_file_name,
+    )
