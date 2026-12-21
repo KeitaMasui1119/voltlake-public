@@ -20,3 +20,15 @@ catalog:
     type: sql
     warehouse: s3://jp-power-grid-sandbox
     s3.path-style-access: "true"
+  # Basin Catalog (Iceberg REST) proof of concept, on a bucket of its own
+  # (docs/design/basin-catalog-poc.md). Not SQLite: no uri, no backups. The
+  # *_env keys name the variables holding uri / warehouse / token, which differ
+  # by machine (and the token is a secret); `bucket` says where its files live,
+  # because a REST warehouse is a name, not s3://<bucket>.
+  dlh_basin_poc:
+    type: rest
+    bucket: voltlake-basin-poc
+    uri_env: BASIN_POC_URI
+    warehouse_env: BASIN_POC_WAREHOUSE
+    token_env: BASIN_POC_TOKEN
+    s3.path-style-access: "true"

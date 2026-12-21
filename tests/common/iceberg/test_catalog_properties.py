@@ -153,3 +153,84 @@ def test_warehouse_bucket_is_read_from_the_catalog_config(tmp_path: Path) -> Non
         catalog_module.warehouse_bucket("dlh_dev", R2_ENV, config_path=config)
         == "jp-power-grid-dev"
     )
+
+
+REST_CONFIG = (
+    "catalog:\n"
+    "  dlh_dev:\n    type: sql\n    warehouse: s3://jp-power-grid-dev\n"
+    "  poc:\n    type: rest\n    bucket: poc-bucket\n"
+    "    uri_env: POC_URI\n    warehouse_env: POC_WAREHOUSE\n    token_env: POC_TOKEN\n"
+)
+REST_ENV = {
+    **R2_ENV,
+    "POC_URI": "https://catalog.example/iceberg/acct_poc",
+    "POC_WAREHOUSE": "acct_poc-bucket",
+    "POC_TOKEN": "secret-token",
+}
+
+
+def test_a_rest_catalog_takes_uri_warehouse_and_token_from_the_named_variables(
+    tmp_path: Path,
+) -> None:
+    config = _write_config(tmp_path, REST_CONFIG)
+
+    properties = build_catalog_properties("poc", REST_ENV, config_path=config)
+
+    assert properties == {
+        "type": "rest",
+        "uri": "https://catalog.example/iceberg/acct_poc",
+        "warehouse": "acct_poc-bucket",
+        "token": "secret-token",
+        "s3.endpoint": R2_ENV["AWS_ENDPOINT_URL"],
+        "s3.region": "auto",
+    }
+
+
+def test_a_rest_catalog_fails_naming_every_missing_variable(tmp_path: Path) -> None:
+    config = _write_config(tmp_path, REST_CONFIG)
+    env = {**REST_ENV, "POC_URI": " ", "POC_TOKEN": ""}
+
+    with pytest.raises(ValueError, match="POC_URI, POC_TOKEN"):
+        build_catalog_properties("poc", env, config_path=config)
+
+
+def test_a_rest_catalog_without_an_env_key_is_a_config_error(tmp_path: Path) -> None:
+    config = _write_config(
+        tmp_path, "catalog:\n  poc:\n    type: rest\n    bucket: b\n"
+    )
+
+    with pytest.raises(ValueError, match="uri_env"):
+        build_catalog_properties("poc", REST_ENV, config_path=config)
+
+
+def test_the_bucket_key_wins_over_the_warehouse(tmp_path: Path) -> None:
+    config = _write_config(tmp_path, REST_CONFIG)
+
+    assert catalog_module.warehouse_bucket("poc", {}, config_path=config) == (
+        "poc-bucket"
+    )
+    assert catalog_module.table_location(
+        "poc", "bronze", "t", {}, config_path=config
+    ) == ("s3://poc-bucket/bronze/t")
+
+
+def test_configured_buckets_are_those_of_sql_catalogs_only(tmp_path: Path) -> None:
+    """bootstrap-storage creates these; the PoC bucket is made by hand."""
+    config = _write_config(tmp_path, REST_CONFIG)
+
+    assert catalog_module.configured_warehouse_buckets(config_path=config) == [
+        "jp-power-grid-dev"
+    ]
+
+
+def test_is_sql_catalog_reads_the_type(tmp_path: Path) -> None:
+    config = _write_config(tmp_path, REST_CONFIG)
+
+    assert catalog_module.is_sql_catalog("dlh_dev", config_path=config)
+    assert not catalog_module.is_sql_catalog("poc", config_path=config)
+
+
+def test_the_repo_poc_catalog_is_rest_on_its_own_bucket() -> None:
+    assert not catalog_module.is_sql_catalog("dlh_basin_poc")
+    assert catalog_module.warehouse_bucket("dlh_basin_poc", {}) == "voltlake-basin-poc"
+    assert "voltlake-basin-poc" not in catalog_module.configured_warehouse_buckets()

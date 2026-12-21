@@ -21,6 +21,7 @@ on:
     # tests/test_notify_failure_workflow.py fails until it is.
     workflows:
       - Audit
+      - Basin PoC
       - HJKS pipeline
       - Iceberg maintenance
       - Integration

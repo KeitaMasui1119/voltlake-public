@@ -215,3 +215,23 @@ def test_backup_conflict_is_raised_not_logged(
         _run(spec, catalog="dlh_dev")
 
     assert calls == ["ingest-x"]
+
+
+def test_a_rest_catalog_is_not_backed_up(backups: list[str]) -> None:
+    """No SQLite file to copy: a backup would upload an empty DB as latest.db."""
+    spec, _ = _spec()
+
+    _run(spec, catalog="dlh_basin_poc")
+
+    assert backups == []
+
+
+def test_a_failed_command_on_a_rest_catalog_is_not_backed_up(
+    backups: list[str],
+) -> None:
+    spec, _ = _spec(error=RuntimeError("x"))
+
+    with pytest.raises(RuntimeError):
+        _run(spec, catalog="dlh_basin_poc")
+
+    assert backups == []
