@@ -101,6 +101,19 @@ def test_one_snapshot_per_day_the_latest_and_only_days_in_range() -> None:
     }
 
 
+def test_the_snapshot_is_its_csv_not_the_metadata_json_beside_it() -> None:
+    """Each snapshot folder holds the CSV and a metadata.json, which sorts last."""
+    prefix = "raw/power_usage/hokkaido"
+    folder = f"{prefix}/target_date=2026-11-27/ingested_at=20261218T021100"
+    keys = [f"{folder}/juyo_01_20261127.csv", f"{folder}/metadata.json"]
+
+    latest = basin_poc.latest_snapshot_per_day(
+        keys, prefix, date(2026, 11, 27), date(2026, 11, 27)
+    )
+
+    assert latest == {date(2026, 11, 27): keys[0]}
+
+
 def test_snapshot_keys_of_a_day_exclude_manifests() -> None:
     prefix = "raw/power_usage/hokkaido"
     assert basin_poc.day_prefix(prefix, date(2026, 11, 1)) == (

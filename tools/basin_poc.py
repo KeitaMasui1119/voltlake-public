@@ -105,14 +105,16 @@ def day_prefix(raw_prefix: str, target_date: date) -> str:
 def latest_snapshot_per_day(
     keys: Iterable[str], raw_prefix: str, start: date, end: date
 ) -> dict[date, str]:
-    """The newest raw snapshot key of each day in [start, end].
+    """The newest raw snapshot CSV of each day in [start, end].
 
     ingested_at is %Y%m%dT%H%M%S, so the newest sorts last. The daily
     pipeline also takes one snapshot per day, so the row counts compare.
     """
     latest: dict[date, str] = {}
     for key in sorted(keys):
-        if not key.startswith(f"{raw_prefix}/target_date="):
+        # A snapshot folder holds the CSV and a metadata.json; only the CSV
+        # is the snapshot, and metadata.json would sort after it.
+        if not key.startswith(f"{raw_prefix}/target_date=") or not key.endswith(".csv"):
             continue
         match = _TARGET_DATE.search(key)
         if match is None:
