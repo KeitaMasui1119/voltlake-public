@@ -13,9 +13,8 @@ every company (their header wording differs slightly; the layout does not).
 
 from __future__ import annotations
 
-import functools
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -25,11 +24,14 @@ from pyiceberg.table import Table
 
 from common.iceberg.catalog import get_catalog
 from common.iceberg.commit_retry import retry_commit, retry_read_then_write
+from common.iceberg.table_properties import ensure_manifest_merge
 from common.polars_utils import add_metadata
 from common.raw_ingestion_log import (
     DEFAULT_INGESTION_LOG_KEY,
     mark_raw_object_processed,
+    mark_raw_objects_processed,
     resolve_latest_raw_object_by_snapshot_date,
+    resolve_latest_raw_objects_by_snapshot_date,
 )
 from common.raw_object_io import read_object_text
 from common.storage_client import ObjectStorageClient
@@ -336,12 +338,6 @@ def parse_snapshot(
         )
 
 
-def source_data_exists(table, source_file_name: str) -> bool:
-    row_filter = f"source_data == '{source_file_name}'"
-    existing = table.scan(row_filter=row_filter).to_arrow()
-    return existing.num_rows > 0
-
-
 def _resolve_effective_source_file_name(
     object_key: str, source_file_name: str | None
 ) -> str:
@@ -401,15 +397,21 @@ def mark_ingestion_log_processed(
     return updated
 
 
-def _build_row_dataframe(
-    row: dict[str, str], source_file_name: str, execution_id: str | None = None
-) -> pl.DataFrame:
-    df = pl.DataFrame({name: [value] for name, value in row.items()})
-    df = df.with_columns(
-        pl.lit(source_file_name).alias("source_data"),
-        pl.lit("new").alias("status"),
-    )
-    return add_metadata(df, execution_id=execution_id)
+@dataclass(frozen=True)
+class RawSnapshot:
+    """One day's raw report and the source_data its rows are stored under."""
+
+    target_date: date
+    object_key: str
+    source_file_name: str
+
+
+@dataclass(frozen=True)
+class PowerUsageRangeResult:
+    """Rows appended per table, and the days whose snapshots were read."""
+
+    row_counts: dict[str, int]
+    target_dates: list[date]
 
 
 def run_source_to_bronze_power_usage(
@@ -429,17 +431,12 @@ def run_source_to_bronze_power_usage(
 ) -> dict[str, int]:
     """Ingest one power_usage raw snapshot of ``area`` into its 3 Bronze tables.
 
-    Writes daily_summary, hourly, and interval5 as 3 separate, non-atomic
-    Iceberg appends (one raw file -> 3 tables); a failure partway through can
-    leave the tables out of sync for that source_data. This is an accepted
-    tradeoff of the 3-table split (see docs/architecture/data_model.md 3.1).
+    Each table takes the snapshot only if it does not hold it yet, so running a
+    day again completes a day that an earlier run left in only some of them,
+    also when the ingestion log already says processed (leave
+    ``require_unprocessed`` off for that).
     """
-    # Resolved once for all three tables. Letting add_metadata() default it
-    # per call stamped the same ingestion with three different ids, which made
-    # the three halves of one run impossible to line up afterwards.
-    execution_id = execution_id or gen_uuid()
     config = AREAS[area]
-    tables = bronze_tables(config)
 
     if use_ingestion_log and object_key is None:
         if target_date is None:
@@ -459,54 +456,22 @@ def run_source_to_bronze_power_usage(
     if target_date is None:
         raise ValueError("target_date is required")
 
-    source_file_name = _resolve_effective_source_file_name(object_key, source_file_name)
-
-    logger.info("Starting raw-to-bronze ingestion: s3://%s/%s", bucket_name, object_key)
-
-    catalog = get_catalog(catalog_name)
-    daily_summary_table_id = tables["daily_summary"]
-    # Read and parse the raw report once, and only if a try needs it: the
-    # source_data check comes first, as before.
-    rows_by_table = functools.cache(
-        lambda: _rows_by_table(
-            client,
-            bucket_name,
-            object_key,
-            target_date,
-            source_file_name,
-            execution_id,
-            config.interval5_ignored_columns,
-        )
+    snapshot = RawSnapshot(
+        target_date=target_date,
+        object_key=object_key,
+        source_file_name=_resolve_effective_source_file_name(
+            object_key, source_file_name
+        ),
     )
-
-    def ingest_daily_summary(table: Table) -> int | None:
-        # daily_summary decides whether this file is ingested, so its check
-        # and its append share one fresh table: a retry after a lost race sees
-        # the file another writer ingested (Basin P2b).
-        if skip_if_exists and source_data_exists(table, source_file_name):
-            return None
-        df = rows_by_table()["daily_summary"]
-        table.append(df.to_arrow().cast(table.schema().as_arrow()))
-        return len(df)
-
-    ingested = retry_read_then_write(
-        catalog, daily_summary_table_id, ingest_daily_summary
+    row_counts = _ingest_snapshots(
+        client,
+        bucket_name,
+        catalog_name,
+        config,
+        [snapshot],
+        skip_if_exists=skip_if_exists,
+        execution_id=execution_id,
     )
-    if ingested is None:
-        logger.info(
-            "Skipped ingestion because source_data already exists: %s", source_file_name
-        )
-        if use_ingestion_log and update_ingestion_log_status:
-            mark_ingestion_log_processed(
-                client=client, bucket_name=bucket_name, object_key=object_key
-            )
-        return {name: 0 for name in tables}
-
-    _log_ingested(ingested, daily_summary_table_id, source_file_name)
-    row_counts = {
-        "daily_summary": ingested,
-        **_append_decided_tables(catalog, tables, rows_by_table(), source_file_name),
-    }
 
     if use_ingestion_log and update_ingestion_log_status:
         mark_ingestion_log_processed(
@@ -516,63 +481,196 @@ def run_source_to_bronze_power_usage(
     return row_counts
 
 
-def _rows_by_table(
+def run_source_to_bronze_power_usage_range(
     client: ObjectStorageClient,
     bucket_name: str,
-    object_key: str,
-    target_date: date,
-    source_file_name: str,
-    execution_id: str | None,
-    interval5_ignored_columns: int,
-) -> dict[str, pl.DataFrame]:
-    """The report's rows for each of the three tables, stamped."""
-    text = read_object_text(
-        client=client, bucket_name=bucket_name, object_key=object_key, encoding="cp932"
-    )
-    snapshot = parse_snapshot(
-        text, target_date, interval5_ignored_columns=interval5_ignored_columns
-    )
-    return {
-        name: _build_row_dataframe(rows, source_file_name, execution_id=execution_id)
-        for name, rows in (
-            ("daily_summary", snapshot.daily_summary),
-            ("hourly", snapshot.hourly),
-            ("interval5", snapshot.interval5),
-        )
-    }
+    catalog_name: str,
+    from_date: date,
+    to_date: date,
+    skip_if_exists: bool = True,
+    require_unprocessed: bool = True,
+    execution_id: str | None = None,
+    *,
+    area: str,
+) -> PowerUsageRangeResult:
+    """Ingest the latest snapshot of every day in the range, one commit per table.
 
+    One commit per day gave each table as many snapshots, files and manifests
+    as days (docs/design/power-usage-bronze-range-commit.md). Every report is
+    read and parsed before anything is written, so a report that does not parse
+    leaves the tables and the log as they were. The log is marked once, after
+    all three tables; a run that dies earlier is completed by running it again.
 
-def _append_decided_tables(
-    catalog: Catalog,
-    tables: Mapping[str, str],
-    rows_by_table: Mapping[str, pl.DataFrame],
-    source_file_name: str,
-) -> dict[str, int]:
-    """Append hourly and interval5, once daily_summary has taken the file.
-
-    Decided by daily_summary's commit, not by reading these tables, so these
-    are blind appends: PyIceberg's own retry may replay them.
+    Raises NoSnapshotFoundError when the log lists no snapshot for the range.
     """
+    config = AREAS[area]
+    keys_by_day = resolve_latest_raw_objects_by_snapshot_date(
+        client=client,
+        bucket_name=bucket_name,
+        dataset=config.dataset_name,
+        from_date=from_date.isoformat(),
+        to_date=to_date.isoformat(),
+        require_unprocessed=require_unprocessed,
+        log_key=INGESTION_LOG_KEY,
+    )
+    snapshots = [
+        RawSnapshot(date.fromisoformat(day), object_key, object_key)
+        for day, object_key in keys_by_day.items()
+    ]
+    row_counts = _ingest_snapshots(
+        client,
+        bucket_name,
+        catalog_name,
+        config,
+        snapshots,
+        skip_if_exists=skip_if_exists,
+        execution_id=execution_id,
+    )
+    marked = mark_raw_objects_processed(
+        client, bucket_name, list(keys_by_day.values()), log_key=INGESTION_LOG_KEY
+    )
+    logger.info("Marked %d ingestion log row(s) processed", marked)
+    return PowerUsageRangeResult(
+        row_counts=row_counts,
+        target_dates=[snapshot.target_date for snapshot in snapshots],
+    )
+
+
+def _ingest_snapshots(
+    client: ObjectStorageClient,
+    bucket_name: str,
+    catalog_name: str,
+    config: PowerUsageArea,
+    snapshots: Sequence[RawSnapshot],
+    *,
+    skip_if_exists: bool,
+    execution_id: str | None,
+) -> dict[str, int]:
+    """Parse every snapshot, then append them to each of the three tables.
+
+    The three appends are separate commits, so a failure in between leaves the
+    tables out of step until the next run (docs/architecture/data_model.md 3.1).
+    That is why each table decides for itself what it is missing: letting
+    daily_summary decide for all three made such a gap permanent.
+    """
+    # Resolved once for all three tables, so the three parts of one run can be
+    # lined up afterwards.
+    execution_id = execution_id or gen_uuid()
+    frames = _frames_by_table(client, bucket_name, config, snapshots, execution_id)
+
+    catalog = get_catalog(catalog_name)
+    append = _append_missing if skip_if_exists else _append_all
     row_counts: dict[str, int] = {}
-    for name, table_id in tables.items():
-        if name == "daily_summary":
-            continue
-        df = rows_by_table[name]
-
-        def append(table_id: str = table_id, df: pl.DataFrame = df) -> None:
-            table = catalog.load_table(table_id)
-            table.append(df.to_arrow().cast(table.schema().as_arrow()))
-
-        retry_commit(append, what=table_id)
-        row_counts[name] = len(df)
-        _log_ingested(len(df), table_id, source_file_name)
+    for name, table_id in bronze_tables(config).items():
+        row_counts[name] = append(catalog, table_id, frames[name])
+        logger.info(
+            "Ingested %d of %d row(s) into %s (%s..%s)",
+            row_counts[name],
+            len(snapshots),
+            table_id,
+            min(snapshot.target_date for snapshot in snapshots),
+            max(snapshot.target_date for snapshot in snapshots),
+        )
     return row_counts
 
 
-def _log_ingested(count: int, table_id: str, source_file_name: str) -> None:
-    logger.info(
-        "Ingested %s row(s) into %s from source_data=%s",
-        count,
-        table_id,
-        source_file_name,
+def _frames_by_table(
+    client: ObjectStorageClient,
+    bucket_name: str,
+    config: PowerUsageArea,
+    snapshots: Sequence[RawSnapshot],
+    execution_id: str,
+) -> dict[str, pl.DataFrame]:
+    """One stamped row per snapshot for each of the three tables."""
+    parsed = [
+        _read_snapshot(client, bucket_name, config, snapshot) for snapshot in snapshots
+    ]
+    sources = pl.Series(
+        "source_data", [snapshot.source_file_name for snapshot in snapshots]
+    )
+    rows_by_table = {
+        "daily_summary": [rows.daily_summary for rows in parsed],
+        "hourly": [rows.hourly for rows in parsed],
+        "interval5": [rows.interval5 for rows in parsed],
+    }
+    return {
+        name: add_metadata(
+            # Every parsed value is text; infer nothing from the first rows.
+            pl.DataFrame(rows, schema=dict.fromkeys(rows[0], pl.Utf8)).with_columns(
+                sources, pl.lit("new").alias("status")
+            ),
+            execution_id=execution_id,
+        )
+        for name, rows in rows_by_table.items()
+    }
+
+
+def _read_snapshot(
+    client: ObjectStorageClient,
+    bucket_name: str,
+    config: PowerUsageArea,
+    snapshot: RawSnapshot,
+) -> PowerUsageSnapshotRows:
+    logger.info("Reading s3://%s/%s", bucket_name, snapshot.object_key)
+    try:
+        text = read_object_text(
+            client=client,
+            bucket_name=bucket_name,
+            object_key=snapshot.object_key,
+            encoding="cp932",
+        )
+        return parse_snapshot(
+            text,
+            snapshot.target_date,
+            interval5_ignored_columns=config.interval5_ignored_columns,
+        )
+    except ValueError as error:
+        raise ValueError(
+            f"Cannot read s3://{bucket_name}/{snapshot.object_key}: {error}"
+        ) from error
+
+
+def _append_missing(catalog: Catalog, table_id: str, frame: pl.DataFrame) -> int:
+    """Append the rows whose source_data the table does not hold yet."""
+
+    def ingest(table: Table) -> int:
+        # The check and the append share one fresh table: a retry after a lost
+        # race sees what the other writer ingested (Basin P2b).
+        missing = frame.filter(
+            ~pl.col("source_data").is_in(_stored_sources(table, frame))
+        )
+        if not missing.is_empty():
+            _append(table, missing)
+        return missing.height
+
+    return retry_read_then_write(catalog, table_id, ingest)
+
+
+def _append_all(catalog: Catalog, table_id: str, frame: pl.DataFrame) -> int:
+    """Append every row unchecked (``allow_duplicate_source``)."""
+    retry_commit(
+        lambda: _append(catalog.load_table(table_id), frame),
+        what=table_id,
+    )
+    return frame.height
+
+
+def _stored_sources(table: Table, frame: pl.DataFrame) -> list[str]:
+    """source_data of the table's rows for the days ``frame`` covers.
+
+    Bounded by target_date because source_data cannot skip a file: Iceberg keeps
+    the first 16 characters of a string bound, and every key starts with the
+    same 16 (``raw/power_usage/``), so a filter on it alone opened every file.
+    """
+    days = frame["target_date"]
+    rows = table.scan(
+        row_filter=(f"target_date >= '{days.min()}' and target_date <= '{days.max()}'"),
+        selected_fields=("source_data",),
+    ).to_arrow()
+    return rows["source_data"].to_pylist()
+
+
+def _append(table: Table, frame: pl.DataFrame) -> None:
+    ensure_manifest_merge(table).append(
+        frame.to_arrow().cast(table.schema().as_arrow())
     )

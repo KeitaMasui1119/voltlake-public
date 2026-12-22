@@ -32,6 +32,7 @@ from pyiceberg.catalog import Catalog
 from pyiceberg.exceptions import CommitFailedException, ValidationException
 from pyiceberg.table import Table
 
+from common.iceberg.table_properties import ensure_table_property
 from common.utils import get_logger
 
 logger = get_logger(__name__)
@@ -87,12 +88,7 @@ def _without_internal_retries(table: Table) -> Table:
     on a decision another writer has since made stale. A table property, so it
     holds for every writer; it is committed only when not already "0".
     """
-    if table.properties.get(INTERNAL_RETRIES_PROPERTY) == "0":
-        return table
-    with table.transaction() as txn:
-        txn.set_properties({INTERNAL_RETRIES_PROPERTY: "0"})
-    logger.info("Turned PyIceberg's internal commit retry off for %s", table.name())
-    return table
+    return ensure_table_property(table, INTERNAL_RETRIES_PROPERTY, "0")
 
 
 def retry_read_then_write[T](
