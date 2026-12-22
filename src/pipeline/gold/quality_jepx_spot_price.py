@@ -25,7 +25,11 @@ from zoneinfo import ZoneInfo
 
 import duckdb
 
-from common.duckdb_utils import create_duckdb_connection, iceberg_scan_relation
+from common.duckdb_utils import (
+    create_duckdb_connection,
+    fetch_row,
+    iceberg_scan_relation,
+)
 from common.iceberg.catalog import table_location
 from common.target_env import target_catalog
 from common.utils import get_now_utc
@@ -99,7 +103,7 @@ class QualityCheckResult:
 
 
 def _scalar(conn: duckdb.DuckDBPyConnection, sql: str) -> int:
-    row = conn.execute(sql).fetchone()
+    row = fetch_row(conn, sql)
     return int(row[0]) if row and row[0] is not None else 0
 
 
@@ -306,7 +310,7 @@ def check_freshness(
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,
 ) -> QualityCheckResult:
     """Fail when the newest delivery date is more than ``max_age_days`` old."""
-    row = conn.execute(f"SELECT max(delivery_date) FROM {relations.daily}").fetchone()
+    row = fetch_row(conn, f"SELECT max(delivery_date) FROM {relations.daily}")
     newest = row[0] if row else None
     if newest is None:
         return QualityCheckResult(

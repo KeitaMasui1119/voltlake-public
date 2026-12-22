@@ -68,7 +68,7 @@ def extract_${dataset}_frame(
     hour_of_day and delivery_datetime from target_time and target_date."""
     filter_clause = _build_target_date_filter(from_date, to_date)
 
-    return conn.execute(f"""
+    return conn.sql(f"""
         WITH typed AS (
             SELECT
                 try_strptime(target_date, '%Y-%m-%d') AS target_date_d,

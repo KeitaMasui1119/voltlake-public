@@ -39,7 +39,11 @@ from pyiceberg.expressions import (
     LiteralPredicate,
 )
 
-from common.duckdb_utils import create_duckdb_connection, iceberg_scan_relation
+from common.duckdb_utils import (
+    create_duckdb_connection,
+    fetch_row,
+    iceberg_scan_relation,
+)
 from common.iceberg.catalog import get_catalog, table_location
 from common.iceberg_window_write import (
     WindowWriteResult,
@@ -185,7 +189,7 @@ def _build_violation_expression() -> str:
         f"CASE WHEN list_min([{area_price_list}]) < 0 THEN 'area_price_negative' END",
     ]
     joined = ",\n            ".join(checks)
-    return f"list_filter([\n            {joined}\n        ], x -> x IS NOT NULL)"
+    return f"list_filter([\n            {joined}\n        ], lambda x : x IS NOT NULL)"
 
 
 def build_staging_relation(
@@ -241,15 +245,15 @@ FROM validated
 
 def count_staged_rows(conn: duckdb.DuckDBPyConnection) -> int:
     """Count every staged row, whether or not it passed validation."""
-    row = conn.execute(f"SELECT count(*) FROM {STAGING_RELATION}").fetchone()
+    row = fetch_row(conn, f"SELECT count(*) FROM {STAGING_RELATION}")
     return int(row[0]) if row else 0
 
 
 def count_dropped_rows(conn: duckdb.DuckDBPyConnection) -> int:
     """Count staged rows excluded from silver because they failed validation."""
-    row = conn.execute(
-        f"SELECT count(*) FROM {STAGING_RELATION} WHERE len(violations) > 0"
-    ).fetchone()
+    row = fetch_row(
+        conn, f"SELECT count(*) FROM {STAGING_RELATION} WHERE len(violations) > 0"
+    )
     return int(row[0]) if row else 0
 
 
@@ -267,7 +271,7 @@ def summarize_violations(conn: duckdb.DuckDBPyConnection) -> dict[str, int]:
 def extract_base_frame(conn: duckdb.DuckDBPyConnection) -> pl.DataFrame:
     """Select the base measures for valid staged rows."""
     columns = ",\n            ".join(("system_price", *VOLUME_COLUMNS))
-    return conn.execute(f"""
+    return conn.sql(f"""
         SELECT
             delivery_date,
             time_code,
@@ -282,7 +286,7 @@ def extract_base_frame(conn: duckdb.DuckDBPyConnection) -> pl.DataFrame:
 def extract_block_frame(conn: duckdb.DuckDBPyConnection) -> pl.DataFrame:
     """Select the block volumes for valid staged rows."""
     columns = ",\n            ".join(BLOCK_COLUMNS)
-    return conn.execute(f"""
+    return conn.sql(f"""
         SELECT
             delivery_date,
             time_code,
@@ -302,7 +306,7 @@ def extract_area_frame(conn: duckdb.DuckDBPyConnection) -> pl.DataFrame:
     block volumes into this frame.
     """
     area_columns = ",\n                   ".join(AREA_PRICE_COLUMNS)
-    return conn.execute(f"""
+    return conn.sql(f"""
         WITH source AS (
             SELECT delivery_date,
                    time_code,
@@ -339,11 +343,14 @@ def resolve_staged_delivery_range(
     conn: duckdb.DuckDBPyConnection,
 ) -> tuple[date, date] | None:
     """Return the delivery date bounds of the staged rows that passed validation."""
-    row = conn.execute(f"""
+    row = fetch_row(
+        conn,
+        f"""
         SELECT min(delivery_date), max(delivery_date)
         FROM {STAGING_RELATION}
         WHERE len(violations) = 0
-    """).fetchone()
+    """,
+    )
     if row is None or row[0] is None:
         return None
     return row[0], row[1]

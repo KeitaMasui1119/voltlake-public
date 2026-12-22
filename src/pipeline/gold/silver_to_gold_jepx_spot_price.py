@@ -56,7 +56,11 @@ from pyiceberg.expressions import (
     LessThanOrEqual,
 )
 
-from common.duckdb_utils import create_duckdb_connection, iceberg_scan_relation
+from common.duckdb_utils import (
+    create_duckdb_connection,
+    fetch_row,
+    iceberg_scan_relation,
+)
 from common.iceberg.catalog import get_catalog, table_location
 
 # The window-replace write path is layer-agnostic despite its name: it
@@ -221,11 +225,14 @@ def resolve_scanned_date_range(
     fiscal_year: int | None = None,
 ) -> tuple[date, date] | None:
     """Return the delivery date bounds a run will read, before aggregating."""
-    row = conn.execute(f"""
+    row = fetch_row(
+        conn,
+        f"""
         SELECT min(b.delivery_date), max(b.delivery_date)
         FROM {base_relation} b
         {build_fiscal_year_filter(fiscal_year, alias="b")}
-    """).fetchone()
+    """,
+    )
     if row is None or row[0] is None:
         return None
     return row[0], row[1]
@@ -318,16 +325,17 @@ FROM joined
 
 def count_staged_rows(conn: duckdb.DuckDBPyConnection, relation: str) -> int:
     """Count the aggregated rows a staging relation will write."""
-    row = conn.execute(f"SELECT count(*) FROM {relation}").fetchone()
+    row = fetch_row(conn, f"SELECT count(*) FROM {relation}")
     return int(row[0]) if row else 0
 
 
 def count_incomplete_days(conn: duckdb.DuckDBPyConnection) -> int:
     """Count staged daily rows covering fewer than a full day of time codes."""
-    row = conn.execute(
+    row = fetch_row(
+        conn,
         f"SELECT count(*) FROM {DAILY_STAGING_RELATION} "
-        f"WHERE time_code_count <> {EXPECTED_TIME_CODES_PER_DAY}"
-    ).fetchone()
+        f"WHERE time_code_count <> {EXPECTED_TIME_CODES_PER_DAY}",
+    )
     return int(row[0]) if row else 0
 
 
@@ -347,21 +355,21 @@ def summarize_incomplete_days(
 
 def extract_daily_frame(conn: duckdb.DuckDBPyConnection) -> pl.DataFrame:
     """Select the staged daily rows, stamped with their lineage."""
-    return conn.execute(f"""
+    return conn.sql(f"""
         SELECT *, '{SOURCE_DATA}' AS source_data FROM {DAILY_STAGING_RELATION}
     """).pl()
 
 
 def extract_period_profile_frame(conn: duckdb.DuckDBPyConnection) -> pl.DataFrame:
     """Select the staged profile rows, stamped with their lineage."""
-    return conn.execute(f"""
+    return conn.sql(f"""
         SELECT *, '{SOURCE_DATA}' AS source_data FROM {PROFILE_STAGING_RELATION}
     """).pl()
 
 
 def extract_area_spread_frame(conn: duckdb.DuckDBPyConnection) -> pl.DataFrame:
     """Select the staged interval rows, stamped with their lineage."""
-    return conn.execute(f"""
+    return conn.sql(f"""
         SELECT *, '{SOURCE_DATA}' AS source_data FROM {AREA_SPREAD_STAGING_RELATION}
     """).pl()
 
@@ -370,9 +378,10 @@ def resolve_staged_delivery_range(
     conn: duckdb.DuckDBPyConnection,
 ) -> tuple[date, date] | None:
     """Return the delivery date bounds of the staged daily rows."""
-    row = conn.execute(
-        f"SELECT min(delivery_date), max(delivery_date) FROM {DAILY_STAGING_RELATION}"
-    ).fetchone()
+    row = fetch_row(
+        conn,
+        f"SELECT min(delivery_date), max(delivery_date) FROM {DAILY_STAGING_RELATION}",
+    )
     if row is None or row[0] is None:
         return None
     return row[0], row[1]
@@ -382,9 +391,11 @@ def resolve_staged_profile_month_range(
     conn: duckdb.DuckDBPyConnection,
 ) -> tuple[date, date] | None:
     """Return the profile month bounds of the staged profile rows."""
-    row = conn.execute(
-        f"SELECT min(profile_month), max(profile_month) FROM {PROFILE_STAGING_RELATION}"
-    ).fetchone()
+    row = fetch_row(
+        conn,
+        f"SELECT min(profile_month), max(profile_month) "
+        f"FROM {PROFILE_STAGING_RELATION}",
+    )
     if row is None or row[0] is None:
         return None
     return row[0], row[1]
@@ -429,9 +440,9 @@ def build_profile_month_window(
 
 def count_delivery_dates(conn: duckdb.DuckDBPyConnection) -> int:
     """Count the distinct delivery dates covered by this run."""
-    row = conn.execute(
-        f"SELECT count(DISTINCT delivery_date) FROM {DAILY_STAGING_RELATION}"
-    ).fetchone()
+    row = fetch_row(
+        conn, f"SELECT count(DISTINCT delivery_date) FROM {DAILY_STAGING_RELATION}"
+    )
     return int(row[0]) if row else 0
 
 

@@ -206,7 +206,7 @@ def content_checksum(conn: Any, relation: str) -> tuple[int, int]:
     """Row count and an order-independent sum of row hashes over a relation."""
     row = conn.execute(
         f"SELECT count(*), coalesce(sum(hash(t)::HUGEINT), 0) FROM {relation} t"
-    ).fetchone()
+    ).fetchall()[0]
     return int(row[0]), int(row[1])
 
 

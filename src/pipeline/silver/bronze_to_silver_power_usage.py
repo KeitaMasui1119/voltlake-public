@@ -171,7 +171,7 @@ def extract_daily_summary_frame(
     dedup_cte = _dedup_latest_revision_cte(source_relation, non_key_select)
     filter_clause = _build_target_date_filter(from_date, to_date)
 
-    return conn.execute(f"""
+    return conn.sql(f"""
         WITH {dedup_cte}
         SELECT
             CAST(target_date_d AS DATE) AS target_date,
@@ -222,7 +222,7 @@ def extract_hourly_frame(
         for metric in HOURLY_METRICS[1:]
     )
 
-    return conn.execute(f"""
+    return conn.sql(f"""
         WITH {dedup_cte},
         {",".join(metric_ctes)}
         SELECT
@@ -277,7 +277,7 @@ def extract_interval5_frame(
         for metric in INTERVAL5_METRICS[1:]
     )
 
-    return conn.execute(f"""
+    return conn.sql(f"""
         WITH {dedup_cte},
         {",".join(metric_ctes)}
         SELECT

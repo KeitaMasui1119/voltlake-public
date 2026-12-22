@@ -187,7 +187,7 @@ def extract_daily_frame(
     the office code otherwise.
     """
     _register_offices(conn)
-    return conn.execute(f"""
+    return conn.sql(f"""
         WITH {_base_cte(source_relation)},
         short AS (
             SELECT
@@ -261,7 +261,7 @@ def extract_pop_frame(
 ) -> pl.DataFrame:
     """Six-hourly probability of precipitation of the short-term forecast."""
     _register_offices(conn)
-    return conn.execute(f"""
+    return conn.sql(f"""
         WITH {_base_cte(source_relation)},
         latest AS (
             SELECT
@@ -302,7 +302,7 @@ def extract_temp_frame(
     """
     _register_offices(conn)
     temperature = "DOUBLE"
-    return conn.execute(f"""
+    return conn.sql(f"""
         WITH {_base_cte(source_relation)},
         short AS (
             SELECT

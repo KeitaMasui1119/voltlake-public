@@ -28,6 +28,7 @@ from datetime import date
 import duckdb
 import polars as pl
 
+from common.duckdb_utils import fetch_row
 from pipeline.gold.jepx_gold_sql import (
     FLOOR_THRESHOLD,
     PRICE_TYPE,
@@ -170,14 +171,14 @@ GROUP BY delivery_date, area_name, event_type, run_id
 
 def extract_monthly_frame(conn: duckdb.DuckDBPyConnection) -> pl.DataFrame:
     """Select the staged monthly rows, stamped with their lineage."""
-    return conn.execute(f"""
+    return conn.sql(f"""
         SELECT *, '{SOURCE_DATA}' AS source_data FROM {MONTHLY_STAGING_RELATION}
     """).pl()
 
 
 def extract_events_frame(conn: duckdb.DuckDBPyConnection) -> pl.DataFrame:
     """Select the staged events, stamped with their lineage."""
-    return conn.execute(f"""
+    return conn.sql(f"""
         SELECT *, '{SOURCE_DATA}' AS source_data FROM {EVENTS_STAGING_RELATION}
     """).pl()
 
@@ -186,10 +187,11 @@ def resolve_staged_month_range(
     conn: duckdb.DuckDBPyConnection,
 ) -> tuple[date, date] | None:
     """Return the month bounds of the staged monthly rows."""
-    row = conn.execute(
+    row = fetch_row(
+        conn,
         f"SELECT min({MONTHLY_MONTH_COLUMN}), max({MONTHLY_MONTH_COLUMN}) "
-        f"FROM {MONTHLY_STAGING_RELATION}"
-    ).fetchone()
+        f"FROM {MONTHLY_STAGING_RELATION}",
+    )
     if row is None or row[0] is None:
         return None
     return row[0], row[1]

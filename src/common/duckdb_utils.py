@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+from typing import Any
 from urllib.parse import urlparse
 
 import duckdb
@@ -28,6 +29,19 @@ def iceberg_scan_relation(location: str) -> str:
     if not _TABLE_LOCATION.fullmatch(location):
         raise ValueError(f"Not a plain s3:// table location: {location!r}")
     return f"iceberg_scan('{location}')"
+
+
+def fetch_row(
+    conn: duckdb.DuckDBPyConnection, query: str, params: list[object] | None = None
+) -> tuple[Any, ...] | None:
+    """Run ``query`` and return its first row, or None when it has none.
+
+    Use this instead of ``execute().fetchone()``: since DuckDB 2 results
+    stream, and a result that was not read to its end makes the next ``sql()``
+    or ``register()`` on the connection raise ResourceInUseException.
+    """
+    rows = conn.execute(query, params).fetchall()
+    return rows[0] if rows else None
 
 
 def _split_endpoint(endpoint_url: str) -> tuple[str, bool]:
@@ -60,6 +74,10 @@ def create_duckdb_connection(*, configure_s3: bool = True) -> duckdb.DuckDBPyCon
     install is needed for ``AT TIME ZONE``. Pass ``configure_s3=False`` to
     read from a locally registered relation instead of object storage.
 
+    Every setting is GLOBAL so that ``conn.cursor()`` inherits it: a thread
+    needs its own cursor, because since DuckDB 2 using a connection whose
+    result is still being read raises ResourceInUseException.
+
     The session timezone is pinned to UTC because DuckDB stamps it onto every
     TIMESTAMPTZ it hands to Polars. The instant is identical either way, but
     the dtype is not: an unpinned connection yields ``Datetime(time_zone="UTC")``
@@ -73,20 +91,22 @@ def create_duckdb_connection(*, configure_s3: bool = True) -> duckdb.DuckDBPyCon
     s3_env = _read_s3_env() if configure_s3 else None
 
     conn = duckdb.connect()
-    conn.execute("SET TimeZone = 'UTC';")
+    conn.execute("SET GLOBAL TimeZone = 'UTC';")
     if s3_env is None:
         return conn
 
     conn.execute("INSTALL httpfs; LOAD httpfs;")
     conn.execute("INSTALL iceberg; LOAD iceberg;")
-    conn.execute("SET unsafe_enable_version_guessing = true;")
+    conn.execute("SET GLOBAL unsafe_enable_version_guessing = true;")
 
     endpoint_url, access_key, secret_key = s3_env
     endpoint, use_ssl = _split_endpoint(endpoint_url)
-    conn.execute("SET s3_endpoint = ?;", [endpoint])
-    conn.execute("SET s3_use_ssl = ?;", [use_ssl])
-    conn.execute("SET s3_url_style = 'path';")
-    conn.execute("SET s3_region = ?;", [os.environ.get("AWS_REGION", "us-east-1")])
-    conn.execute("SET s3_access_key_id = ?;", [access_key])
-    conn.execute("SET s3_secret_access_key = ?;", [secret_key])
+    conn.execute("SET GLOBAL s3_endpoint = ?;", [endpoint])
+    conn.execute("SET GLOBAL s3_use_ssl = ?;", [use_ssl])
+    conn.execute("SET GLOBAL s3_url_style = 'path';")
+    conn.execute(
+        "SET GLOBAL s3_region = ?;", [os.environ.get("AWS_REGION", "us-east-1")]
+    )
+    conn.execute("SET GLOBAL s3_access_key_id = ?;", [access_key])
+    conn.execute("SET GLOBAL s3_secret_access_key = ?;", [secret_key])
     return conn

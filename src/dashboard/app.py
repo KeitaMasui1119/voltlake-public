@@ -34,9 +34,14 @@ DAY_TYPES = {"平日": "weekday", "休日 (土日祝)": "holiday"}
 
 
 @st.cache_resource
-def get_connection() -> duckdb.DuckDBPyConnection:
+def _get_database() -> duckdb.DuckDBPyConnection:
     """One DuckDB connection for the app; S3 settings come from the env."""
     return create_duckdb_connection()
+
+
+def get_connection() -> duckdb.DuckDBPyConnection:
+    """A cursor for one query: Streamlit runs each session on its own thread."""
+    return _get_database().cursor()
 
 
 @st.cache_data(ttl=3600)

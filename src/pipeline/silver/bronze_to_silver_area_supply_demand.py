@@ -72,7 +72,7 @@ def extract_area_supply_demand_frame(
     final_select = ",\n            ".join(VALUE_COLUMN_NAMES)
     filter_clause = _build_target_date_filter(from_date, to_date)
 
-    return conn.execute(f"""
+    return conn.sql(f"""
         WITH typed AS (
             SELECT
                 try_strptime(target_date, '%Y-%m-%d') AS target_date_d,

@@ -17,6 +17,7 @@ from pyiceberg.expressions import And, GreaterThanOrEqual, LessThan, LessThanOrE
 
 from common.duckdb_utils import create_duckdb_connection
 from common.iceberg_window_write import column_bound
+from pipeline.gold.jepx_gold_sql import price_aggregates
 from pipeline.gold.silver_to_gold_jepx_spot_price import (
     AREA_SPREAD_STAGING_RELATION,
     DAILY_STAGING_RELATION,
@@ -720,3 +721,35 @@ def test_area_spread_row_count_matches_the_daily_time_code_counts(conn) -> None:
     # Assert
     daily_total = sum(extract_daily_frame(conn)["time_code_count"].to_list())
     assert count_staged_rows(conn, AREA_SPREAD_STAGING_RELATION) == daily_total
+
+
+@pytest.mark.parametrize(
+    ("column", "below", "above", "low", "high", "expected"),
+    [
+        # 48 slots: p95 sits 0.65 of the way from the 45th price to the 46th.
+        ("p95_price", 45, 3, "9.800", "10.000", "9.930"),
+        # p05 sits 0.35 of the way from the 3rd price to the 4th.
+        ("p05_price", 3, 45, "6.390", "6.410", "6.397"),
+        # An exact value of 29.6635 is cut to three places, not rounded up.
+        ("p05_price", 3, 45, "29.660", "29.670", "29.663"),
+    ],
+)
+def test_percentiles_are_the_exact_value_cut_to_three_places(
+    conn, column, below, above, low, high, expected
+) -> None:
+    """DuckDB interpolates through a float: 2.0.1 gave 9.929 for an exact 9.930."""
+    rows = conn.sql(
+        f"""
+        SELECT {price_aggregates()}
+        FROM (
+            SELECT CAST(CASE WHEN i < ? THEN ? ELSE ? END AS DECIMAL(32, 3))
+                       AS area_price,
+                   area_price AS system_price,
+                   0 AS spread
+            FROM range(?) t(i)
+        )
+        """,
+        params=[below, low, high, below + above],
+    ).pl()
+
+    assert rows[column].to_list() == [Decimal(expected)]

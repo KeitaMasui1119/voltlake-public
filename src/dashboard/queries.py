@@ -103,7 +103,7 @@ def fetch_price_heatmap(
     Roughly 17,500 rows, which is what keeps a 365x48 heatmap cheap enough to
     redraw on every filter change.
     """
-    return conn.execute(
+    return conn.sql(
         f"""
         SELECT delivery_date, time_code, area_price, spread, is_split
         FROM {area_spread_relation}
@@ -111,7 +111,7 @@ def fetch_price_heatmap(
           AND area_name = ?
         ORDER BY delivery_date, time_code
     """,
-        [area_name],
+        params=[area_name],
     ).pl()
 
 
@@ -124,7 +124,7 @@ def fetch_split_rate_matrix(
     a mean of daily percentages would weight a short day the same as a full
     one.
     """
-    return conn.execute(f"""
+    return conn.sql(f"""
         SELECT
             {fiscal_year_of("delivery_date")} AS fiscal_year,
             area_name,
@@ -162,7 +162,7 @@ def fetch_intraday_profile(
             }
         )
     years = ", ".join(str(int(year)) for year in fiscal_years)
-    return conn.execute(
+    return conn.sql(
         f"""
         SELECT
             {fiscal_year_of("profile_month")} AS fiscal_year,
@@ -176,7 +176,7 @@ def fetch_intraday_profile(
         GROUP BY 1, 2
         ORDER BY 1, 2
     """,
-        [area_name, day_type],
+        params=[area_name, day_type],
     ).pl()
 
 
@@ -207,7 +207,7 @@ def fetch_monthly_prices(
     if not area_names:
         return pl.DataFrame(schema=MONTHLY_COLUMNS)
     placeholders = ", ".join("?" for _ in area_names)
-    return conn.execute(
+    return conn.sql(
         f"""
         SELECT
             delivery_month,
@@ -222,7 +222,7 @@ def fetch_monthly_prices(
         WHERE area_name IN ({placeholders})
         ORDER BY area_name, delivery_month
     """,
-        list(area_names),
+        params=list(area_names),
     ).pl()
 
 
@@ -234,7 +234,7 @@ def fetch_price_events(
     area_name: str,
 ) -> pl.DataFrame:
     """Read the SPIKE / FLOOR events of one area in one fiscal year."""
-    return conn.execute(
+    return conn.sql(
         f"""
         SELECT
             delivery_date,
@@ -250,7 +250,7 @@ def fetch_price_events(
           AND area_name = ?
         ORDER BY delivery_date, start_time_code
     """,
-        [area_name],
+        params=[area_name],
     ).pl()
 
 

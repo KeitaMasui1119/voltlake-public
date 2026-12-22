@@ -363,7 +363,7 @@ def cmd_compare_reads(args: argparse.Namespace) -> None:
 
 
 def _count(conn: Any, relation: str) -> int:
-    row = conn.execute(f"SELECT count(*) FROM {relation}").fetchone()
+    row = conn.execute(f"SELECT count(*) FROM {relation}").fetchall()[0]
     return int(row[0])
 
 
