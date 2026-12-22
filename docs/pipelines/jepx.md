@@ -50,7 +50,7 @@ flowchart LR
 - **排他 / 同時実行**: `concurrency` の group `dlh-dev-catalog` を、カタログを復元して書き戻す全ワークフローで共有している。GitHub は group ごとに待機中の run を 1 つしか持たないので、新しいワークフローはスケジュールをずらす
 - **手動実行の前に**: 13:20 / 21:20 JST の前後 30 分は JEPX のコマンドを手で実行しない。`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる。カタログを書くなら、先に `restore-catalog --force` を実行する
 - **シークレット / 期限**: `DEV_R2_*`（`.env` の `AWS_*` と同じトークン、期限 2027-10-29）。ワークフロー末尾のステップが、期限の 2 週間前から run を失敗させて知らせる。Worker が GitHub を呼ぶトークンの期限は `infra/cloudflare/jma-dispatch/README.md` で管理する
-- **Worker の変更**: マージだけでは反映されず、手元で `npx wrangler deploy` が要る
+- **Worker の変更**: `infra/cloudflare/jma-dispatch/` の変更(`.md` を除く)が main に入ると、`deploy-worker.yml` がテストしてからデプロイする。Worker の secret の登録(`wrangler secret put`)だけは手作業
 - **確認方法**: `gh run list --workflow jepx-pipeline.yml` で直近の run を見る。Gold の鮮度と整合性は `uv run python src/main.py check-jepx-gold`（読み取りのみ）
 
 ワークフローのステップ: R2 secrets の確認 → `restore-catalog` → `run-jepx-orchestrator` → `ingest-jepx-silver-to-gold` → `check-jepx-gold` → `backup-catalog`（途中で失敗しても実行する）→ トークン期限の確認。

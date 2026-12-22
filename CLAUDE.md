@@ -33,7 +33,7 @@ PYTHONPATH=src uv run --env-file .env python -m analysis.jepx export-supply && P
 
 Before any work that edits files, create and switch to a feature branch first — never edit files directly on `main`. This applies even to small follow-up changes (doc fixes, one-off scripts, migrations) made later in the same session, not just the first task of a session.
 
-`/ship` (`.claude/skills/ship/SKILL.md`) takes the branch you are on through gates, commit, PR, CI, squash-merge and branch deletion, and stops at the first failure. It never deploys; `wrangler deploy` stays a hand step.
+`/ship` (`.claude/skills/ship/SKILL.md`) takes the branch you are on through gates, commit, PR, CI, squash-merge and branch deletion, and stops at the first failure. It never deploys itself: merging a change under `infra/cloudflare/jma-dispatch/` deploys the Worker through `deploy-worker.yml`.
 
 ## Architecture
 
@@ -130,7 +130,7 @@ These four decide which object storage every client talks to — boto3, DuckDB, 
 - **Do not run JEPX commands by hand within 30 minutes of 13:20 / 21:20 JST, or catalog-writing commands from 09:40 JST until the power usage run ends, or within 30 minutes of 05:40 JST, 16:40 JST, 19:20 JST or 23:40 JST, or around 02:50 JST on Sundays (Iceberg maintenance).** These times are nominal: `schedule`-only runs start hours off, so before a manual catalog-writing run check `gh run list --status in_progress` and `--status queued` instead of trusting the clock. A manual run that writes the catalog must finish its own backup before the next scheduled run restores it.
 - **Before any manual run that writes the catalog, run `restore-catalog --force`** — every CI run advances storage and `latest.db`, and writing through a stale catalog would split it from storage.
 - **`latest.db` is written with `If-Match` on the ETag recorded at restore** (`<name>.db.latest-etag`), because the concurrency group cannot see a WSL run. A backup from a copy someone else's backup has overtaken fails with `CatalogBackupConflictError` instead of erasing their updates (the 2026-12-18 lost update); recover with `restore-catalog --force`, then `verify-catalog --repair`.
-- **A Worker change takes effect only after a hand `wrangler deploy`.**
+- **A Worker change deploys when it reaches `main`** (`deploy-worker.yml`: only for changes under `infra/cloudflare/jma-dispatch/` other than `.md`, tests first, one deploy at a time). The Worker's own secrets stay on Cloudflare; `wrangler secret put` is still by hand.
 - **Token**: the `DEV_R2_*` secrets are the same token as `.env`'s `AWS_*` (expires 2027-10-29). A leak from either place means reissuing it and updating both, and `TOKEN_EXPIRES_ON` in `.github/actions/check-r2-token-expiry/action.yml` must be updated on renewal (issue #169).
 
 ### Where the dev loop runs
