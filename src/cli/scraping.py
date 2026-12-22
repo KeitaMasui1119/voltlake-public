@@ -1,8 +1,7 @@
 """Shared "loop over a date range, scrape one day at a time" helper.
 
 Consolidates the try/finally + skipped/saved logging shape duplicated
-between scrape-occto and scrape-power-usage-hokuriku. See
-docs/tasks/refactaring_20260817.md section 2.5.
+between scrape-occto and scrape-power-usage-hokuriku.
 """
 
 from __future__ import annotations

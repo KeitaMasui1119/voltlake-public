@@ -2,7 +2,7 @@
 
 Status: approved
 
-関連: `docs/tasks/tasks.md` §9、`docs/tasks/plan_jepx_gold.md` §5。
+関連: `docs/tasks/tasks.md` §9、`docs/design/jepx-gold.md`。
 
 ## 背景
 

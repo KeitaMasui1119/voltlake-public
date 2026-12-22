@@ -2,7 +2,7 @@ name: JMA forecast
 
 # The JMA forecast API returns only the newest snapshot and keeps no archive,
 # so an issuance that is not collected is lost for good. This job is the only
-# thing that collects it; see docs/plan_jma_weather_forecast.md (Phase 1).
+# thing that collects it; see docs/design/jma-forecast.md.
 #
 # Writes raw snapshots to the dev bucket with a token scoped to that bucket
 # (the DEV_R2_* secrets). Not the R2_* secrets: those belong to the shared

@@ -2,7 +2,7 @@
 
 Pins down the current argparse structure (25 subcommands, their defaults,
 and the parser.error() validations that fire before any external system is
-touched) before docs/tasks/refactaring_20260817.md's Phase 2/3 extraction.
+touched).
 Intentionally does not exercise the dispatch bodies that call object storage/
 Iceberg/DuckDB; no test runs those end to end yet (issue #120).
 """

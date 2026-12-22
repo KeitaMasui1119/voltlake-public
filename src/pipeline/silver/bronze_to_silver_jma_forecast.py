@@ -1,7 +1,7 @@
 """Transform the JMA forecast from bronze (long, all-string) into silver.
 
 Bronze holds one row per value. Silver pivots it into three fact tables, one
-per grain that the JSON mixes (trap 1 in docs/plan_jma_weather_forecast.md),
+per grain that the JSON mixes (trap 1 in docs/design/jma-forecast.md),
 plus the static area mapping:
 
 - jma_forecast_daily -- daily weather, short-term and weekly side by side

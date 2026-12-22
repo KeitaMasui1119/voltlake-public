@@ -7,8 +7,7 @@ processing steps in dependency order:
 3. Bronze -> Silver (DuckDB transform + PyIceberg window replace)
 
 Unlike JEPX, there is no dbt gold step here: OCCTO's dbt models were
-removed once silver became pure Python/DuckDB/PyIceberg (see
-docs/tasks/plan_occto_pipeline.md Phase 5).
+removed once silver became pure Python/DuckDB/PyIceberg.
 """
 
 from __future__ import annotations

@@ -14,7 +14,7 @@ The steps are persisted to `metadata.pipeline_run_log` under
 `pipeline_name = "jma_forecast"`, keyed by one `run_id` that every layer also
 stamps as `execution_id` on what it writes.
 
-Design background: `docs/plan_jma_weather_forecast.md`.
+Design background: `docs/design/jma-forecast.md`.
 
 ---
 
@@ -141,7 +141,7 @@ Two consequences for whoever runs it:
 
 ## Related documents
 
-- `docs/plan_jma_weather_forecast.md` — the decisions behind each layer, and the open items
+- `docs/design/jma-forecast.md` — the decisions behind each layer
 - `docs/architecture/pl_jepx_spot_price_design.md` — the orchestrator this one is modelled on
 - `docs/architecture/pipeline_flow.md` — stage contracts, source-agnostic
 - `docs/architecture/data_model.md` §4 — the bronze / silver tables this pipeline writes

@@ -3,7 +3,7 @@
 Status: approved
 
 関連: issue #225（調査と決定）、#207（随時修正は収集しない）、#203（Worker 直接取得が安定したら dispatch を外す）、
-#179（Bronze / Silver の定期実行）、`docs/plan_jma_weather_forecast.md`、`docs/design/jma-worker-raw-scrape.md`。
+#179（Bronze / Silver の定期実行）、`docs/design/jma-forecast.md`、`docs/design/jma-worker-raw-scrape.md`。
 
 ## 背景
 

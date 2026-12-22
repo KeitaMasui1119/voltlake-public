@@ -55,7 +55,7 @@ def _log_df(rows: list[dict]) -> pl.DataFrame:
 
 
 # ---------------------------------------------------------------------------
-# source_data defaulting — the Phase 3-4 bug fix
+# source_data defaulting — a revised snapshot stays distinct
 # ---------------------------------------------------------------------------
 
 

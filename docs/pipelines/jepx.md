@@ -94,6 +94,6 @@ fail があると run が赤くなり、GitHub の失敗メールが停止の通
 
 ## 8. 関連
 
-- **設計書**: `docs/design/jepx-scheduled-pipeline.md`、`docs/design/jepx-dispatch-worker.md`、`docs/design/jepx-gold-quality-checks.md`、`docs/design/jepx-gold-monthly-events.md`、`docs/design/jepx-analysis.md`
+- **設計書**: `docs/design/jepx-scheduled-pipeline.md`、`docs/design/jepx-dispatch-worker.md`、`docs/design/jepx-gold.md`、`docs/design/jepx-gold-quality-checks.md`、`docs/design/jepx-gold-monthly-events.md`、`docs/design/jepx-analysis.md`
 - **アーキテクチャ文書**: `docs/architecture/pl_jepx_spot_price_design.md`、`docs/architecture/replay_strategy.md`
 - **Issue**: #139（JEPX Gold の残タスク）、#148、#150、#151、#161
