@@ -1,6 +1,6 @@
 # Basin Catalog への本移行(移行スクリプトと切り替え手順)
 
-Status: draft(P1、P2a、P2b は approved、2026-12-22 第1〜3回レビュー。それ以外は 2026-12-22 時点で設計のみ。設計のみ。実装は Basin Catalog 検証の go 判定の後。go の条件は確認項目 4(費用、12/28 以降)と 7(サービス側の保守、12/24 以降)の合格)
+Status: draft(P1、P2a、P2b、P3 は approved、2026-12-22 第1〜5回レビュー。それ以外は 2026-12-22 時点で設計のみ。設計のみ。実装は Basin Catalog 検証の go 判定の後。go の条件は確認項目 4(費用、12/28 以降)と 7(サービス側の保守、12/24 以降)の合格)
 
 関連: `docs/design/basin-catalog-poc.md`(検証の設計と結果)、`docs/design/iceberg-maintenance.md`、`.github/workflows/CLAUDE.md`(カタログの restore / backup)。
 
@@ -40,7 +40,7 @@ Status: draft(P1、P2a、P2b は approved、2026-12-22 第1〜3回レビュー�
 | P2 | コミットの再試行を共通部品にする | 確認 2。共通部品は `common/iceberg/commit_retry.retry_commit()`。テーブルの読み込みから書き込みまでを 1 回の試行として、最初からやり直す。やり直すのは、PyIceberg が「何も書かれていない」と保証する `CommitFailedException` と `ValidationException` だけ。`ValidationException` は、上書きしようとした範囲を別の書き手が変えたときに出る。`CommitStateUnknownException` はやり直さない。書けている可能性があり、やり直すと二重に書くからだ。**PyIceberg の内部の再試行は、同じ行を読み直さずに重ねる**(2026-12-22 に SQLite のカタログで確認)。そのため次の 2 本に分ける |
 | P2a | ウィンドウ置き換えと実行ログ | silver と gold の書き込みはすべて `iceberg_window_write.write_window_replace()` を通るので、ここで置き換え(`overwrite`)と空の範囲の削除(`delete`)を包む。用意した行は範囲全体を作り直したものなので、やり直しでは表を読み込み直してスキーマに合わせ直すだけでよい。`metadata.pipeline_run_log` への追記も包む。全パイプラインが書くので一番競合しやすく、しかも `record_pipeline_run()` は失敗を報告するだけで止まらないので、競合で負けた分が黙って消える。この 2 つは PyIceberg の内部の再試行が働いても害がないので、そのまま残す。**実装(2026-12-22):** この PR |
 | P2b | bronze の追記(10 モジュール) | jepx、hjks(outages と units が共通の関数)、area_supply_demand、occto(unit と area_demand)、supply_demand_actuals ×3、power_usage、jma_forecast は、どれも表を読んで決めてから追記する(2026-12-22 にモジュールごとに確認)。決め方は 3 種類:`source_data` があるか、`target_date` があるか、まだない行や hash の差分。内部の再試行は古い判断のまま同じ行を重ねるので、二重に書きうる。**実装(2026-12-22):** `retry_read_then_write(catalog, identifier, attempt)` を足した。これは、テーブルの `commit.retry.num-retries` が `"0"` でなければ 1 回だけ `"0"` にコミットし、そのあと試行ごとに読み込み直して `attempt(table)` を呼ぶ。各モジュールは「読む → 決める → 追記する」をこの `attempt` に入れた。raw の読み込みと変換は `functools.cache` で 1 回だけにした。存在の確認が先、という順番は今と同じ。power_usage では、daily_summary が「取り込むかどうか」を決めるのでこれで包む。hourly と interval5 はその決定に従う追記で、表を読まないので `retry_commit` だけで包み、内部の再試行は残す。hjks は hash の集合を 1 回読み、手元で更新して使い続ける。ただし表の現在のスナップショットが、この実行が最後に書いたものと違えば読み直す。`commit.retry.num-retries` はテーブルのプロパティなので、移行スクリプト(P4)は移行元から写すのではなく、意図して設定する(写しても `"0"` だが、移行先で最初の取り込みが設定するので、どちらでもよい)。power_usage の 3 テーブルへの書き込みが原子的でない問題(検証の 11/11 の interval5 の欠け)は、再試行では直らない。これは別の問題として扱う |
-| P3 | `dlh_basin` をカタログ設定に足す | 検証の `dlh_basin_poc` と同じ形。トークンは `BASIN_TOKEN`(`.env` と GitHub シークレット)。S3 のキーは今のものを使う |
+| P3 | `dlh_basin` をカタログ設定に足す | 検証の `dlh_basin_poc` と同じ形。トークンは `BASIN_TOKEN`(`.env` と GitHub シークレット)。S3 のキーは今のものを使う。**実装(2026-12-22):** `.pyiceberg.yaml` に `dlh_basin`(`type: rest`、`bucket: jp-power-grid-dev`、`uri_env: BASIN_URI`、`warehouse_env: BASIN_WAREHOUSE`、`token_env: BASIN_TOKEN`)を足し、`.env.example` に 3 変数を足した。まだ既定ではないので、`VOLTLAKE_CATALOG` で選ばない限り使われない。REST なのでバックアップの対象外で、`bootstrap-storage` の対象にも入らない。検証用ツールは、本番バケットを指すので拒否する。Data Catalog を `jp-power-grid-dev` で有効にするのは手順 0 の後で、Keita の手作業。GitHub シークレットは切り替えの PR(P5)で足す |
 | P4 | 移行スクリプト `tools/migrate_to_basin.py` とワークフロー `basin-migrate.yml` | 下の「移行スクリプト」 |
 | 切替 | 書き込みを止め、移行、検証、切り替え | 下の「切り替え手順」 |
 | P5 | restore / backup の段を外す | 切り替えと同じ PR。対象は、restore / backup を持つ 7 本(hjks、jepx、jma、occto、power-usage、supply-demand の各パイプラインと iceberg-maintenance)。`dlh-dev-catalog` の `concurrency` は残す。カタログの整合のためではなく、同時コミットの競合を減らすため |
@@ -162,3 +162,17 @@ argparse のサブコマンドで作る。既定は読むだけで、書くの�
 指摘なし。
 
 未検証: 実際の Basin で bronze どうしが競合したときの動き。SQLite のカタログを使ったテストで、「確認と追記の間に別の書き手が同じ日を入れた → やり直しで確認し直し、何も追記しない」ことは確かめた。
+
+### 第4回 (2026-12-22) — Codex: changes-requested / Status: changes-requested(P3)
+対象: P3(`dlh_basin` の設定)。ゲート: `uv run nox` 全成功(1668 passed)
+
+| # | 重要度 | 箇所 | 指摘(要約) | 対応 |
+|---|---|---|---|---|
+| 1 | blocking | configuration/iceberg/.pyiceberg.yaml:41 | 手で動かすカタログ管理コマンド(`backup-catalog`、`restore-catalog`、`verify-catalog --repair`)は REST カタログを拒まない。`dlh_basin` を指定すると、空の SQLite DB を本番バケットの `metadata/catalog_backup/dlh_basin/` に上げうる。追加したテストは自動バックアップしか見ていない | 修正:`catalog_backup.require_sql_catalog()` を足した。`backup_catalog_to_warehouse()`、`restore-catalog`、`verify-catalog` の先頭で REST カタログを拒む。`try_backup_catalog()` は REST なら何もせずに戻る。テストは `tests/cli/test_catalog_admin_rest_guard.py`。済(第5回で確認) |
+
+> Adding `dlh_basin` makes it selectable by the existing catalog admin commands, which do not reject REST catalogs. … That could place a backup under `metadata/catalog_backup/dlh_basin/` in the production bucket
+
+### 第5回 (2026-12-22) — Codex: approved / Status: approved(P3)
+対象: 第4回の指摘 1 の修正だけ(再レビュー)。ゲート: `uv run nox` 全成功(1674 passed)
+
+指摘なし。Codex は `backup_catalog`、`restore_catalog`、`check_catalog`、`repair_catalog`、`try_backup_catalog` の呼び出し元を `src/` 全体で調べた。そのうえで、REST カタログをバックアップ、復元、検証、修復できる経路は残っていないとした。

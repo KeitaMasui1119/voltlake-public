@@ -32,3 +32,16 @@ catalog:
     warehouse_env: BASIN_POC_WAREHOUSE
     token_env: BASIN_POC_TOKEN
     s3.path-style-access: "true"
+  # Basin Catalog (Iceberg REST) on the production bucket itself, the target of
+  # the migration (docs/design/basin-catalog-migration.md). Not the default yet:
+  # nothing uses it until the cutover sets VOLTLAKE_CATALOG / the default to it.
+  # Its tables live under __r2_data_catalog/ in jp-power-grid-dev, beside dlh_dev's,
+  # and the S3 side uses the same AWS_* token. The name stays dlh_basin after
+  # the cutover (no rename back to dlh_dev).
+  dlh_basin:
+    type: rest
+    bucket: jp-power-grid-dev
+    uri_env: BASIN_URI
+    warehouse_env: BASIN_WAREHOUSE
+    token_env: BASIN_TOKEN
+    s3.path-style-access: "true"

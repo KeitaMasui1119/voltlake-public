@@ -23,6 +23,7 @@ from common.iceberg.catalog_backup import (
     backup_catalog_to_warehouse,
     check_catalog,
     repair_catalog,
+    require_sql_catalog,
     restore_catalog,
 )
 from common.storage_client import ObjectStorageClient
@@ -86,6 +87,7 @@ def _configure_restore(parser: argparse.ArgumentParser) -> None:
 
 
 def _handle_restore(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    require_sql_catalog(args.catalog)
     bucket = warehouse_bucket(args.catalog, os.environ)
     path = restore_catalog(
         ObjectStorageClient(),
@@ -111,6 +113,7 @@ def _configure_verify(parser: argparse.ArgumentParser) -> None:
 
 
 def _handle_verify(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    require_sql_catalog(args.catalog)
     check = _check(args.catalog)
     if args.repair and check.behind:
         repaired = repair_catalog(get_catalog(args.catalog), check)

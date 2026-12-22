@@ -175,3 +175,10 @@ def test_table_names_must_be_plain_namespace_dot_table() -> None:
     for bad in ("bronze", "a.b.c", "bronze.t; drop", "bronze.'t'"):
         with pytest.raises(ValueError):
             basin_poc.split_table_name(bad)
+
+
+def test_the_poc_tooling_refuses_the_real_basin_catalog() -> None:
+    # dlh_basin is REST too, but on the production bucket: the PoC's copy and
+    # concurrency commands must never write there.
+    with pytest.raises(ValueError, match="pipeline bucket"):
+        basin_poc.require_poc_catalog("dlh_basin")
