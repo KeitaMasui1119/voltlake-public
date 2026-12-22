@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pyarrow as pa
+import pytest
 from pyiceberg.catalog import Catalog
 from pyiceberg.catalog.sql import SqlCatalog
 from pyiceberg.schema import Schema
@@ -174,10 +175,19 @@ class _FakeInspect:
 
 class _FakeTable:
     def __init__(
-        self, snapshot_ids: list[int], files_by_snapshot: dict[int, list[str]]
+        self,
+        snapshot_ids: list[int],
+        files_by_snapshot: dict[int, list[str]],
+        location: str = "s3://bucket/silver/x",
+        properties: dict[str, str] | None = None,
     ) -> None:
         self._snapshot_ids = snapshot_ids
+        self._location = location
+        self.properties = properties or {}
         self.inspect = _FakeInspect(files_by_snapshot)
+
+    def location(self) -> str:
+        return self._location
 
     def snapshots(self) -> list[_FakeSnapshot]:
         return [_FakeSnapshot(sid) for sid in self._snapshot_ids]
@@ -345,6 +355,76 @@ def test_find_orphan_data_files_returns_empty_when_nothing_orphaned() -> None:
     )
 
     assert orphans == []
+
+
+BASIN_LOCATION = "s3://bucket/__r2_data_catalog/0193-a/0193-b"
+
+
+def test_find_orphan_data_files_lists_where_a_basin_table_lives() -> None:
+    """A REST catalog places a table under __r2_data_catalog/<uuid>/<uuid>/,
+    not <namespace>/<table>/. The old files of the same table under
+    silver/x/data/ (the SQLite catalog's copy, kept for rollback) are not this
+    table's files, so they must never be listed, let alone deleted."""
+    referenced = f"{BASIN_LOCATION}/data/live.parquet"
+    table = _FakeTable([1], {1: [referenced]}, location=BASIN_LOCATION)
+    s3 = _FakeS3(
+        keys=[
+            "__r2_data_catalog/0193-a/0193-b/data/live.parquet",
+            "__r2_data_catalog/0193-a/0193-b/data/stray.parquet",
+            "silver/x/data/old-sqlite-copy.parquet",
+        ]
+    )
+
+    orphans = find_orphan_data_files(
+        cast(Catalog, _FakeCatalog(table)),
+        "silver.x",
+        cast(ObjectStorageClient, _FakeClient(s3)),
+        "bucket",
+    )
+
+    assert orphans == [f"{BASIN_LOCATION}/data/stray.parquet"]
+
+
+def test_find_orphan_data_files_follows_write_data_path() -> None:
+    table = _FakeTable(
+        [1],
+        {1: []},
+        properties={"write.data.path": "s3://bucket/elsewhere/x/files"},
+    )
+    s3 = _FakeS3(keys=["elsewhere/x/files/a.parquet", "silver/x/data/b.parquet"])
+
+    orphans = find_orphan_data_files(
+        cast(Catalog, _FakeCatalog(table)),
+        "silver.x",
+        cast(ObjectStorageClient, _FakeClient(s3)),
+        "bucket",
+    )
+
+    assert orphans == ["s3://bucket/elsewhere/x/files/a.parquet"]
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "s3://other-bucket/silver/x",  # another bucket than the one cleaned
+        "s3://bucket",  # would list the bucket's root data/
+        "s3://bucket/x",  # too shallow to be one table's own folder
+        "file:///tmp/warehouse/silver/x",  # not object storage
+    ],
+)
+def test_find_orphan_data_files_refuses_a_location_it_cannot_scope(
+    location: str,
+) -> None:
+    table = _FakeTable([1], {1: []}, location=location)
+    s3 = _FakeS3(keys=["x/data/a.parquet", "data/a.parquet"])
+
+    with pytest.raises(ValueError, match="data files"):
+        find_orphan_data_files(
+            cast(Catalog, _FakeCatalog(table)),
+            "silver.x",
+            cast(ObjectStorageClient, _FakeClient(s3)),
+            "bucket",
+        )
 
 
 def test_delete_orphan_data_files_deletes_and_strips_the_s3_uri_prefix() -> None:
