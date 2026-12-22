@@ -12,11 +12,14 @@ storage. See docs/tasks/tasks.md section 7.
 from __future__ import annotations
 
 from collections.abc import Collection
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 from pyiceberg.catalog import Catalog
+from pyiceberg.manifest import ManifestFile
 from pyiceberg.table import Table
+from pyiceberg.table.snapshots import Snapshot
 from pyiceberg.utils.datetime import datetime_to_millis
 
 from common.storage_client import ObjectStorageClient
@@ -121,6 +124,50 @@ def _data_prefix(table: Table, bucket_name: str) -> str:
     return "/".join(folders) + "/"
 
 
+# Metadata files are small, so the scan's time is mostly network round trips.
+_METADATA_READ_WORKERS = 16
+
+
+def _referenced_files(table: Table, ignored_snapshot_ids: Collection[int]) -> set[str]:
+    """Paths of every file the table's snapshots reference, minus the ignored ones.
+
+    Reads each manifest once, however many snapshots list it. An append adds
+    one manifest and every later snapshot lists it again, so asking snapshot by
+    snapshot (``inspect.data_files(snapshot_id=…)``) reads about N^2/2 manifests
+    for N appends: 440,000 for the 938 days of Hokkaido power_usage that ran
+    the 2026-12-20 maintenance into its time limit. A manifest never changes
+    once written, so one read answers for every snapshot that lists it.
+
+    Delete files count as referenced too: they live under data/ and are not
+    orphans. Any read error is raised, because a manifest left out would turn
+    its live files into orphans.
+    """
+    snapshots = [
+        snapshot
+        for snapshot in table.snapshots()
+        if snapshot.snapshot_id not in ignored_snapshot_ids
+    ]
+
+    def list_manifests(snapshot: Snapshot) -> list[ManifestFile]:
+        return snapshot.manifests(table.io)
+
+    def list_files(manifest: ManifestFile) -> list[str]:
+        return [
+            entry.data_file.file_path
+            for entry in manifest.fetch_manifest_entry(table.io)
+        ]
+
+    with ThreadPoolExecutor(max_workers=_METADATA_READ_WORKERS) as pool:
+        manifests = {
+            manifest.manifest_path: manifest
+            for listed in pool.map(list_manifests, snapshots)
+            for manifest in listed
+        }
+        return {
+            path for paths in pool.map(list_files, manifests.values()) for path in paths
+        }
+
+
 def find_orphan_data_files(
     catalog: Catalog,
     identifier: str,
@@ -138,20 +185,13 @@ def find_orphan_data_files(
     running writer has not committed yet looks like an orphan, and deleting it
     would corrupt that write.
 
-    Read-only: lists storage and every remaining snapshot's manifest, but
+    Read-only: lists storage and reads every remaining snapshot's manifests, but
     deletes nothing. Call this only after expire_old_snapshots() so the
     "surviving snapshots" set reflects what should actually be kept.
     """
     table = catalog.load_table(identifier)
 
-    referenced: set[str] = set()
-    ignored = set(excluding_snapshot_ids)
-    for snapshot in table.snapshots():
-        if snapshot.snapshot_id in ignored:
-            continue
-        files = table.inspect.data_files(snapshot_id=snapshot.snapshot_id).to_pylist()
-        referenced.update(entry["file_path"] for entry in files)
-
+    referenced = _referenced_files(table, set(excluding_snapshot_ids))
     prefix = _data_prefix(table, bucket_name)
     paginator = client.s3.get_paginator("list_objects_v2")
 
