@@ -85,7 +85,37 @@ You need a Cloudflare account (the free plan is enough) and write access to the 
    npx wrangler deploy
    ```
    The token is never in this repository: it is a secret, not a `vars` entry,
-   and cannot be read back from Cloudflare.
+   and cannot be read back from Cloudflare. The first deploy is by hand; after
+   that, merging to `main` deploys (next section).
+
+## Automatic deploy
+
+`.github/workflows/deploy-worker.yml` runs `npm ci`, `npm test` and
+`wrangler deploy` here whenever a push to `main` changes this directory (its
+`.md` files excepted) or the workflow file. A merge that changes only docs
+elsewhere does not start it. A manual run (Actions → Deploy Worker → Run
+workflow) redeploys `main` as it is. A failed run posts to `#voltlake-alerts`
+like the other workflows.
+
+It needs two repository secrets, set once:
+
+| Secret | What |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare dashboard → My Profile → API Tokens → Create Token → *Create Custom Token*. Permissions: **Account → Workers Scripts → Edit** only. Account Resources: **Include → your account**. No zone. Leave *Client IP Address Filtering* empty (runners change IP). |
+| `CLOUDFLARE_ACCOUNT_ID` | the Account ID shown on the Workers & Pages overview (right column), or `npx wrangler whoami` |
+
+Put each in GitHub: repository → Settings → Secrets and variables → Actions →
+*New repository secret*. If the first deploy fails with an authentication
+error (Cloudflare code 10000) despite both being set, recreate the token from
+the *Edit Cloudflare Workers* template instead, still limited to your account.
+
+The Worker's own secrets (`GITHUB_TOKEN`, `SLACK_WEBHOOK_URL`) are not in
+GitHub and a deploy keeps them. The last step of the run lists their names and
+warns when one is missing; set it with `npx wrangler secret put <NAME>` (no
+redeploy needed).
+
+Token expiry: a Cloudflare API token has none unless you set a TTL. If it is
+ever leaked, roll it in the dashboard and update the GitHub secret.
 
 ## Smoke test (without waiting for the cron)
 
@@ -153,7 +183,7 @@ posted and otherwise works as before.
 |---|---|---|
 | JEPX spot price | `raw/jepx/spot_price/manifests/year=<FY>/latest.json` upload time | older than 30 h |
 | JMA forecast JSON (each of the 10 offices) | `raw/jma/forecast/manifests/office=<code>/latest.json` upload time | older than 8 h (neither the 11:00 nor the 17:00 issuance saved) |
-| Power usage (the four default areas) | `raw/power_usage/<area>/manifests/target_date=<D>/latest.json` | no manifest for D-1 or D-2 |
+| Power usage (the six default areas of `power-usage-pipeline.yml`) | `raw/power_usage/<area>/manifests/target_date=<D>/latest.json` | no manifest for D-1 or D-2 |
 | OCCTO unit generation | `raw/occto/unit_generation/manifests/target_date=<D>/latest.json` | no manifest for D-1 or D-2 |
 | OCCTO area demand (the last step of the supply-demand pipeline) | `raw/occto/area_demand_actuals/target_range=<from>_<to>/` | no range ending D-1 or D-2 |
 | HJKS outages | `raw/hjks/manifests/outages/latest.json` upload time | older than 72 h |
@@ -173,8 +203,10 @@ nothing; the OCCTO row proves their workflow ran) and the HJKS unit list.
 cd infra/cloudflare/jma-dispatch
 npm ci
 npx wrangler secret put SLACK_WEBHOOK_URL   # paste the Incoming Webhook URL
-npx wrangler deploy
 ```
+
+The code itself is deployed by `deploy-worker.yml` after the merge; the
+secret takes effect without another deploy.
 
 ### Trying it without waiting for 18:20
 
@@ -196,6 +228,7 @@ curl "http://localhost:8787/__scheduled?cron=20+9+*+*+*"
 |---|---|---|
 | GitHub fine-grained token (`GITHUB_TOKEN`) | _fill in after step 1_ | Worker secret only |
 | Slack Incoming Webhook (`SLACK_WEBHOOK_URL`) | does not expire | Worker secret and repository secret |
+| Cloudflare API token (`CLOUDFLARE_API_TOKEN`) | none unless a TTL was set | repository secret only (deploy) |
 
 GitHub emails before a fine-grained token expires. To rotate: create a new
 token and run `npx wrangler secret put GITHUB_TOKEN` again; no redeploy is needed.

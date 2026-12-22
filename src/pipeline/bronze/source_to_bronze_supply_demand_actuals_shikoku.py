@@ -14,13 +14,16 @@ already holds rows for this target_date.
 
 from __future__ import annotations
 
+import functools
 import io
 import logging
 from datetime import date
 
 import polars as pl
+from pyiceberg.table import Table
 
 from common.iceberg.catalog import get_catalog
+from common.iceberg.commit_retry import retry_read_then_write
 from common.polars_utils import add_metadata, build_schema_exprs
 from common.raw_object_io import read_object_text
 from common.repo_paths import ICEBERG_SCHEMA_ROOT
@@ -100,47 +103,66 @@ def run_source_to_bronze_supply_demand_actuals_shikoku(
     )
 
     catalog = get_catalog(catalog_name or target_catalog())
-    table = catalog.load_table(TABLE_IDENTIFIER)
-
-    if skip_if_exists and target_date_exists(table, target_date):
-        logger.info(
-            "Skipped ingestion because target_date already exists: "
-            "company=shikoku, target_date=%s",
+    # Read and cast the raw file once, and only if a try needs it: the
+    # existence check comes first, as before.
+    prepare = functools.cache(
+        lambda: _prepare_rows(
+            client,
+            bucket_name,
+            object_key,
             target_date,
+            source_file_name,
+            execution_id,
         )
-        return 0
+    )
 
+    def ingest(table: Table) -> int:
+        # The check and the append share one fresh table, so a retry after a
+        # lost race sees the rows the other writer added (Basin P2b).
+        if skip_if_exists and target_date_exists(table, target_date):
+            logger.info(
+                "Skipped ingestion because target_date already exists: "
+                "company=shikoku, target_date=%s",
+                target_date,
+            )
+            return 0
+        rows = prepare()
+        if rows.is_empty():
+            logger.warning(
+                "No rows found for target_date=%s in company=shikoku snapshot; "
+                "nothing to ingest",
+                target_date,
+            )
+            return 0
+        table.append(rows.to_arrow().cast(table.schema().as_arrow()))
+        logger.info(
+            "Ingested %s rows into %s from source_data=%s",
+            len(rows),
+            TABLE_IDENTIFIER,
+            source_file_name,
+        )
+        return len(rows)
+
+    return retry_read_then_write(catalog, TABLE_IDENTIFIER, ingest)
+
+
+def _prepare_rows(
+    client: ObjectStorageClient,
+    bucket_name: str,
+    object_key: str,
+    target_date: date,
+    source_file_name: str,
+    execution_id: str | None,
+) -> pl.DataFrame:
+    """One target_date's rows from the raw year CSV, cast and stamped."""
     text = read_object_text(
         client=client, bucket_name=bucket_name, object_key=object_key, encoding="cp932"
     )
-    year_df = parse_year_csv(text)
-    day_df = extract_target_date_rows(year_df, target_date)
-
+    day_df = extract_target_date_rows(parse_year_csv(text), target_date)
     if day_df.is_empty():
-        logger.warning(
-            "No rows found for target_date=%s in company=shikoku snapshot; "
-            "nothing to ingest",
-            target_date,
-        )
-        return 0
-
-    select_exprs = build_schema_exprs(SCHEMA_PATH)
-    cast_df = day_df.select(select_exprs)
-    cast_df = cast_df.with_columns(
+        return day_df
+    cast_df = day_df.select(build_schema_exprs(SCHEMA_PATH)).with_columns(
         pl.lit(source_file_name).alias("source_data"),
         pl.lit("new").alias("status"),
     )
-    df_with_metadata = add_metadata(cast_df, execution_id=execution_id)
-
-    target_schema = table.schema().as_arrow()
-    arrow_table = df_with_metadata.to_arrow().cast(target_schema)
-    table.append(arrow_table)
-
-    row_count = len(df_with_metadata)
-    logger.info(
-        "Ingested %s rows into %s from source_data=%s",
-        row_count,
-        TABLE_IDENTIFIER,
-        source_file_name,
-    )
-    return row_count
+    return add_metadata(cast_df, execution_id=execution_id)

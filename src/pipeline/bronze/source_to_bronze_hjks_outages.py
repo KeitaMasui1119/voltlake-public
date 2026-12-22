@@ -18,8 +18,10 @@ import gzip
 import logging
 
 import polars as pl
+from pyiceberg.table import Table
 
 from common.iceberg.catalog import get_catalog, provision_table
+from common.iceberg.commit_retry import retry_read_then_write
 from common.polars_utils import add_metadata
 from common.raw_ingestion_log import (
     list_unprocessed_raw_objects,
@@ -52,6 +54,45 @@ def _known_hashes(table) -> set[str]:
     return set(scanned.column("row_hash").to_pylist())
 
 
+class _KnownHashes:
+    """Bronze's row hashes, read once and kept while only this run writes.
+
+    Reading them again for every snapshot would scan the whole column each
+    time; but once another writer has committed, the set is stale, so it is
+    read again whenever the table is not at the snapshot this run last wrote.
+    """
+
+    def __init__(self) -> None:
+        self._at: int | None = None
+        self._hashes: set[str] = set()
+
+    @staticmethod
+    def _snapshot_id(table: Table) -> int | None:
+        current = table.current_snapshot()
+        return current.snapshot_id if current else None
+
+    def of(self, table: Table) -> set[str]:
+        at = self._snapshot_id(table)
+        if self._at is None or at != self._at:
+            self._hashes = _known_hashes(table)
+            self._at = at
+        return self._hashes
+
+    def appended(self, table: Table, hashes: list[str]) -> None:
+        self._hashes.update(hashes)
+        self._at = self._snapshot_id(table)
+
+
+def _read_snapshot(
+    client: ObjectStorageClient, bucket_name: str, key: str, layout: CsvLayout
+) -> pl.DataFrame:
+    payload = client.get_object(bucket_name=bucket_name, object_name=key)
+    try:
+        return parse_csv(decode_csv(gzip.decompress(payload)), layout)
+    except (ValueError, OSError) as error:
+        raise ValueError(f"Cannot read s3://{bucket_name}/{key}: {error}") from error
+
+
 def run_source_to_bronze_hjks(
     client: ObjectStorageClient,
     bucket_name: str,
@@ -82,44 +123,43 @@ def run_source_to_bronze_hjks(
 
     catalog = get_catalog(catalog_name)
     provision_table(catalog, table_identifier, schema_path)
-    table = catalog.load_table(table_identifier)
-    known = _known_hashes(table)
+    known = _KnownHashes()
 
     appended = 0
     done: list[str] = []
     try:
         for key in object_keys:
-            payload = client.get_object(bucket_name=bucket_name, object_name=key)
-            try:
-                text = decode_csv(gzip.decompress(payload))
-                snapshot = parse_csv(text, layout)
-            except (ValueError, OSError) as error:
-                raise ValueError(
-                    f"Cannot read s3://{bucket_name}/{key}: {error}"
-                ) from error
+            snapshot = _read_snapshot(client, bucket_name, key, layout)
 
-            rows = unseen_rows(snapshot, known)
-            if not rows.is_empty():
-                frame = add_metadata(
-                    rows.with_columns(
-                        pl.lit(key).alias("source_data"),
-                        pl.lit("new").alias("status"),
-                    ),
-                    execution_id=execution_id,
+            def ingest(
+                table: Table, key: str = key, snapshot: pl.DataFrame = snapshot
+            ) -> int:
+                # The hashes and the append share one fresh table, so a retry
+                # after a lost race skips rows another writer added (Basin P2b).
+                rows = unseen_rows(snapshot, known.of(table))
+                if not rows.is_empty():
+                    frame = add_metadata(
+                        rows.with_columns(
+                            pl.lit(key).alias("source_data"),
+                            pl.lit("new").alias("status"),
+                        ),
+                        execution_id=execution_id,
+                    )
+                    target_schema = table.schema().as_arrow()
+                    table.append(
+                        frame.select(target_schema.names).to_arrow().cast(target_schema)
+                    )
+                    known.appended(table, rows["row_hash"].to_list())
+                logger.info(
+                    "Ingested %d of %d rows into %s from %s",
+                    rows.height,
+                    snapshot.height,
+                    table_identifier,
+                    key,
                 )
-                target_schema = table.schema().as_arrow()
-                table.append(
-                    frame.select(target_schema.names).to_arrow().cast(target_schema)
-                )
-                known.update(rows["row_hash"].to_list())
-                appended += frame.height
-            logger.info(
-                "Ingested %d of %d rows into %s from %s",
-                rows.height,
-                snapshot.height,
-                table_identifier,
-                key,
-            )
+                return rows.height
+
+            appended += retry_read_then_write(catalog, table_identifier, ingest)
             done.append(key)
     finally:
         # Even when a later snapshot fails: the ones already appended are done,

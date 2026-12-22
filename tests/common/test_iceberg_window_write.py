@@ -18,6 +18,7 @@ import polars as pl
 import pyarrow as pa
 import pytest
 from pyiceberg.catalog import Catalog
+from pyiceberg.exceptions import CommitFailedException, ValidationException
 from pyiceberg.expressions import (
     And,
     BooleanExpression,
@@ -324,3 +325,92 @@ def test_date_window_is_none_with_no_range_and_nothing_staged() -> None:
     empty = pl.DataFrame({"d": []}, schema={"d": pl.Date})
 
     assert date_window("d", empty) is None
+
+
+class _ConflictingTable(_FakeTable):
+    """Refuses its first write as another writer's commit would on Basin."""
+
+    def __init__(self, schema: pa.Schema, error: Exception) -> None:
+        super().__init__(schema)
+        self._error: Exception | None = error
+
+    def _refuse_once(self) -> None:
+        if self._error is not None:
+            error, self._error = self._error, None
+            raise error
+
+    def overwrite(self, df: pa.Table, overwrite_filter: object = None, **_: object):
+        self._refuse_once()
+        super().overwrite(df, overwrite_filter)
+
+    def delete(self, delete_filter: object = None, **_: object):
+        self._refuse_once()
+        super().delete(delete_filter)
+
+
+class _CountingCatalog(_FakeCatalog):
+    def __init__(self, table: _FakeTable) -> None:
+        super().__init__(table)
+        self.loads = 0
+
+    def load_table(self, _identifier: str) -> _FakeTable:
+        self.loads += 1
+        return super().load_table(_identifier)
+
+
+@pytest.fixture
+def _no_backoff(monkeypatch) -> None:
+    monkeypatch.setattr("common.iceberg.commit_retry._BACKOFF_BASE_SECONDS", 0.0)
+
+
+@pytest.mark.usefixtures("_no_backoff")
+@pytest.mark.parametrize(
+    "error",
+    [CommitFailedException("stale metadata"), ValidationException("window changed")],
+)
+def test_a_window_replace_that_lost_a_race_loads_the_table_again(
+    error: Exception,
+) -> None:
+    # Basin migration P2: another writer committed first, so the replace runs
+    # again from a fresh load instead of failing the run.
+    frame = _generic_frame()
+    table = _ConflictingTable(_target_schema_for(frame), error)
+    catalog = _CountingCatalog(table)
+    window = column_bound("business_date", GreaterThanOrEqual, date(2026, 4, 1))
+
+    result = write_window_replace(
+        cast(Catalog, catalog),
+        table_identifier="silver.example",
+        schema_path="/unused.csv",
+        frame=frame,
+        key_cols=("business_date", "slot"),
+        overwrite_filter=window,
+        execution_id="exec-1",
+    )
+
+    assert catalog.loads == 2
+    assert [f for _, f in table.overwrite_calls] == [window]
+    assert result.rows_written == 2
+
+
+@pytest.mark.usefixtures("_no_backoff")
+def test_clearing_an_empty_window_is_retried_too() -> None:
+    table = _ConflictingTable(
+        _target_schema_for(_generic_frame()), CommitFailedException("stale")
+    )
+    catalog = _CountingCatalog(table)
+    window = column_bound("business_date", GreaterThanOrEqual, date(2026, 4, 1))
+
+    write_window_replace(
+        cast(Catalog, catalog),
+        table_identifier="silver.example",
+        schema_path="/unused.csv",
+        frame=_generic_frame(rows=0),
+        key_cols=("business_date", "slot"),
+        overwrite_filter=window,
+        execution_id="exec-1",
+        replace_when_empty=True,
+    )
+
+    assert catalog.loads == 2
+    assert table.delete_calls == [window]

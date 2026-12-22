@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Protocol
 from urllib.parse import urlparse
 
 import yaml
@@ -21,6 +22,12 @@ logger = get_logger(__name__)
 
 CATALOG_CONFIG_PATH = ICEBERG_CONFIG_DIR / ".pyiceberg.yaml"
 DEFAULT_REGION = "us-east-1"
+SQL_CATALOG_TYPE = "sql"
+REST_CATALOG_TYPE = "rest"
+# REST catalog property -> the YAML key naming the variable that holds it.
+_REST_ENV_KEYS = {"uri": "uri_env", "warehouse": "warehouse_env", "token": "token_env"}
+# Read by this module only; PyIceberg is not given them.
+_LOCAL_ONLY_KEYS = frozenset({"bucket", *_REST_ENV_KEYS.values()})
 
 
 def read_catalog_settings(
@@ -73,22 +80,83 @@ def build_catalog_properties(
             "PyIceberg would fall back to AWS S3 itself"
         )
 
+    settings = read_catalog_settings(catalog_name, config_path=config_path)
+    if settings.get("type") == REST_CATALOG_TYPE:
+        located = _rest_connection(catalog_name, settings, environ)
+    else:
+        located = {"uri": f"sqlite:///{catalog_dir / f'{catalog_name}.db'}"}
     return {
-        **read_catalog_settings(catalog_name, config_path=config_path),
-        "uri": f"sqlite:///{catalog_dir / f'{catalog_name}.db'}",
+        **{k: v for k, v in settings.items() if k not in _LOCAL_ONLY_KEYS},
+        **located,
         "s3.endpoint": endpoint,
         "s3.region": environ.get("AWS_REGION", DEFAULT_REGION).strip(),
     }
 
 
+def _rest_connection(
+    catalog_name: str, settings: Mapping[str, str], environ: Mapping[str, str]
+) -> dict[str, str]:
+    """uri / warehouse / token of a REST catalog, from the variables it names.
+
+    The YAML names the variables rather than holding the values: they differ by
+    machine, and the token is a secret.
+    """
+    missing_keys = [key for key in _REST_ENV_KEYS.values() if key not in settings]
+    if missing_keys:
+        raise ValueError(
+            f"REST catalog '{catalog_name}' must name its variables: "
+            f"{', '.join(missing_keys)} missing in the config"
+        )
+    values = {
+        prop: environ.get(settings[key], "").strip()
+        for prop, key in _REST_ENV_KEYS.items()
+    }
+    unset = [
+        settings[_REST_ENV_KEYS[prop]] for prop, value in values.items() if not value
+    ]
+    if unset:
+        raise ValueError(
+            f"REST catalog '{catalog_name}' needs these variables set: "
+            f"{', '.join(unset)}"
+        )
+    return values
+
+
+def _bucket_of(settings: Mapping[str, str]) -> str:
+    """The catalog's bucket: its `bucket` key, else the s3:// warehouse's host.
+
+    A REST catalog's warehouse is a name the service gives, not an s3:// URL,
+    so it says where its tables live with `bucket`.
+    """
+    if "bucket" in settings:
+        return settings["bucket"]
+    return urlparse(settings["warehouse"]).netloc
+
+
+def is_sql_catalog(
+    catalog_name: str, *, config_path: Path = CATALOG_CONFIG_PATH
+) -> bool:
+    """Whether the catalog is a local SQLite DB (and so has backups to take)."""
+    settings = read_catalog_settings(catalog_name, config_path=config_path)
+    return settings.get("type", SQL_CATALOG_TYPE) == SQL_CATALOG_TYPE
+
+
 def configured_warehouse_buckets(
     *, config_path: Path = CATALOG_CONFIG_PATH
 ) -> list[str]:
-    """Return the bucket of every catalog in the config file, sorted, no repeats."""
+    """Return the bucket of every SQL catalog in the config file, sorted, no repeats.
+
+    REST catalogs are left out: this is what bootstrap-storage creates, and a
+    REST catalog's bucket is made with the service that hosts the catalog.
+    """
     with config_path.open(encoding="utf-8") as handle:
         catalogs = (yaml.safe_load(handle) or {}).get("catalog", {})
     return sorted(
-        {urlparse(str(entry["warehouse"])).netloc for entry in catalogs.values()}
+        {
+            _bucket_of({key: str(value) for key, value in entry.items()})
+            for entry in catalogs.values()
+            if str(entry.get("type", SQL_CATALOG_TYPE)) == SQL_CATALOG_TYPE
+        }
     )
 
 
@@ -106,13 +174,21 @@ def warehouse_bucket(
     but not read; it stays so that callers did not have to change.
     """
     del environ
-    warehouse = read_catalog_settings(catalog_name, config_path=config_path)[
-        "warehouse"
-    ]
-    return urlparse(warehouse).netloc
+    return _bucket_of(read_catalog_settings(catalog_name, config_path=config_path))
 
 
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9_\-]+")
+
+
+class _MetadataLocated(Protocol):
+    @property
+    def metadata_location(self) -> str: ...
+
+
+class TableLoader(Protocol):
+    """The part of a catalog table_location() uses: a PyIceberg Catalog fits."""
+
+    def load_table(self, identifier: str, /) -> _MetadataLocated: ...
 
 
 def table_location(
@@ -122,20 +198,31 @@ def table_location(
     environ: Mapping[str, str],
     *,
     config_path: Path = CATALOG_CONFIG_PATH,
+    catalog_loader: Callable[[str], TableLoader] | None = None,
 ) -> str:
-    """Return the s3:// location of a table in the catalog's warehouse.
+    """Return the s3:// location a query scans for a table of the catalog.
 
-    Derived rather than written down: the bucket is whatever the catalog's
-    warehouse says, so a module that scans `bronze.<table>` names no bucket and
-    runs against dev or prd by the choice of catalog alone. The result is what
-    `common.duckdb_utils.iceberg_scan_relation()` accepts.
+    For a SQL catalog it is built from names, `s3://<bucket>/<namespace>/<table>`:
+    the bucket is whatever the catalog's warehouse says, so a module that scans
+    `bronze.<table>` names no bucket and runs against dev or prd by the choice
+    of catalog alone, and no catalog DB is opened.
 
+    A REST catalog (Basin) puts a table under `__r2_data_catalog/<uuid>/<uuid>/`,
+    which no name gives, so the catalog is asked and the table's current
+    metadata file is returned (docs/design/basin-catalog-migration.md, P1).
+    Naming the file also spares DuckDB from guessing the newest version.
+    `catalog_loader` replaces `get_catalog` in tests.
+
+    Either result is what `common.duckdb_utils.iceberg_scan_relation()` accepts.
     `namespace` and `table` end up in a path that a query scans, so anything but
     a plain name (letters, digits, `_`, `-`) is refused rather than escaped.
     """
     for label, value in (("namespace", namespace), ("table", table)):
         if not _PLAIN_NAME.fullmatch(value):
             raise ValueError(f"{label} must be a plain name, got {value!r}")
+    if not is_sql_catalog(catalog_name, config_path=config_path):
+        catalog = (catalog_loader or get_catalog)(catalog_name)
+        return catalog.load_table(f"{namespace}.{table}").metadata_location
     bucket = warehouse_bucket(catalog_name, environ, config_path=config_path)
     return f"s3://{bucket}/{namespace}/{table}"
 

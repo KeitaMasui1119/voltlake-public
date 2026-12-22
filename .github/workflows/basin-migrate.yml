@@ -1,0 +1,130 @@
+name: Basin migrate
+
+# Copies the Iceberg tables from the SQLite catalog dlh_dev to the Basin
+# Catalog dlh_basin, both on jp-power-grid-dev (tools/migrate_to_basin.py,
+# docs/design/basin-catalog-migration.md). Manual runs only, during the
+# cutover with the catalog-writing workflows disabled: plan, then copy with
+# apply ticked, then verify until every table passes.
+#
+# In the dlh-dev-catalog concurrency group so it never reads the source while
+# a pipeline writes it. It restores the catalog DB to read the source and
+# never backs it up: the source is only read. The copy and verify write a JSON
+# report, kept as an artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "tools/migrate_to_basin.py command"
+        type: choice
+        options:
+          - plan
+          - copy
+          - verify
+        default: plan
+      table:
+        description: "namespace.table, or several separated by spaces (empty = every table)"
+        required: false
+        default: ""
+      apply:
+        description: "copy: write for real. Unticked, copy only reports what it would do"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # Shared with every workflow that restores and backs up dlh_dev (see
+  # jepx-pipeline.yml).
+  group: dlh-dev-catalog
+  cancel-in-progress: false
+
+env:
+  VOLTLAKE_CATALOG: dlh_dev
+
+jobs:
+  migrate:
+    name: Basin migrate (${{ inputs.action }})
+    runs-on: ubuntu-latest
+    # About 1.1 GB of live data in 88 tables (2026-12-22), read once to copy
+    # and once more on each side to verify. Minutes cost nothing on a public
+    # repository.
+    timeout-minutes: 240
+    steps:
+      - name: Check the inputs and the secrets
+        id: args
+        # Inputs pass through env, never straight into the script.
+        env:
+          ACTION: ${{ inputs.action }}
+          TABLE_INPUT: ${{ inputs.table }}
+          APPLY: ${{ inputs.apply }}
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
+        run: |
+          missing=()
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          [ -n "$BASIN_URI" ] || missing+=("BASIN_URI")
+          [ -n "$BASIN_WAREHOUSE" ] || missing+=("BASIN_WAREHOUSE")
+          [ -n "$BASIN_TOKEN" ] || missing+=("BASIN_TOKEN")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secrets not set: ${missing[*]}"
+            exit 1
+          fi
+          case "$ACTION" in
+            plan | copy | verify) ;;
+            *) echo "::error::Unknown action: $ACTION"; exit 1 ;;
+          esac
+          args="--report report/$ACTION.json $ACTION"
+          for table in $TABLE_INPUT; do
+            [[ "$table" =~ ^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$ ]] \
+              || { echo "::error::table must be namespace.table: $table"; exit 1; }
+            args="$args --table $table"
+          done
+          if [ "$ACTION" = copy ] && [ "$APPLY" = true ]; then
+            args="$args --apply"
+          fi
+          echo "args=$args" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python-with-uv
+      - name: Restore the catalog DB
+        # The source is read through the newest backup. restore-catalog exits 1
+        # if that backup is behind storage: a stale source would be copied.
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: uv run --locked python src/main.py restore-catalog --force
+      - name: Run tools/migrate_to_basin.py
+        # The secrets are set on this step only: checkout and setup-uv have no
+        # need to see them. The S3 side of Basin uses the same dev token.
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
+          PYTHONPATH: src
+          ARGS: ${{ steps.args.outputs.args }}
+        # $ARGS is built above from checked inputs only; word splitting is wanted.
+        run: |
+          # shellcheck disable=SC2086
+          uv run --locked python tools/migrate_to_basin.py $ARGS
+      - name: Keep the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: basin-migrate-${{ inputs.action }}-${{ github.run_id }}
+          path: report/
+          if-no-files-found: ignore
+          retention-days: 90

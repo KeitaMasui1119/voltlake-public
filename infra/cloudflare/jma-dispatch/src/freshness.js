@@ -14,8 +14,18 @@ const JST_OFFSET_MS = 9 * HOUR_MS;
 /** 18:20 JST. The deadlines below assume the check runs at this time. */
 export const FRESHNESS_CRON = "20 9 * * *";
 
-/** The areas power-usage-pipeline.yml runs when no area is given. */
-export const POWER_USAGE_AREAS = ["hokuriku", "chubu", "chugoku", "kansai"];
+/**
+ * The areas power-usage-pipeline.yml runs when no area is given (Hokkaido and
+ * Tokyo joined on 2026-12-19, #12). A test keeps the two lists in step.
+ */
+export const POWER_USAGE_AREAS = [
+  "hokkaido",
+  "tokyo",
+  "hokuriku",
+  "chubu",
+  "chugoku",
+  "kansai",
+];
 
 /** The catalog every scheduled pipeline restores and backs up. */
 export const CATALOG_LATEST_KEY = "metadata/catalog_backup/dlh_dev/latest.db";

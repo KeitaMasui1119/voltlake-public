@@ -1,0 +1,205 @@
+# Basin Catalog への本移行(移行スクリプトと切り替え手順)
+
+Status: draft(P1、P2a、P2b、P3 は approved、2026-12-22 第1〜5回レビュー。P4 は approved(第6〜7回)、実装済み・未実行。P6 は前半だけ approved(第8回)。それ以外は 2026-12-22 時点で設計のみ。設計のみ。実装は Basin Catalog 検証の go 判定の後。go の条件は確認項目 4(費用、12/28 以降)と 7(サービス側の保守、12/24 以降)の合格)
+
+関連: `docs/design/basin-catalog-poc.md`(検証の設計と結果)、`docs/design/iceberg-maintenance.md`、`.github/workflows/CLAUDE.md`(カタログの restore / backup)。
+
+## 背景
+
+検証(`basin-catalog-poc.md`)で次のことが分かった。
+
+- 手元と Actions のどちらから書いても、カタログは 1 つのまま。ずれは出ない(確認 1、6)。
+- 同時コミットは競合する。PyIceberg 0.12 にも内部の再試行(既定 4 回、100 ms〜800 ms 待つ)はあるが、Basin のコミットは数秒かかるので使い切って失敗する。そのため呼び出し側でも再試行が要る(確認 2)。
+- **既存テーブルは `register_table` できない(確認 5)。** Basin は `s3://<bucket>/__r2_data_catalog/` の外にある metadata を `InvalidLocation` で拒否する。Cloudflare の文書にも、`create_table` で場所を指定する方法はない。そのため移行はテーブルの**書き直し**になる。
+- Basin はテーブルを `__r2_data_catalog/<UUID>/<UUID>/` に置く。`bronze/<table>` のような名前のパスは使わない。
+
+本番カタログ `dlh_dev` の中身(2026-12-22 時点)は次のとおり。
+
+- テーブルは 88 個:bronze 38、silver 44、gold 5、`metadata.pipeline_run_log` 1。
+- `bronze/` `silver/` `gold/` `metadata/pipeline_run_log/` の合計は、データファイル約 1.1 GB、metadata 約 2.3 GB。期限切れ前の古いファイルも含む。
+- 一番大きいのは `bronze.power_usage_hokkaido_interval5` で、データファイルは 393 MB、1,320 個。次が `gold.jepx_spot_price_area_spread` の 202 MB。
+
+## 決定
+
+### 移行先
+
+- **Data Catalog は `jp-power-grid-dev` 自体で有効にする**(2026-12-22 Keita が決定)。
+  - raw、`metadata/raw_ingestion_log.parquet`、今の R2 キー(`.env` の `AWS_*` と GitHub の `DEV_R2_*`)はそのまま使える。
+  - 移行前のテーブルファイル(`bronze/` など)も同じバケットに残るので、それがロールバック先になる。
+- 文書から読み取れなかった点が 1 つある:データの入ったバケットで有効にしたとき、既存オブジェクトや S3 トークンがどうなるか。文書には「既存のバケット名を入れてよい」とだけある。そこで `jp-power-grid-dev` で有効にする前に、`jp-power-grid-r2-poc`(週次の結合テスト用。パイプラインのデータはない)で試す(手順 0)。
+- カタログ設定の名前は `dlh_basin`(`type: rest`、`bucket: jp-power-grid-dev`)。`dlh_dev`(SQL)は、ロールバック期間が終わるまで消さない。切り替えは `VOLTLAKE_CATALOG` と既定のカタログ名で行う。
+- **切り替えた後も、名前は `dlh_basin` のまま使う**(2026-12-22 Keita が決定)。30 日のロールバック期間が過ぎたら `dlh_dev` を消し、`dlh_basin` を `dlh_dev` に改名することはしない。改名すると、`tests/test_no_hardcoded_environment_names.py` が数えている `src/` の literal をすべて数え直すことになり、ワークフローも書き換えになるからだ。`dlh_dev` の literal は、既定の切り替えと後片付けで `dlh_basin` に置き換えるか、消す。
+
+### 移行の全体の順序
+
+移行スクリプトは、全体の一部にすぎない。今のコードは Basin ではそのまま動かないので、先に次の準備 PR を入れる。どれも SQL カタログでの動きは変えないので、go 判定の後すぐに 1 本ずつマージできる。
+
+| 順 | 内容 | 理由 |
+| --- | --- | --- |
+| P1 | テーブルの場所をカタログから取る | `common/iceberg/catalog.table_location()` は `s3://<bucket>/<ns>/<table>` を組み立てる。これを使っているのが silver の 10 モジュール、gold の build と品質チェック、`dashboard/queries.py` で、約 20 か所ある。Basin ではすべて誤ったパスになる。CLI の `--bronze-location` などの引数(14 個)も、場所を手で渡す前提なので見直す。カタログの `load_table(...).metadata_location` を `iceberg_scan` に渡す形に変える。metadata ファイルを直接渡せば、版の推測(`unsafe_enable_version_guessing`)にも頼らずに済む。今の `_TABLE_LOCATION` の正規表現は、このパスを受け付ける。**実装(2026-12-22):** 呼び出し側は変えず、`table_location()` の中でカタログの種類によって分ける。SQL カタログは今と同じく名前から組み立て、カタログ DB を開かない。REST カタログは `get_catalog(name).load_table(...).metadata_location` を返す。CLI の `--*-location` 引数は手で場所を渡すときの上書きとして残す |
+| P2 | コミットの再試行を共通部品にする | 確認 2。共通部品は `common/iceberg/commit_retry.retry_commit()`。テーブルの読み込みから書き込みまでを 1 回の試行として、最初からやり直す。やり直すのは、PyIceberg が「何も書かれていない」と保証する `CommitFailedException` と `ValidationException` だけ。`ValidationException` は、上書きしようとした範囲を別の書き手が変えたときに出る。`CommitStateUnknownException` はやり直さない。書けている可能性があり、やり直すと二重に書くからだ。**PyIceberg の内部の再試行は、同じ行を読み直さずに重ねる**(2026-12-22 に SQLite のカタログで確認)。そのため次の 2 本に分ける |
+| P2a | ウィンドウ置き換えと実行ログ | silver と gold の書き込みはすべて `iceberg_window_write.write_window_replace()` を通るので、ここで置き換え(`overwrite`)と空の範囲の削除(`delete`)を包む。用意した行は範囲全体を作り直したものなので、やり直しでは表を読み込み直してスキーマに合わせ直すだけでよい。`metadata.pipeline_run_log` への追記も包む。全パイプラインが書くので一番競合しやすく、しかも `record_pipeline_run()` は失敗を報告するだけで止まらないので、競合で負けた分が黙って消える。この 2 つは PyIceberg の内部の再試行が働いても害がないので、そのまま残す。**実装(2026-12-22):** この PR |
+| P2b | bronze の追記(10 モジュール) | jepx、hjks(outages と units が共通の関数)、area_supply_demand、occto(unit と area_demand)、supply_demand_actuals ×3、power_usage、jma_forecast は、どれも表を読んで決めてから追記する(2026-12-22 にモジュールごとに確認)。決め方は 3 種類:`source_data` があるか、`target_date` があるか、まだない行や hash の差分。内部の再試行は古い判断のまま同じ行を重ねるので、二重に書きうる。**実装(2026-12-22):** `retry_read_then_write(catalog, identifier, attempt)` を足した。これは、テーブルの `commit.retry.num-retries` が `"0"` でなければ 1 回だけ `"0"` にコミットし、そのあと試行ごとに読み込み直して `attempt(table)` を呼ぶ。各モジュールは「読む → 決める → 追記する」をこの `attempt` に入れた。raw の読み込みと変換は `functools.cache` で 1 回だけにした。存在の確認が先、という順番は今と同じ。power_usage では、daily_summary が「取り込むかどうか」を決めるのでこれで包む。hourly と interval5 はその決定に従う追記で、表を読まないので `retry_commit` だけで包み、内部の再試行は残す。hjks は hash の集合を 1 回読み、手元で更新して使い続ける。ただし表の現在のスナップショットが、この実行が最後に書いたものと違えば読み直す。`commit.retry.num-retries` はテーブルのプロパティなので、移行スクリプト(P4)は移行元から写すのではなく、意図して設定する(写しても `"0"` だが、移行先で最初の取り込みが設定するので、どちらでもよい)。power_usage の 3 テーブルへの書き込みが原子的でない問題(検証の 11/11 の interval5 の欠け)は、再試行では直らない。これは別の問題として扱う |
+| P3 | `dlh_basin` をカタログ設定に足す | 検証の `dlh_basin_poc` と同じ形。トークンは `BASIN_TOKEN`(`.env` と GitHub シークレット)。S3 のキーは今のものを使う。**実装(2026-12-22):** `.pyiceberg.yaml` に `dlh_basin`(`type: rest`、`bucket: jp-power-grid-dev`、`uri_env: BASIN_URI`、`warehouse_env: BASIN_WAREHOUSE`、`token_env: BASIN_TOKEN`)を足し、`.env.example` に 3 変数を足した。まだ既定ではないので、`VOLTLAKE_CATALOG` で選ばない限り使われない。REST なのでバックアップの対象外で、`bootstrap-storage` の対象にも入らない。検証用ツールは、本番バケットを指すので拒否する。Data Catalog を `jp-power-grid-dev` で有効にするのは手順 0 の後で、Keita の手作業。GitHub シークレットは切り替えの PR(P5)で足す |
+| P4 | 移行スクリプト `tools/migrate_to_basin.py` とワークフロー `basin-migrate.yml` | 下の「移行スクリプト」。**実装(2026-12-22):** 下の設計どおり。加えて次の安全策を入れた。起動時に、移行元が SQL、移行先が REST、両者が同じバケットであることを確かめる(`require_migration_pair()`)。`purge_table` を呼ぶ関数(`purge_target()`)は、呼び出し側が何を確かめたかによらず、SqlCatalog を渡されたら拒む。消せば本番のデータファイルが消えるからだ。移行元は、DuckDB でも PyIceberg でも、カタログが指す metadata ファイルから読む。パスから版を推測すると、12/19〜21 のようにカタログより先に進んだ metadata を読みうるからだ。パーティションとソート順は、列名と変換で比べる。移行先ではフィールド ID が振り直されるので、ID では比べられない。`plan` の大きさは、今のスナップショットのファイルから数える。プレフィックスを数えると、期限切れの古いファイルも入るからだ。ワークフローの入力は action、table(空白区切りで複数可)、apply。`restore-catalog --force` は `backs_up_catalog=False` なので、移行の実行は `latest.db` を上げない。レポートは成果物として 90 日残す。**まだ動かしていない。** 動かすには、`jp-power-grid-dev` で Data Catalog を有効にし、GitHub シークレット `BASIN_URI` / `BASIN_WAREHOUSE` / `BASIN_TOKEN` を足す必要がある |
+| 切替 | 書き込みを止め、移行、検証、切り替え | 下の「切り替え手順」 |
+| P5 | restore / backup の段を外す | 切り替えと同じ PR。対象は、restore / backup を持つ 7 本(hjks、jepx、jma、occto、power-usage、supply-demand の各パイプラインと iceberg-maintenance)。`dlh-dev-catalog` の `concurrency` は残す。カタログの整合のためではなく、同時コミットの競合を減らすため |
+| P6 | Iceberg の保守を Basin に合わせる | 確認 7 の結果しだい。Basin の期限切れが働くなら、`iceberg-maintenance.yml` の期限切れの段は外す。孤児ファイルの削除は Basin の自動保守に含まれない(文書に「スナップショットに参照されたことのないファイルは消えない」とある)ので、今の `find_orphan_data_files()` を P1 の場所の取り方で残す。**実装(2026-12-22、前半だけ):** 孤児ファイルを探す場所を、テーブル名から組み立てた `<ns>/<table>/data/` から、テーブル自身の場所(`write.data.path`、なければ `<location>/data`)に変えた。これは切り替えの前に必要だった。名前から組み立てたままだと、切り替えの後に `dlh_basin` で保守を動かしたとき、`bronze/<table>/data/` にある `dlh_dev` の旧ファイルを数えてしまう。Basin のテーブルはそれを 1 つも参照していないので、全部が孤児として消える。それはロールバック先そのものだ。場所が、削除対象のバケットの外、または 3 階層より浅い(1 テーブルに絞れない)場合は拒む。`dlh_dev` の全 88 テーブルで、新しい場所が今の場所と一致することを確かめた(2026-12-22、読むだけ)。SQL カタログでの動きは変わらない。**残り(確認 7 の後):** Basin の期限切れが働くなら、`iceberg-maintenance.yml` から期限切れを外し、孤児の削除だけにする。保守を `dlh_basin` に向けるのは P5 で、restore / backup を外すのと一緒に行う |
+
+### 移行スクリプト `tools/migrate_to_basin.py`
+
+argparse のサブコマンドで作る。既定は読むだけで、書くのは `--apply` を付けたときだけ。
+
+- `plan`:移行元(`dlh_dev`)の全テーブルを一覧し、行数とデータファイルの大きさ、パーティション、移行先にもうあるかどうかを出す。
+- `copy [--table NS.NAME ...] --apply`:テーブルを 1 つずつ書き直す。
+- `verify [--table ...]`:移行元と移行先を比べ、表にして出す(下の「検証」)。結果は `--report` の JSON にも書く。
+
+**移行先は、CSV ではなく移行元のテーブルから作る。** `provision_table()` はスキーマを足すことがあるので、生きているテーブルが CSV と一致する保証はない。移行先の作り方は次のとおり。
+
+- `create_table(identifier, schema=src.schema(), partition_spec=src.spec(), sort_order=src.sort_order(), properties=…)` で作る。
+- properties は移行元から写す。ただし、場所に関わるキー(`write.data.path`、`write.metadata.path`、`write.object-storage.*`)は写さない。
+- フィールド ID は移行先で振り直される。名前と型と必須かどうかが一致すればよい。
+
+**行はそのまま写す。raw から作り直すことはしない。** 理由は次の 2 つ。
+
+- 監査列(`source_data`、`status`、`ingestion_time`、`ingestion_date`、`execution_id`)と、bronze の「変わった行だけ持つ」履歴を、元のまま残すため。
+- raw からの再実行は時間がかかるうえ、今は手に入らなくなった元データ(Tohoku の止まったホストなど)もある。
+
+**1 テーブル = 1 コミット。メモリは一定に保つ。**
+
+- `src.scan().to_arrow_batch_reader()` で読み、約 128 MB ずつまとめて、1 つのトランザクションの中で `txn.append()` する。
+- コミットは最後の 1 回だけ。途中で落ちたときは、移行先のテーブルに行が入っていない状態で残る。
+- 小さいファイルもここでまとめ直される(北海道 interval5 の 1,320 ファイルは数個になる)。
+- スナップショットの履歴は引き継がない。古いスナップショット ID やタイムトラベルを使うコードはない(2026-12-22 に `snapshot_id` / `as_of` / `history()` を検索して確認)。
+
+**テーブル単位でやり直せるようにする。**
+
+- 移行先に既にあって `verify` が合格したテーブルは飛ばす。
+- 移行先にあるが合格していないテーブルは、`purge_table` で消してから写し直す。消すときは、必ずカタログを通す。Cloudflare の文書に「ファイルを直接消すとカタログが壊れる」とある。
+- 写す前に、移行元の metadata の場所を記録する。写している間に移行元が動いたら、そのテーブルは失敗にする(書き込みを止め忘れたときの安全策)。
+
+**どこで動かすか。** Actions の `basin-migrate.yml` で動かす(`workflow_dispatch` のみ)。検証の手順 4 では、手元の回線が 2 回切れた。
+
+- 最初の段で `restore-catalog --force` をして、最新の `latest.db` から移行元を読む。
+- `concurrency` は `dlh-dev-catalog` に入れる。
+- 入力は、action(plan / copy / verify)、table(空なら全部)、apply(既定 false)。
+- レポートは成果物として残す。
+
+### 検証(`verify`)
+
+テーブルごとに、次をすべて満たしたら合格とする。
+
+1. 行数が同じ。
+2. スキーマが同じ(列名、型、必須かどうか、列の順番)。パーティションとソート順が同じ。
+3. 中身のチェックサムが同じ。DuckDB で、移行元と移行先それぞれについて `SELECT count(*), sum(hash(t)::HUGEINT) FROM iceberg_scan(...) t` を計算する。行の順番には左右されない。型や値の変化は行数では分からないので、これで見る。
+
+全テーブルが合格するまで、切り替えには進まない。
+
+### 切り替え手順
+
+1. **書き込みを止める。**
+   - `gh workflow disable` で、カタログに書く定期ワークフロー(上の 7 本)を止める。
+   - JEPX は Worker がワークフローを起動する。ワークフローが止まっている間、Worker の起動は失敗する。ただし JEPX の raw は公開されたまま残るので、再開後の実行で取り戻せる。
+   - raw だけを書くワークフロー(`jma-forecast.yml`、`jma-xml.yml`)と Worker の JMA の保存は止めない。カタログに書かないからだ。気象庁の予報は後から取れないので、止めてはいけない。
+   - `gh run list --status in_progress` と `--status queued` が空になるのを待つ。
+2. `basin-migrate.yml` を `plan`、`copy --apply`、`verify` の順で動かす。シークレット `BASIN_URI` / `BASIN_WAREHOUSE` / `BASIN_TOKEN` は、この前に足しておく(P5 では間に合わない)。全テーブル合格まで繰り返す。データは約 1.1 GB なので、1 回で終わる見込み。
+3. 切り替えの PR(P5 を含む)をマージする:既定のカタログを `dlh_basin` にし、restore / backup の段を外す。
+4. ワークフローを戻す(`gh workflow enable`)。
+5. 各パイプラインを 1 回ずつ手で動かして、成功することを確かめる。その後、次の定期実行を確かめる。
+6. JEPX の Worker 起動が、次の 13:20 / 21:20 JST で成功することを確かめる。
+
+書き込みを止める時間は、2〜4 の間。
+
+**切り替えの前に、1 テーブルだけで予行する(推奨)。** 手元のテストでは、Basin でしか確かめられないことがある。たとえば、複数の追記を 1 つのトランザクションにしたコミット、`purge_table`、大きいテーブルの書き込み時間だ。書き込みを止めている間にここで失敗すると高くつく。そこで、有効にした後、止める前に、小さいテーブル 1 つで `copy --apply --table <ns.name>`、`verify` を動かし、もう一度 `copy --apply` して「飛ばす」になることを確かめる。予行で作ったテーブルは、本番の移行でも検証に合格すればそのまま使われる。各パイプラインは D-7..D-1 を取り直すので、1 日以内なら取りこぼしはない。
+
+### ロールバック
+
+- 切り替えから **30 日間**は、次のものを消さない:`dlh_dev`(SQLite と `latest.db`)、`bronze/` `silver/` `gold/` `metadata/pipeline_run_log/` の旧ファイル。
+- その間、`iceberg-maintenance.yml` は `dlh_dev` に対して動かさない。期限切れと孤児削除で、旧ファイルが消えるのを防ぐためだ。
+- 戻し方:既定のカタログを `dlh_dev` に戻し、restore / backup の段を戻す。そのあと `restore-catalog --force`。
+- 切り替えの後に Basin にだけ書かれた分は、各パイプラインの D-7..D-1 の取り直しで埋まる。7 日を超えて戻すときは、その期間をバックフィルする。
+
+### 後片付け(ロールバック期間の後)
+
+- 旧ファイルを消す。消すのは `bronze/`、`silver/`、`gold/`、`metadata/pipeline_run_log/` の下だけ。`raw/`、`metadata/raw_ingestion_log.parquet`、`__r2_data_catalog/` は消さない。
+- `metadata/catalog_backup/` と `configuration/iceberg/local_catalog/` を消す。
+- 次のコードを消す:`catalog_backup*`、`restore-catalog` / `verify-catalog`、`catalog_backup_hook`、`dlh_dev` の設定。
+- `CLAUDE.md` と `.github/workflows/CLAUDE.md` から、restore / backup / If-Match / BACKUP 関係の規則を消す。
+- 検証用の `voltlake-basin-poc`、そのトークンとシークレット、`tools/basin_poc.py` を片付ける。
+
+## 手順 0(`jp-power-grid-dev` で有効にする前に)
+
+`jp-power-grid-r2-poc` で Data Catalog を有効にし、次の 3 点を確かめる。
+
+- 既存のオブジェクトの数と中身が変わらない。
+- 今の S3 トークンで、`__r2_data_catalog/` の外を読み書きできる。
+- 週次の結合テスト(`uv run nox -s integration`)が通る。
+
+確かめたら無効にする。どれか 1 つでも崩れたら、移行先を新しいバケットに変えて設計し直す。
+
+## 未決
+
+1. **圧縮(compaction)を有効にするか。** 確認 4 で費用を見てから決める。月 10 GB までは無料。
+2. **`dlh_sandbox` も移すか。** 今回は移さない。sandbox は手元だけで使うので、ずれが起きないからだ。
+
+## レビュー指摘
+
+### 第1回 (2026-12-22) — Codex: approved / Status: approved(P1 のみ)
+対象: P1(`table_location()` の REST 分岐)。ゲート: `uv run nox` 全成功(1640 passed)
+
+指摘なし。
+
+未検証(Codex): 実際の Basin の metadata ファイルを DuckDB で読めるか。→ Claude が検証カタログで確かめた。`table_location("dlh_basin_poc", "bronze", "power_usage_hokkaido_daily_summary")` が `…/__r2_data_catalog/<uuid>/<uuid>/metadata/00031-….gz.metadata.json` を返し、`iceberg_scan_relation()` を通した DuckDB の count は 30 行。検証の結果と一致した。
+
+### 第2回 (2026-12-22) — Codex: approved / Status: approved(P2a)
+対象: P2a(`common/iceberg/commit_retry.py` の `retry_commit()`、およびそれで包んだウィンドウ置き換えと実行ログの追記)。第1回(P1)とは別の作業で、差分全体を見てもらった。ゲート: `uv run nox` 全成功(1658 passed)
+
+指摘なし。
+
+未検証(Codex): 実際の Basin で競合したときの動き。PyIceberg の内部の再試行については、Codex がインストール済みのソースで確かめた。Claude は検証の Actions ログ(run 50829468617)で、内部の再試行が 4 回とも出てから `CommitFailedException` になったことを確かめた。
+
+### 第3回 (2026-12-22) — Codex: approved / Status: approved(P2b)
+対象: P2b(`retry_read_then_write()` と bronze 10 モジュールの書き換え)。差分全体を見てもらった。ゲート: `uv run nox` 全成功(1662 passed)。全体を流したあとに lint の指摘が 2 件出た。テストにだけある 2 つのクラス属性を `ClassVar` にして直し、bronze のテスト 116 件が通ることを確かめた。
+
+指摘なし。
+
+未検証: 実際の Basin で bronze どうしが競合したときの動き。SQLite のカタログを使ったテストで、「確認と追記の間に別の書き手が同じ日を入れた → やり直しで確認し直し、何も追記しない」ことは確かめた。
+
+### 第4回 (2026-12-22) — Codex: changes-requested / Status: changes-requested(P3)
+対象: P3(`dlh_basin` の設定)。ゲート: `uv run nox` 全成功(1668 passed)
+
+| # | 重要度 | 箇所 | 指摘(要約) | 対応 |
+|---|---|---|---|---|
+| 1 | blocking | configuration/iceberg/.pyiceberg.yaml:41 | 手で動かすカタログ管理コマンド(`backup-catalog`、`restore-catalog`、`verify-catalog --repair`)は REST カタログを拒まない。`dlh_basin` を指定すると、空の SQLite DB を本番バケットの `metadata/catalog_backup/dlh_basin/` に上げうる。追加したテストは自動バックアップしか見ていない | 修正:`catalog_backup.require_sql_catalog()` を足した。`backup_catalog_to_warehouse()`、`restore-catalog`、`verify-catalog` の先頭で REST カタログを拒む。`try_backup_catalog()` は REST なら何もせずに戻る。テストは `tests/cli/test_catalog_admin_rest_guard.py`。済(第5回で確認) |
+
+> Adding `dlh_basin` makes it selectable by the existing catalog admin commands, which do not reject REST catalogs. … That could place a backup under `metadata/catalog_backup/dlh_basin/` in the production bucket
+
+### 第5回 (2026-12-22) — Codex: approved / Status: approved(P3)
+対象: 第4回の指摘 1 の修正だけ(再レビュー)。ゲート: `uv run nox` 全成功(1674 passed)
+
+指摘なし。Codex は `backup_catalog`、`restore_catalog`、`check_catalog`、`repair_catalog`、`try_backup_catalog` の呼び出し元を `src/` 全体で調べた。そのうえで、REST カタログをバックアップ、復元、検証、修復できる経路は残っていないとした。
+
+### 第6回 (2026-12-22) — Codex: changes-requested / Status: changes-requested(P4)
+対象: P4(`tools/migrate_to_basin.py`、テスト、`basin-migrate.yml`、`notify-failure.yml`、この設計書)。ゲート: `uv run nox` 全成功(1695 passed)、actionlint 成功
+
+| # | 重要度 | 箇所 | 指摘(要約) | 対応 |
+|---|---|---|---|---|
+| 1 | blocking | tools/migrate_to_basin.py:312 | 移行元が動いていないかをコミットの前に確かめているだけ。確かめた後、コミットまでの間に移行元へ書き込みがあると、古い写しをコミットして `copied` と報告する | 修正:コミットの後にもう一度確かめる。動いていたら、コミットした写しを `purge_target()` で消して失敗にする。前の確認も残す(無駄なコミットを避けるため)。テストは `test_a_source_that_moves_just_before_the_commit_fails_and_is_purged`。済(第7回で確認) |
+
+> If a writer advances the source after this check but before `txn.commit_transaction()`, the script commits a stale copy and reports it as `copied`.
+
+未検証: Basin での実行と予行(Data Catalog の有効化とシークレットが先に要る)。
+
+### 第7回 (2026-12-22) — Codex: approved / Status: approved(P4)
+対象: 第6回の指摘 1 の修正だけ(再レビュー)。ゲート: `uv run nox` 全成功(1696 passed)
+
+指摘なし。コミットの後の確認で移行元の変化を見つけ、写しを消して `failed` と報告すること、テストがその両方を確かめていることを確認した。
+
+未検証: Basin での実行と予行(Data Catalog の有効化とシークレットが先に要る)。
+
+### 第8回 (2026-12-22) — Codex: approved / Status: approved(P6 の前半)
+対象: 孤児ファイルを探す場所をテーブル自身の場所から取る変更(`maintenance.py`、テスト、この設計書)。ゲート: `uv run nox` は audit 以外成功(1702 passed)。audit は Pillow 13.0.0 の勧告 GHSA-rr9w-vmjp-9cg9(修正版なし)で失敗。この変更とは無関係で、main でも同じく落ちる
+
+指摘なし。
+
+未検証: `dlh_dev` 全 88 テーブルでの場所の一致(レビューの外で確認済み)。

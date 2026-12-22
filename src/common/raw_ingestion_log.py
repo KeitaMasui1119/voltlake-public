@@ -289,15 +289,41 @@ def resolve_latest_raw_object_by_snapshot_date(
     calendar date (e.g. OCCTO unit generation) rather than a fiscal year
     (e.g. JEPX spot price).
     """
+    return resolve_latest_raw_objects_by_snapshot_date(
+        client,
+        bucket_name,
+        dataset,
+        snapshot_date,
+        snapshot_date,
+        require_unprocessed=require_unprocessed,
+        log_key=log_key,
+    )[snapshot_date]
+
+
+def resolve_latest_raw_objects_by_snapshot_date(
+    client: ObjectStorageClient,
+    bucket_name: str,
+    dataset: str,
+    from_date: str,
+    to_date: str,
+    require_unprocessed: bool = True,
+    log_key: str = DEFAULT_INGESTION_LOG_KEY,
+) -> dict[str, str]:
+    """Latest raw object key of each day in ``from_date..to_date`` (ISO dates).
+
+    Days in date order, from one read of the log. A day without a matching
+    snapshot is left out; NoSnapshotFoundError when no day has one.
+    """
     ingestion_log = load_ingestion_log(client, bucket_name, log_key=log_key)
     if ingestion_log.is_empty():
         raise ValueError(
             f"Ingestion log not found or empty: s3://{bucket_name}/{log_key}"
         )
 
+    # ISO dates compare as strings in date order.
     filtered = ingestion_log.filter(
         (pl.col("dataset") == dataset)
-        & (pl.col("snapshot_date") == snapshot_date)
+        & pl.col("snapshot_date").is_between(pl.lit(from_date), pl.lit(to_date))
         & pl.col("is_latest")
     )
 
@@ -306,17 +332,21 @@ def resolve_latest_raw_object_by_snapshot_date(
 
     if filtered.is_empty():
         state_label = "unprocessed latest" if require_unprocessed else "latest"
+        days = from_date if from_date == to_date else f"{from_date}..{to_date}"
         raise NoSnapshotFoundError(
-            f"No {state_label} snapshot found in ingestion log "
-            f"for snapshot_date={snapshot_date}"
+            f"No {state_label} snapshot found in ingestion log for snapshot_date={days}"
         )
 
-    latest = filtered.sort("ingested_at", descending=True).head(1)
-    object_key = latest.item(0, "file_path")
-    if not isinstance(object_key, str) or not object_key:
+    # Sorted by ingested_at, so the newest key of a day is the one kept.
+    latest = dict(
+        filtered.sort("snapshot_date", "ingested_at")
+        .select("snapshot_date", "file_path")
+        .iter_rows()
+    )
+    if not all(isinstance(key, str) and key for key in latest.values()):
         raise ValueError("Invalid file_path in ingestion log")
 
-    return object_key
+    return latest
 
 
 def list_unprocessed_raw_objects(

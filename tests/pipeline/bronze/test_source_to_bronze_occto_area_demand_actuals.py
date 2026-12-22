@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 import polars as pl
@@ -137,6 +138,10 @@ class _Scan:
 
 class FakeTable:
     """A bronze table that is one Arrow table."""
+
+    # Already set, as bronze's first retry_read_then_write() leaves it
+    # (Basin migration P2b): nothing to commit for it here.
+    properties: ClassVar[dict[str, str]] = {"commit.retry.num-retries": "0"}
 
     def __init__(self) -> None:
         text = pa.string()
