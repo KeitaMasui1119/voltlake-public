@@ -44,7 +44,7 @@ from pathlib import Path
 
 from pyiceberg.catalog import Catalog
 
-from common.iceberg.catalog import warehouse_bucket
+from common.iceberg.catalog import is_sql_catalog, warehouse_bucket
 from common.repo_paths import ICEBERG_CATALOG_DIR
 from common.storage_client import ObjectStorageClient, PreconditionFailedError
 from common.utils import get_logger, get_now_utc
@@ -168,8 +168,22 @@ def backup_catalog(
     return key
 
 
+def require_sql_catalog(catalog_name: str) -> None:
+    """Refuse a REST catalog: it has no SQLite DB to back up, restore or verify.
+
+    dlh_basin (Basin Catalog) shares the production bucket, so a backup of it
+    would upload an empty DB there (docs/design/basin-catalog-migration.md, P3).
+    """
+    if not is_sql_catalog(catalog_name):
+        raise ValueError(
+            f"'{catalog_name}' is a REST catalog: there is no catalog DB to "
+            "back up, restore or verify; the service keeps the catalog"
+        )
+
+
 def backup_catalog_to_warehouse(catalog_name: str) -> str:
     """Back up a catalog to its own warehouse bucket; returns the timestamped key."""
+    require_sql_catalog(catalog_name)
     bucket = warehouse_bucket(catalog_name, os.environ)
     return backup_catalog(ObjectStorageClient(), bucket, catalog_name)
 
@@ -183,7 +197,11 @@ def try_backup_catalog(catalog_name: str, after: str) -> str | None:
     record_pipeline_run() follows for the run log. The exception is
     CatalogBackupConflictError, which is raised: it means latest.db moved on
     under this machine, and the caller must stop and recover, not carry on.
+    A REST catalog has nothing to back up and is skipped.
     """
+    if not is_sql_catalog(catalog_name):
+        logger.info("Catalog '%s' is a REST catalog; no backup to take", catalog_name)
+        return None
     try:
         key = backup_catalog_to_warehouse(catalog_name)
     except CatalogBackupConflictError:
