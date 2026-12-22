@@ -67,13 +67,25 @@ JOIN {base_relation} b
 """
 
 
+def _percentile(fraction: float) -> str:
+    """The exact percentile of ``area_price``, cut to three decimal places.
+
+    ``quantile_cont`` interpolates through a float, so on the column's own
+    scale an exact 9.930 came out as 9.929 (DuckDB 2.0.1, and less often
+    1.4.5). It is taken on a wider scale, rounded to six places to drop that
+    error, and only then cut. Prices are never negative, so ``floor`` cuts.
+    """
+    wide = f"quantile_cont(CAST(area_price AS DECIMAL(32, 9)), {fraction})"
+    return f"CAST(floor(CAST({wide} AS DECIMAL(32, 6)) * 1000) / 1000 AS {PRICE_TYPE})"
+
+
 def price_aggregates() -> str:
     """Build the price statistics both roll-ups share."""
     return f"""
     CAST(avg(area_price) AS {PRICE_TYPE}) AS avg_price,
     CAST(median(area_price) AS {PRICE_TYPE}) AS median_price,
-    CAST(quantile_cont(area_price, 0.05) AS {PRICE_TYPE}) AS p05_price,
-    CAST(quantile_cont(area_price, 0.95) AS {PRICE_TYPE}) AS p95_price,
+    {_percentile(0.05)} AS p05_price,
+    {_percentile(0.95)} AS p95_price,
     CAST(avg(system_price) AS {PRICE_TYPE}) AS avg_system_price,
     CAST(avg(spread) AS {PRICE_TYPE}) AS avg_spread"""
 

@@ -238,7 +238,7 @@ from common.duckdb_utils import create_duckdb_connection
 conn = create_duckdb_connection()
 rows = conn.execute(
     "SELECT count(*) FROM iceberg_scan('s3://jp-power-grid-dev/silver/jepx_spot_price_base')"
-).fetchone()
+).fetchall()
 ```
 
 Tests must build their connection through the same helper, never
