@@ -1,6 +1,6 @@
 # Basin Catalog への本移行(移行スクリプトと切り替え手順)
 
-Status: draft(P1、P2a、P2b、P3 は approved、2026-12-22 第1〜5回レビュー。P4 は approved(第6〜7回)、実装済み・未実行。それ以外は 2026-12-22 時点で設計のみ。設計のみ。実装は Basin Catalog 検証の go 判定の後。go の条件は確認項目 4(費用、12/28 以降)と 7(サービス側の保守、12/24 以降)の合格)
+Status: draft(P1、P2a、P2b、P3 は approved、2026-12-22 第1〜5回レビュー。P4 は approved(第6〜7回)、実装済み・未実行。P6 は前半だけ approved(第8回)。それ以外は 2026-12-22 時点で設計のみ。設計のみ。実装は Basin Catalog 検証の go 判定の後。go の条件は確認項目 4(費用、12/28 以降)と 7(サービス側の保守、12/24 以降)の合格)
 
 関連: `docs/design/basin-catalog-poc.md`(検証の設計と結果)、`docs/design/iceberg-maintenance.md`、`.github/workflows/CLAUDE.md`(カタログの restore / backup)。
 
@@ -44,7 +44,7 @@ Status: draft(P1、P2a、P2b、P3 は approved、2026-12-22 第1〜5回レビュ
 | P4 | 移行スクリプト `tools/migrate_to_basin.py` とワークフロー `basin-migrate.yml` | 下の「移行スクリプト」。**実装(2026-12-22):** 下の設計どおり。加えて次の安全策を入れた。起動時に、移行元が SQL、移行先が REST、両者が同じバケットであることを確かめる(`require_migration_pair()`)。`purge_table` を呼ぶ関数(`purge_target()`)は、呼び出し側が何を確かめたかによらず、SqlCatalog を渡されたら拒む。消せば本番のデータファイルが消えるからだ。移行元は、DuckDB でも PyIceberg でも、カタログが指す metadata ファイルから読む。パスから版を推測すると、12/19〜21 のようにカタログより先に進んだ metadata を読みうるからだ。パーティションとソート順は、列名と変換で比べる。移行先ではフィールド ID が振り直されるので、ID では比べられない。`plan` の大きさは、今のスナップショットのファイルから数える。プレフィックスを数えると、期限切れの古いファイルも入るからだ。ワークフローの入力は action、table(空白区切りで複数可)、apply。`restore-catalog --force` は `backs_up_catalog=False` なので、移行の実行は `latest.db` を上げない。レポートは成果物として 90 日残す。**まだ動かしていない。** 動かすには、`jp-power-grid-dev` で Data Catalog を有効にし、GitHub シークレット `BASIN_URI` / `BASIN_WAREHOUSE` / `BASIN_TOKEN` を足す必要がある |
 | 切替 | 書き込みを止め、移行、検証、切り替え | 下の「切り替え手順」 |
 | P5 | restore / backup の段を外す | 切り替えと同じ PR。対象は、restore / backup を持つ 7 本(hjks、jepx、jma、occto、power-usage、supply-demand の各パイプラインと iceberg-maintenance)。`dlh-dev-catalog` の `concurrency` は残す。カタログの整合のためではなく、同時コミットの競合を減らすため |
-| P6 | Iceberg の保守を Basin に合わせる | 確認 7 の結果しだい。Basin の期限切れが働くなら、`iceberg-maintenance.yml` の期限切れの段は外す。孤児ファイルの削除は Basin の自動保守に含まれない(文書に「スナップショットに参照されたことのないファイルは消えない」とある)ので、今の `find_orphan_data_files()` を P1 の場所の取り方で残す |
+| P6 | Iceberg の保守を Basin に合わせる | 確認 7 の結果しだい。Basin の期限切れが働くなら、`iceberg-maintenance.yml` の期限切れの段は外す。孤児ファイルの削除は Basin の自動保守に含まれない(文書に「スナップショットに参照されたことのないファイルは消えない」とある)ので、今の `find_orphan_data_files()` を P1 の場所の取り方で残す。**実装(2026-12-22、前半だけ):** 孤児ファイルを探す場所を、テーブル名から組み立てた `<ns>/<table>/data/` から、テーブル自身の場所(`write.data.path`、なければ `<location>/data`)に変えた。これは切り替えの前に必要だった。名前から組み立てたままだと、切り替えの後に `dlh_basin` で保守を動かしたとき、`bronze/<table>/data/` にある `dlh_dev` の旧ファイルを数えてしまう。Basin のテーブルはそれを 1 つも参照していないので、全部が孤児として消える。それはロールバック先そのものだ。場所が、削除対象のバケットの外、または 3 階層より浅い(1 テーブルに絞れない)場合は拒む。`dlh_dev` の全 88 テーブルで、新しい場所が今の場所と一致することを確かめた(2026-12-22、読むだけ)。SQL カタログでの動きは変わらない。**残り(確認 7 の後):** Basin の期限切れが働くなら、`iceberg-maintenance.yml` から期限切れを外し、孤児の削除だけにする。保守を `dlh_basin` に向けるのは P5 で、restore / backup を外すのと一緒に行う |
 
 ### 移行スクリプト `tools/migrate_to_basin.py`
 
@@ -196,3 +196,10 @@ argparse のサブコマンドで作る。既定は読むだけで、書くの�
 指摘なし。コミットの後の確認で移行元の変化を見つけ、写しを消して `failed` と報告すること、テストがその両方を確かめていることを確認した。
 
 未検証: Basin での実行と予行(Data Catalog の有効化とシークレットが先に要る)。
+
+### 第8回 (2026-12-22) — Codex: approved / Status: approved(P6 の前半)
+対象: 孤児ファイルを探す場所をテーブル自身の場所から取る変更(`maintenance.py`、テスト、この設計書)。ゲート: `uv run nox` は audit 以外成功(1702 passed)。audit は Pillow 13.0.0 の勧告 GHSA-rr9w-vmjp-9cg9(修正版なし)で失敗。この変更とは無関係で、main でも同じく落ちる
+
+指摘なし。
+
+未検証: `dlh_dev` 全 88 テーブルでの場所の一致(レビューの外で確認済み)。

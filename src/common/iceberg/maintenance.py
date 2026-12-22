@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
 
 from pyiceberg.catalog import Catalog
 from pyiceberg.table import Table
@@ -86,6 +87,40 @@ def expire_old_snapshots(
     return expired
 
 
+# The shallowest data folder a table can own: <namespace>/<table>/data/ in the
+# SQLite catalog, __r2_data_catalog/<uuid>/<uuid>/data/ in Basin. Anything
+# shallower would list files that belong to other tables too.
+_MIN_PREFIX_DEPTH = 3
+
+
+def _data_prefix(table: Table, bucket_name: str) -> str:
+    """The object-key prefix of the table's own data files, from its metadata.
+
+    Taken from the table (write.data.path, else <location>/data), never built
+    from its name: a REST catalog (Basin) puts a table under
+    __r2_data_catalog/<uuid>/<uuid>/, and the name-built prefix would list the
+    SQLite catalog's old copy of the table -- none of it referenced by the new
+    table, so all of it would be deleted as orphans
+    (docs/design/basin-catalog-migration.md, P6). A location this cannot scope
+    to one table in ``bucket_name`` is refused.
+    """
+    data_path = table.properties.get("write.data.path") or (
+        f"{table.location().rstrip('/')}/data"
+    )
+    parsed = urlparse(data_path)
+    folders = [part for part in parsed.path.split("/") if part]
+    if (
+        parsed.scheme not in ("s3", "s3a")
+        or parsed.netloc != bucket_name
+        or len(folders) < _MIN_PREFIX_DEPTH
+    ):
+        raise ValueError(
+            f"Cannot scope the data files of a table at {data_path!r} "
+            f"to one table in bucket '{bucket_name}'; refusing to list them"
+        )
+    return "/".join(folders) + "/"
+
+
 def find_orphan_data_files(
     catalog: Catalog,
     identifier: str,
@@ -94,8 +129,8 @@ def find_orphan_data_files(
     excluding_snapshot_ids: Collection[int] = (),
     grace_period: timedelta = ORPHAN_GRACE_PERIOD,
 ) -> list[str]:
-    """Return object keys under the table's data/ prefix that no surviving
-    snapshot references.
+    """Return object keys under the table's data folder that no surviving
+    snapshot references. The folder comes from the table's own location.
 
     ``excluding_snapshot_ids`` treats those snapshots as already expired, so a
     dry run can count the orphans an expiry would create before committing it.
@@ -117,8 +152,7 @@ def find_orphan_data_files(
         files = table.inspect.data_files(snapshot_id=snapshot.snapshot_id).to_pylist()
         referenced.update(entry["file_path"] for entry in files)
 
-    namespace, table_name = identifier.split(".", 1)
-    prefix = f"{namespace}/{table_name}/data/"
+    prefix = _data_prefix(table, bucket_name)
     paginator = client.s3.get_paginator("list_objects_v2")
 
     young_after = datetime.now(UTC) - grace_period
