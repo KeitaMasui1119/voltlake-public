@@ -1,8 +1,7 @@
 """CLI entry point. Thin orchestration only -- see CLAUDE.md.
 
 Builds the argparse parser from the command registry (src/cli/) and
-dispatches to the matching handler. See docs/tasks/refactaring_20260817.md
-for the extraction history of this module.
+dispatches to the matching handler.
 """
 
 import argparse

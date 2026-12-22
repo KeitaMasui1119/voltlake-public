@@ -1,8 +1,7 @@
 """Unit tests for the shared DuckDB connection helper.
 
-Extracted from bronze_to_silver_jepx_spot_price.py (Phase 4 Step 4-0 of
-docs/tasks/plan_occto_pipeline.md) so both JEPX and OCCTO's bronze-to-silver
-modules can share the same S3/Iceberg extension setup.
+Extracted from bronze_to_silver_jepx_spot_price.py so both JEPX and OCCTO's
+bronze-to-silver modules can share the same S3/Iceberg extension setup.
 """
 
 from __future__ import annotations

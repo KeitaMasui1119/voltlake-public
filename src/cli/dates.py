@@ -2,8 +2,7 @@
 
 Consolidates the date.fromisoformat() + parser.error() pattern that used to
 be repeated 21 times, and the --from-date/--to-date/--target-date range
-resolution repeated 3 times, across src/main.py. See
-docs/tasks/refactaring_20260817.md section 2.4.
+resolution repeated 3 times, across src/main.py.
 """
 
 from __future__ import annotations

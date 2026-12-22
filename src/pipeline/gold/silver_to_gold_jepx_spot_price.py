@@ -35,7 +35,7 @@ cell held. ``avg_price`` can be rolled up as
 ``sum(avg_price * observation_count) / sum(observation_count)``; the median
 and percentiles cannot be rolled up at all, which is inherent to quantiles.
 
-See docs/tasks/plan_jepx_gold.md for the surrounding plan.
+See docs/design/jepx-gold.md for the design decisions.
 """
 
 from __future__ import annotations

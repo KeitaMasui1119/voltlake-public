@@ -155,7 +155,7 @@ Rules the table follows:
 
 - **Bronze is not partitioned.** It is append-only and read by window (`target_date`), and Iceberg's column statistics skip files outside the window. Partition a bronze table only when a measured read needs it.
 - **Silver and Gold are partitioned by the column their write window is cut on**, so a replace touches only the partitions inside the window and its cost follows the new data, not the accumulated history.
-- **The transform follows the volume.** `year` is enough where a year is a few hundred thousand rows or less (JEPX, the hourly and 30-minute tables, daily summaries). OCCTO silver is unpivoted to about 26 million rows a year, so with `year` every daily run would rewrite the whole year's files; `day(target_date)` keeps a daily run to one partition. Details: `docs/tasks/plan_occto_pipeline.md` Phase 1 and Phase 4-6.
+- **The transform follows the volume.** `year` is enough where a year is a few hundred thousand rows or less (JEPX, the hourly and 30-minute tables, daily summaries). OCCTO silver is unpivoted to about 8 million rows a year, so with `year` every daily run would rewrite the whole year's files; `day(target_date)` keeps a daily run to one partition. Details: `docs/design/occto-unit-generation.md`.
 - **Do not add the area to the partition** where tables are queried across areas more often than within one; column statistics handle the filter.
 
 The partition spec is declared in the schema CSV (`partition_transform`) and applied when a table is created. See Evolution Policy for changing it afterwards.

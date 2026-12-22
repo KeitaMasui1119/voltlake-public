@@ -83,9 +83,9 @@ Define namespace, primary keys, and partition design for all tables across layer
 
 | Layer  | Partition Column | Transform | Reason           |
 |--------|-----------------|-----------|------------------|
-| Silver | target_date     | Day       | long化により年間約2,600万行規模になるため、日次実行が1パーティションのみを置換できるよう`day`単位にする（`year`だと日次実行のたびに年間ファイル全体を書き換えてしまう） |
+| Silver | target_date     | Day       | long化により年間約826万行規模になるため、日次実行が1パーティションのみを置換できるよう`day`単位にする（`year`だと日次実行のたびに年間ファイル全体を書き換えてしまう） |
 
-Bronzeは全列string・横持ち48コマのまま保持し、Silverへの変換（unpivot・型付け・`time_code`導出）はPython + DuckDB + PyIcebergで行う（dbtは使わない）。詳細は`docs/tasks/plan_occto_pipeline.md`を参照。
+Bronzeは全列string・横持ち48コマのまま保持し、Silverへの変換（unpivot・型付け・`time_code`導出）はPython + DuckDB + PyIcebergで行う（dbtは使わない）。詳細は`docs/design/occto-unit-generation.md`を参照。
 
 ---
 
@@ -279,7 +279,7 @@ Silver の値は `demand_mwh`（double、1 時間の電力消費量）。公表�
 ### 4. Weather Forecast
 
 **Source**: 気象庁 防災情報 forecast JSON（`/bosai/forecast/data/forecast/<office>.json`）、
-電力エリアごとに代表官署1つ（10官署）。設計の詳細は `docs/plan_jma_weather_forecast.md`。
+電力エリアごとに代表官署1つ（10官署）。設計の詳細は `docs/design/jma-forecast.md`。
 
 | Layer  | Table Name              |
 |--------|------------------------|
@@ -318,7 +318,7 @@ Silver の値は `demand_mwh`（double、1 時間の電力消費量）。公表�
 | silver.jma_area_mapping | area_name | エリア ↔ 官署・代表 class10・代表アメダス（10 行） |
 
 > 気象庁の官署・地域コードと JEPX エリアの対応は Python の定数（`JMA_OFFICES`）とスキーマ CSV で
-> 管理する（dbt seed ではない。plan の確定済み判断）。
+> 管理する（dbt seed ではない）。
 
 **Partition Design**
 
@@ -413,7 +413,7 @@ Silver層から参照するマッピングテーブル。
 - [x] ~~気象庁APIの地域コード体系を確認する~~ →
       確認済み。電力 10 エリアごとに代表官署・代表 class10・代表アメダス地点を決めた
       （`JMA_OFFICES`、[4](#4-weather-forecast)参照）。短期と週間で class10 の粒度が違う等の罠は
-      `docs/plan_jma_weather_forecast.md` Phase 0 に記録している。
+      `docs/design/jma-forecast.md` に記録している。
 - [ ] 株価インデックスの対象ティッカーを確定する
 - [x] ~~OCCTOのplant_idとplant_numberの一意性を確認する~~ →
       実データ（1日・全国471レコード）で`(power_plant_code, unit_name, target_date)`の重複ゼロを確認し、

@@ -4,8 +4,8 @@ The repository's first JSON source. Each snapshot is flattened into one row
 per value -- (block, series, area, element, time step) -- with every column a
 string, so the table's shape does not depend on how many time steps an
 issuance has (it changes with the issuance time: trap 4 in
-docs/plan_jma_weather_forecast.md) or on which elements JMA sends. Silver
-(Phase 3) pivots and types it.
+docs/design/jma-forecast.md) or on which elements JMA sends. Silver
+pivots and types it.
 
 One run loads every snapshot the ingestion log still lists as pending, in one
 Iceberg append, and then marks them all processed in one log rewrite. A run

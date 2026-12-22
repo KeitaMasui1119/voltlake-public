@@ -9,7 +9,7 @@
 - **重要度**: 低。公開済みの日のファイルは残るので、取り逃しても後から取り直せる。失うのは Silver の鮮度だけ
 - **稼働状況**: 稼働中(dev)。毎日、GitHub Actions の `schedule` で動く
 - **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`)。prd は未構築
-- **設計書**: `docs/design/occto-scheduled-pipeline.md`、`docs/tasks/plan_occto_pipeline.md`、`docs/architecture/pl_jepx_spot_price_design.md`(オーケストレーターの作りは JEPX と同じ)
+- **設計書**: `docs/design/occto-scheduled-pipeline.md`、`docs/design/occto-unit-generation.md`、`docs/architecture/pl_jepx_spot_price_design.md`(オーケストレーターの作りは JEPX と同じ)
 
 ## 2. 処理フロー図
 
@@ -32,7 +32,7 @@ flowchart LR
 | Silver | Bronze | `silver.occto_unit_generation_actuals`(型付き、long) | 発電所コード × ユニット名 × 対象日 × コマ(1 ユニット・1 日で 48 行)。対象日の日単位でパーティション | 対象日の範囲を物理的に置き換える(`upsert` は使わない)。検証で落ちた行は書かず、件数をログに出す | `ingest-occto-bronze-to-silver` |
 
 - **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/occto_unit_generation_actuals/`
-- **日量(`daily_amount`)**: Silver には入れない。計画では、48 コマの合計との突き合わせに使う品質チェック専用の値としていた(実装の有無は未確認)
+- **日量(`daily_amount`)**: Silver には入れない。48 コマの合計との突き合わせに使い、合わない行は警告を出すだけで落とさない
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に、どのファイルを取得し Bronze に入れたかを記録する。書き込みは条件付き書き込みの再試行ループを通る
 - **実行の記録**: `metadata.pipeline_run_log` に各ステップの結果が残り、`execution_id` で 1 回の実行をたどれる
 - **カタログ**: SQLite のカタログ DB は git 管理外のローカル状態。Actions は実行の最初に `restore-catalog` で復元し、最後に `backup-catalog` で `metadata/catalog_backup/dlh_dev/` へ書き戻す
@@ -82,6 +82,6 @@ JEPX と違い、OCCTO には Gold のチェックがない。Silver の行数�
 
 ## 8. 関連
 
-- **設計書**: `docs/design/occto-scheduled-pipeline.md`、`docs/tasks/plan_occto_pipeline.md`
+- **設計書**: `docs/design/occto-scheduled-pipeline.md`、`docs/design/occto-unit-generation.md`
 - **アーキテクチャ文書**: `docs/architecture/pl_jepx_spot_price_design.md`、`docs/architecture/replay_strategy.md`
 - **Issue**: #156、#161

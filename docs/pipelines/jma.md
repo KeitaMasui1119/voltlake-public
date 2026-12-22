@@ -12,7 +12,7 @@
 - **重要度**: 高。予報 JSON は最新の発表しか返さず、アーカイブが無い。取り逃した発表は、XML フィードが約 7 日分を保持している間だけ取り戻せる(気象庁はこの保存を約束していない)。他の取得元(JEPX、OCCTO、でんき予報)は、公開済みのファイルが残るので取り直せる
 - **稼働状況**: Raw は稼働中(dev)。Bronze と Silver は、毎日 19:20 JST 目安に `schedule` で動く(手動起動も可)
 - **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`)。prd は未構築
-- **設計書**: `docs/architecture/pl_jma_weather_forecast_design.md`、`docs/design/jma-worker-raw-scrape.md`、`docs/design/jma-xml-feed.md`、`docs/plan_jma_weather_forecast.md`
+- **設計書**: `docs/architecture/pl_jma_weather_forecast_design.md`、`docs/design/jma-worker-raw-scrape.md`、`docs/design/jma-xml-feed.md`、`docs/design/jma-forecast.md`
 
 ## 2. 処理フロー図
 
@@ -92,7 +92,7 @@ Bronze の取り込みが 1 つでも失敗すると、Silver は作らずスキ
 
 ## 8. 関連
 
-- **設計書**: `docs/design/jma-worker-raw-scrape.md`、`docs/design/jma-xml-feed.md`、`docs/plan_jma_weather_forecast.md`
+- **設計書**: `docs/design/jma-worker-raw-scrape.md`、`docs/design/jma-xml-feed.md`、`docs/design/jma-forecast.md`
 - **アーキテクチャ文書**: `docs/architecture/pl_jma_weather_forecast_design.md`、`docs/architecture/replay_strategy.md`
 - **Worker**: `infra/cloudflare/jma-dispatch/README.md`
 - **Issue**: #161、#179、#203、#207、#225

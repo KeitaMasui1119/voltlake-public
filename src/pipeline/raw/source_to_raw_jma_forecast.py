@@ -58,7 +58,7 @@ class JMAOffice:
 # One office per power area, chosen as the one covering the area's largest
 # demand centre. area_name is JEPX's spelling -- lowercase, cut from its
 # area_price_<area> column names -- because silver joins to JEPX on it. JEPX
-# has no Okinawa price. See docs/plan_jma_weather_forecast.md.
+# has no Okinawa price. See docs/design/jma-forecast.md.
 JMA_OFFICES: tuple[JMAOffice, ...] = (
     JMAOffice("hokkaido", "016000", "札幌管区気象台", "016010", "14163", "札幌"),
     JMAOffice("tohoku", "040000", "仙台管区気象台", "040010", "34392", "仙台"),

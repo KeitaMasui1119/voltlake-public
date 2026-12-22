@@ -1,10 +1,9 @@
 """Unit tests for the shared window-replace write helpers.
 
-Extracted from bronze_to_silver_jepx_spot_price.py (Phase 4 Step 4-7 of
-docs/tasks/plan_occto_pipeline.md): write_window_replace(), ensure_unique_keys()
-and the overwrite-filter column_bound() helper have nothing JEPX-specific in
-them, so OCCTO's bronze-to-silver reuses them instead of duplicating the
-window-replace logic.
+Extracted from bronze_to_silver_jepx_spot_price.py: write_window_replace(),
+ensure_unique_keys() and the overwrite-filter column_bound() helper have nothing
+JEPX-specific in them, so OCCTO's bronze-to-silver reuses them instead of
+duplicating the window-replace logic.
 """
 
 from __future__ import annotations
