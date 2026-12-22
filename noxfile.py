@@ -46,7 +46,9 @@ COVERAGE_FLOOR = "71"
 # issue in a comment beside the ID. Each is passed as --ignore-until-fixed, never
 # --ignore: the entry stops applying by itself the day a fix ships, so the
 # audit goes red again until uv.lock is upgraded and the entry is removed.
-AUDIT_IGNORE_UNTIL_FIXED: tuple[str, ...] = ()
+AUDIT_IGNORE_UNTIL_FIXED: tuple[str, ...] = (
+    "GHSA-rr9w-vmjp-9cg9",  # Pillow ImageMath, no fix yet (issue #34)
+)
 
 
 @nox.session

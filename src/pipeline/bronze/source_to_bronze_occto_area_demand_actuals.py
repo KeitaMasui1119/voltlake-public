@@ -25,8 +25,10 @@ import io
 import logging
 
 import polars as pl
+from pyiceberg.table import Table
 
 from common.iceberg.catalog import get_catalog, provision_table
+from common.iceberg.commit_retry import retry_read_then_write
 from common.polars_utils import add_metadata
 from common.raw_ingestion_log import (
     list_unprocessed_raw_objects,
@@ -162,7 +164,6 @@ def run_source_to_bronze_occto_area_demand_actuals(
 
     catalog = get_catalog(catalog_name)
     provision_table(catalog, TABLE_IDENTIFIER, schema_path or default_schema_path())
-    table = catalog.load_table(TABLE_IDENTIFIER)
     appended = 0
     done: list[str] = []
     try:
@@ -179,21 +180,33 @@ def run_source_to_bronze_occto_area_demand_actuals(
                 done.append(key)
                 continue
 
-            rows = rows_changed_since_latest(
-                parsed,
-                _existing_rows(table, parsed),
-                key_columns=KEY_COLUMNS,
-                value_columns=VALUE_COLUMN_NAMES,
-            )
-            if not rows.is_empty():
-                appended += _append(table, rows, key, execution_id)
-            logger.info(
-                "Ingested %d of %d rows into %s from %s",
-                rows.height,
-                parsed.height,
-                TABLE_IDENTIFIER,
-                key,
-            )
+            def ingest(
+                table: Table, key: str = key, parsed: pl.DataFrame = parsed
+            ) -> int:
+                # The diff and the append share one fresh table, so a retry
+                # after a lost race leaves out rows another writer added
+                # (Basin P2b).
+                rows = rows_changed_since_latest(
+                    parsed,
+                    _existing_rows(table, parsed),
+                    key_columns=KEY_COLUMNS,
+                    value_columns=VALUE_COLUMN_NAMES,
+                )
+                written = (
+                    _append(table, rows, key, execution_id)
+                    if not rows.is_empty()
+                    else 0
+                )
+                logger.info(
+                    "Ingested %d of %d rows into %s from %s",
+                    rows.height,
+                    parsed.height,
+                    TABLE_IDENTIFIER,
+                    key,
+                )
+                return written
+
+            appended += retry_read_then_write(catalog, TABLE_IDENTIFIER, ingest)
             done.append(key)
     finally:
         # Even when a later snapshot fails: the ones already appended are done.

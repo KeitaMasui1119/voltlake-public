@@ -45,3 +45,7 @@ configuration/iceberg/catalog/
 # them here; they stay local (docs/analysis/jepx/README.md, stage 3).
 docs/analysis/jepx/img/9_net_load.png
 docs/analysis/jepx/img/10_solar_floor.png
+
+# Wrangler's local cache, created when `npx wrangler` runs from the repo root
+# (the Basin Catalog setup, docs/design/basin-catalog-poc.md).
+.wrangler/

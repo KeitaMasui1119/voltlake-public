@@ -2,9 +2,12 @@ name: Notify failure
 
 # Posts to Slack (#voltlake-alerts) when one of the workflows below finishes
 # failed, so a broken pipeline is seen the same day rather than when its data
-# turns out stale. Layer 1 of the notification plan; a freshness check from the
-# Cloudflare Worker (a run GitHub never started sends no failure) and the
-# Worker's own errors are separate follow-ups.
+# turns out stale. The message names the failed job and step, up to three
+# error lines from its log and, for known causes, what usually fixes them
+# (tools/notify_failure_message.py, tests/tools/test_notify_failure_message.py).
+# Layer 1 of the notification plan; the Cloudflare Worker's daily freshness
+# check (a run GitHub never started sends no failure) and its own errors are
+# layers 2 and 3 (infra/cloudflare/jma-dispatch/README.md, "Slack alerts").
 #
 # The webhook URL is the repository secret SLACK_WEBHOOK_URL. Without it the
 # job warns and succeeds, so a fork or a fresh clone does not fail here.
@@ -21,6 +24,9 @@ on:
     # tests/test_notify_failure_workflow.py fails until it is.
     workflows:
       - Audit
+      - Basin migrate
+      - Basin PoC
+      - Deploy Worker
       - HJKS pipeline
       - Iceberg maintenance
       - Integration
@@ -35,21 +41,66 @@ on:
     types: [completed]
   workflow_dispatch:
 
-# Needs no token: everything it posts comes from the event payload.
-permissions: {}
+# actions: read lets the job list the failed run's jobs and download their
+# logs, so the notice can say which step failed and why
+# (tools/notify_failure_message.py). contents: read is for the checkout of
+# that one script.
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   notify:
-    # `cancelled` is left out on purpose: the dlh-dev-catalog concurrency group
-    # keeps one pending run and cancels the one it replaces, which is expected.
-    # A skipped job is not billed, so successful runs cost no Actions minutes.
+    # `cancelled` is in the list because a job killed at its timeout-minutes
+    # ends `cancelled`, not `timed_out` (the 2026-12-20 Iceberg maintenance run
+    # did, and nothing was posted). The dlh-dev-catalog concurrency group also
+    # cancels the pending run it replaces; such a run never started a job, and
+    # the script prints nothing for it, so nothing is posted. A skipped job is
+    # not billed, so successful runs cost no Actions minutes.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+      contains(fromJSON('["failure", "timed_out", "startup_failure", "cancelled"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Require the webhook secret
+        id: secret
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "::warning::SLACK_WEBHOOK_URL is not set; no Slack notice sent."
+            echo "set=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.secret.outputs.set == 'true'
+        with:
+          sparse-checkout: tools/notify_failure_message.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Fetch the failed jobs and their logs
+        # Best effort: without them the notice is the short one.
+        if: steps.secret.outputs.set == 'true' && github.event_name == 'workflow_run'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          dir="$RUNNER_TEMP/notify"
+          mkdir -p "$dir/logs"
+          gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" > "$dir/jobs.json"
+          # The first two failed jobs are all the message shows.
+          jq -r '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | .id' "$dir/jobs.json" \
+            | head -n 2 \
+            | while read -r job_id; do
+                gh api "repos/$REPO/actions/jobs/$job_id/logs" > "$dir/logs/$job_id.txt" || rm -f "$dir/logs/$job_id.txt"
+              done
       - name: Post to Slack
+        if: steps.secret.outputs.set == 'true'
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           EVENT_NAME: ${{ github.event_name }}
@@ -64,23 +115,13 @@ jobs:
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           THIS_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ -z "$SLACK_WEBHOOK_URL" ]; then
-            echo "::warning::SLACK_WEBHOOK_URL is not set; no Slack notice sent."
+          dir="$RUNNER_TEMP/notify"
+          # -I: the logs are data and the script needs nothing from this
+          # directory but itself.
+          text="$(python3 -I tools/notify_failure_message.py --jobs "$dir/jobs.json" --logs-dir "$dir/logs")"
+          if [ -z "$text" ]; then
+            echo "Nothing to post (a run cancelled before any job started)."
             exit 0
-          fi
-
-          # Slack mrkdwn treats & < > as markup.
-          esc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
-
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            text=":white_check_mark: voltlake-public の失敗通知のテストです (<${THIS_RUN_URL}|run>)"
-          else
-            started="$(TZ=Asia/Tokyo date -d "$STARTED_AT" '+%Y-%m-%d %H:%M JST' 2>/dev/null || echo "$STARTED_AT")"
-            attempt=""
-            if [ "${RUN_ATTEMPT:-1}" != "1" ]; then attempt=" (attempt ${RUN_ATTEMPT})"; fi
-            text=":rotating_light: *$(esc "$WORKFLOW_NAME")* が ${CONCLUSION} で終了${attempt}
-          開始: ${started} / ブランチ: $(esc "$HEAD_BRANCH") / 起動: $(esc "$TRIGGER")
-          <${RUN_URL}|runを開く>"
           fi
 
           payload="$(jq -n --arg text "$text" '{text: $text}')"

@@ -20,14 +20,18 @@ class _Recorder:
         self.orphan_calls: list[dict[str, object]] = []
         self.deleted: list[list[str]] = []
         self.backups: list[str] = []
+        self.table_backups: list[str] = []
+        self.events: list[str] = []
 
     def expire(self, catalog, identifier, older_than, dry_run=False):
+        self.events.append(f"expire {identifier}")
         self.expire_calls.append(
             {"identifier": identifier, "older_than": older_than, "dry_run": dry_run}
         )
         return [1, 2]
 
     def find(self, catalog, identifier, client, bucket, excluding_snapshot_ids=()):
+        self.events.append(f"find {identifier}")
         self.orphan_calls.append(
             {"identifier": identifier, "excluding": set(excluding_snapshot_ids)}
         )
@@ -35,6 +39,10 @@ class _Recorder:
 
     def backup(self, catalog_name, after=None):
         self.backups.append(catalog_name)
+
+    def table_backup(self, catalog_name, after=None):
+        self.events.append("backup")
+        self.table_backups.append(catalog_name)
 
     def delete(self, client, bucket, keys):
         self.deleted.append(list(keys))
@@ -52,6 +60,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
     # main() backs the catalog up after a successful command; never let a test
     # upload this machine's catalog DB to the bucket.
     monkeypatch.setattr(catalog_backup_hook, "try_backup_catalog", rec.backup)
+    monkeypatch.setattr(silver_admin, "try_backup_catalog", rec.table_backup)
     return rec
 
 
@@ -203,3 +212,41 @@ def test_the_catalog_is_backed_up_once_after_a_delete_run(
 
     # Assert
     assert recorder.backups == ["dlh_dev"]
+
+
+def test_a_delete_run_backs_up_after_each_expiry_before_the_orphan_scan(
+    monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
+) -> None:
+    # Arrange / Act
+    _run(monkeypatch, "expire-snapshots", "--layer", "gold", "--delete")
+
+    # Assert: every table's expiry is backed up before its (slow) orphan scan,
+    # so a run killed mid-scan leaves latest.db in step with storage.
+    assert recorder.table_backups == ["dlh_dev"] * len(recorder.expire_calls)
+    for index, event in enumerate(recorder.events):
+        if event.startswith("expire "):
+            assert recorder.events[index + 1] == "backup"
+            assert recorder.events[index + 2].startswith("find ")
+
+
+def test_a_dry_run_backs_nothing_up_per_table(
+    monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
+) -> None:
+    # Arrange / Act
+    _run(monkeypatch, "expire-snapshots", "--layer", "gold")
+
+    # Assert
+    assert recorder.table_backups == []
+
+
+def test_a_table_with_nothing_expired_is_not_backed_up(
+    monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
+) -> None:
+    # Arrange
+    monkeypatch.setattr(silver_admin, "expire_old_snapshots", lambda *a, **k: [])
+
+    # Act
+    _run(monkeypatch, "expire-snapshots", "--layer", "gold", "--delete")
+
+    # Assert
+    assert recorder.table_backups == []

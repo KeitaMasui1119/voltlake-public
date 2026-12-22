@@ -15,6 +15,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from pyiceberg.exceptions import CommitFailedException
 
 from common.iceberg.schema import build_table_schema
 from orchestration.pipeline_result import (
@@ -27,6 +28,7 @@ from orchestration.pipeline_result import (
 from orchestration.pipeline_run_log import (
     build_run_log_frame,
     build_run_log_write_frame,
+    write_run_log,
 )
 
 # Resolved from this file rather than the repo's usual /workspace literals:
@@ -311,3 +313,60 @@ def test_write_frame_marks_rows_new_because_the_log_is_append_only() -> None:
 
     # Assert
     assert frame["status"].to_list() == ["new"]
+
+
+# ---------------------------------------------------------------------------
+# Write: a commit that lost a race is retried (Basin migration P2)
+# ---------------------------------------------------------------------------
+
+
+class _RunLogTable:
+    def __init__(self) -> None:
+        self.appended: list[int] = []
+        self._refuse = True
+
+    def schema(self) -> object:
+        return build_table_schema(str(RUN_LOG_SCHEMA_PATH))
+
+    def append(self, df: object) -> None:
+        if self._refuse:
+            self._refuse = False
+            raise CommitFailedException("another pipeline committed first")
+        self.appended.append(df.num_rows)  # type: ignore[attr-defined]
+
+
+def test_a_run_log_append_that_lost_a_race_is_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Every pipeline appends to this one table, and record_pipeline_run()
+    # only reports a failure: without the retry the rows would be lost quietly.
+    table = _RunLogTable()
+    loads: list[str] = []
+
+    class _Catalog:
+        def load_table(self, identifier: str) -> _RunLogTable:
+            loads.append(identifier)
+            return table
+
+    monkeypatch.setattr(
+        "orchestration.pipeline_run_log.get_catalog", lambda _name: _Catalog()
+    )
+    monkeypatch.setattr("common.iceberg.commit_retry._BACKOFF_BASE_SECONDS", 0.0)
+
+    written = write_run_log(
+        run_id=RUN_ID,
+        pipeline_name="jepx_spot_price",
+        target_scope="fiscal_year=2026",
+        results=[
+            _timed(
+                PipelineStepResult(
+                    name="bronze_to_silver", status=STATUS_SUCCESS, detail="ok"
+                )
+            )
+        ],
+        catalog_name="scratch",
+    )
+
+    assert written == 1
+    assert table.appended == [1]
+    assert len(loads) == 2

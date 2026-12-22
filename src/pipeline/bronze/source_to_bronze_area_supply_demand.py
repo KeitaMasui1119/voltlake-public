@@ -21,8 +21,10 @@ import io
 import logging
 
 import polars as pl
+from pyiceberg.table import Table
 
 from common.iceberg.catalog import get_catalog
+from common.iceberg.commit_retry import retry_read_then_write
 from common.polars_utils import add_metadata
 from common.raw_ingestion_log import (
     list_unprocessed_raw_objects,
@@ -161,7 +163,7 @@ def run_source_to_bronze_area_supply_demand(
         logger.info("No pending %s snapshot", config.dataset_name)
         return 0
 
-    table = get_catalog(catalog_name).load_table(table_identifier)
+    catalog = get_catalog(catalog_name)
     appended = 0
     done: list[str] = []
     try:
@@ -178,27 +180,35 @@ def run_source_to_bronze_area_supply_demand(
                 done.append(key)
                 continue
 
-            rows = changed_rows(month, _existing_rows(table, month))
-            if not rows.is_empty():
-                frame = add_metadata(
-                    rows.with_columns(
-                        pl.lit(key).alias("source_data"),
-                        pl.lit("new").alias("status"),
-                    ),
-                    execution_id=execution_id,
+            def ingest(
+                table: Table, key: str = key, month: pl.DataFrame = month
+            ) -> int:
+                # The diff and the append share one fresh table, so a retry
+                # after a lost race leaves out rows another writer added
+                # (Basin P2b).
+                rows = changed_rows(month, _existing_rows(table, month))
+                if not rows.is_empty():
+                    frame = add_metadata(
+                        rows.with_columns(
+                            pl.lit(key).alias("source_data"),
+                            pl.lit("new").alias("status"),
+                        ),
+                        execution_id=execution_id,
+                    )
+                    target_schema = table.schema().as_arrow()
+                    table.append(
+                        frame.select(target_schema.names).to_arrow().cast(target_schema)
+                    )
+                logger.info(
+                    "Ingested %d of %d rows into %s from %s",
+                    rows.height,
+                    month.height,
+                    table_identifier,
+                    key,
                 )
-                target_schema = table.schema().as_arrow()
-                table.append(
-                    frame.select(target_schema.names).to_arrow().cast(target_schema)
-                )
-                appended += frame.height
-            logger.info(
-                "Ingested %d of %d rows into %s from %s",
-                rows.height,
-                month.height,
-                table_identifier,
-                key,
-            )
+                return rows.height
+
+            appended += retry_read_then_write(catalog, table_identifier, ingest)
             done.append(key)
     finally:
         # Even when a later snapshot fails: the ones already appended are done,

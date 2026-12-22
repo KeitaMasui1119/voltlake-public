@@ -1,3 +1,4 @@
+import functools
 import io
 import logging
 import sys
@@ -5,10 +6,12 @@ from datetime import date
 from pathlib import Path
 
 import polars as pl
+from pyiceberg.table import Table
 
 sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
 
 from common.iceberg.catalog import get_catalog
+from common.iceberg.commit_retry import retry_read_then_write
 from common.polars_utils import add_metadata, build_schema_exprs
 from common.raw_ingestion_log import (
     DEFAULT_INGESTION_LOG_KEY,
@@ -146,21 +149,56 @@ def run_source_to_bronze_occto_unit_generation_actuals(
     logger.info("Starting raw-to-bronze ingestion: s3://%s/%s", bucket_name, object_key)
 
     catalog = get_catalog(catalog_name or target_catalog())
-    table = catalog.load_table(table_identifier)
+    # Read and cast the raw file once, and only if a try needs it: the
+    # source_data check comes first, as before.
+    prepare = functools.cache(
+        lambda: _read_rows(
+            client, bucket_name, object_key, schema_path, source_file_name, execution_id
+        )
+    )
 
-    if skip_if_exists and source_data_exists(table, source_file_name):
+    def ingest(table: Table) -> int | None:
+        # The check and the append share one fresh table, so a retry after a
+        # lost race sees a snapshot the other writer added (Basin P2b).
+        if skip_if_exists and source_data_exists(table, source_file_name):
+            return None
+        rows = prepare()
+        table.append(rows.to_arrow().cast(table.schema().as_arrow()))
+        logger.info(
+            "Ingested %s rows into %s from source_data=%s",
+            len(rows),
+            table_identifier,
+            source_file_name,
+        )
+        return len(rows)
+
+    row_count = retry_read_then_write(catalog, table_identifier, ingest)
+    if row_count is None:
         logger.info(
             "Skipped ingestion because source_data already exists: %s",
             source_file_name,
         )
-        if use_ingestion_log and update_ingestion_log_status:
-            mark_ingestion_log_processed(
-                client=client,
-                bucket_name=bucket_name,
-                object_key=object_key,
-            )
-        return 0
+        row_count = 0
 
+    if use_ingestion_log and update_ingestion_log_status:
+        mark_ingestion_log_processed(
+            client=client,
+            bucket_name=bucket_name,
+            object_key=object_key,
+        )
+
+    return row_count
+
+
+def _read_rows(
+    client: ObjectStorageClient,
+    bucket_name: str,
+    object_key: str,
+    schema_path: str,
+    source_file_name: str,
+    execution_id: str | None,
+) -> pl.DataFrame:
+    """The raw snapshot's rows, cast, unit names normalized, and stamped."""
     try:
         decoded = read_object_text(
             client=client,
@@ -172,38 +210,10 @@ def run_source_to_bronze_occto_unit_generation_actuals(
         raise ValueError(
             f"Failed to decode object with utf-8-sig: s3://{bucket_name}/{object_key}"
         ) from error
-
-    csv_string_io = io.StringIO(decoded)
-    raw_df = pl.read_csv(csv_string_io, infer_schema_length=0)
-
-    select_exprs = build_schema_exprs(schema_path)
-    cast_df = raw_df.select(select_exprs)
-    cast_df = _normalize_unit_name(cast_df)
-
+    raw_df = pl.read_csv(io.StringIO(decoded), infer_schema_length=0)
+    cast_df = _normalize_unit_name(raw_df.select(build_schema_exprs(schema_path)))
     cast_df = cast_df.with_columns(
         pl.lit(source_file_name).alias("source_data"),
         pl.lit("new").alias("status"),
     )
-    df_with_metadata = add_metadata(cast_df, execution_id=execution_id)
-
-    target_schema = table.schema().as_arrow()
-    arrow_table = df_with_metadata.to_arrow()
-    casted_arrow_table = arrow_table.cast(target_schema)
-    table.append(casted_arrow_table)
-
-    row_count = len(df_with_metadata)
-    logger.info(
-        "Ingested %s rows into %s from source_data=%s",
-        row_count,
-        table_identifier,
-        source_file_name,
-    )
-
-    if use_ingestion_log and update_ingestion_log_status:
-        mark_ingestion_log_processed(
-            client=client,
-            bucket_name=bucket_name,
-            object_key=object_key,
-        )
-
-    return row_count
+    return add_metadata(cast_df, execution_id=execution_id)
