@@ -163,7 +163,7 @@ def build_silver_frame(bronze: pl.DataFrame) -> pl.DataFrame:
 
 def extract_bronze_frame(conn, *, source_relation: str) -> pl.DataFrame:
     columns = ", ".join([*_TEXT_COLUMNS, "row_hash", "ingestion_time", "source_data"])
-    return conn.execute(f"SELECT {columns} FROM {source_relation}").pl()
+    return conn.sql(f"SELECT {columns} FROM {source_relation}").pl()
 
 
 @dataclass(frozen=True)

@@ -16,7 +16,11 @@ from datetime import date
 import duckdb
 import polars as pl
 
-from common.duckdb_utils import create_duckdb_connection, iceberg_scan_relation
+from common.duckdb_utils import (
+    create_duckdb_connection,
+    fetch_row,
+    iceberg_scan_relation,
+)
 from common.iceberg.catalog import get_catalog, table_location
 from common.iceberg_window_write import (
     WindowWriteResult,
@@ -113,7 +117,7 @@ def _build_violation_expression() -> str:
         f"CASE WHEN list_min([{timeslot_list}]) IS NULL THEN 'all_timeslots_null' END",
     ]
     joined = ",\n            ".join(checks)
-    return f"list_filter([\n            {joined}\n        ], x -> x IS NOT NULL)"
+    return f"list_filter([\n            {joined}\n        ], lambda x : x IS NOT NULL)"
 
 
 def _build_target_date_filter(from_date: date | None, to_date: date | None) -> str:
@@ -193,15 +197,15 @@ FROM validated
 
 def count_staged_rows(conn: duckdb.DuckDBPyConnection) -> int:
     """Count every staged row, whether or not it passed validation."""
-    row = conn.execute(f"SELECT count(*) FROM {STAGING_RELATION}").fetchone()
+    row = fetch_row(conn, f"SELECT count(*) FROM {STAGING_RELATION}")
     return int(row[0]) if row else 0
 
 
 def count_dropped_rows(conn: duckdb.DuckDBPyConnection) -> int:
     """Count staged rows excluded from silver because they failed validation."""
-    row = conn.execute(
-        f"SELECT count(*) FROM {STAGING_RELATION} WHERE len(violations) > 0"
-    ).fetchone()
+    row = fetch_row(
+        conn, f"SELECT count(*) FROM {STAGING_RELATION} WHERE len(violations) > 0"
+    )
     return int(row[0]) if row else 0
 
 
@@ -238,7 +242,7 @@ def extract_unit_generation_frame(conn: duckdb.DuckDBPyConnection) -> pl.DataFra
     daily_amount into this frame alongside the timeslot columns.
     """
     timeslot_columns = ", ".join(TIMESLOT_COLUMNS)
-    return conn.execute(f"""
+    return conn.sql(f"""
         WITH source AS (
             SELECT
                 power_plant_code,
@@ -294,14 +298,17 @@ def summarize_daily_amount_mismatches(
     ever excluded because of it.
     """
     timeslot_list = ", ".join(TIMESLOT_COLUMNS)
-    row = conn.execute(f"""
+    row = fetch_row(
+        conn,
+        f"""
         SELECT
             count(*) FILTER (
                 WHERE list_sum([{timeslot_list}]) IS DISTINCT FROM daily_amount
             ) AS mismatch_count,
             max(abs(list_sum([{timeslot_list}]) - daily_amount)) AS max_deviation
         FROM {STAGING_RELATION}
-    """).fetchone()
+    """,
+    )
     if row is None:
         return {"mismatch_count": 0, "max_deviation": 0}
     mismatch_count, max_deviation = row

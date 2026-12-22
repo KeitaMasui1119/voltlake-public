@@ -65,7 +65,7 @@ def extract_occto_area_demand_frame(
 ) -> pl.DataFrame:
     """Keep the latest hourly rows, unpivot the ten areas, type the values."""
     areas = ", ".join(AREA_CODES)
-    return conn.execute(f"""
+    return conn.sql(f"""
         WITH hourly AS (
             SELECT
                 CAST(try_strptime(target_date, '%Y-%m-%d') AS DATE) AS target_date_d,

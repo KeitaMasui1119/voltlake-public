@@ -101,7 +101,7 @@ def _register_bronze(
 
 
 def _staged(conn: duckdb.DuckDBPyConnection) -> pl.DataFrame:
-    return conn.execute(f"SELECT * FROM {STAGING_RELATION}").pl()
+    return conn.sql(f"SELECT * FROM {STAGING_RELATION}").pl()
 
 
 @pytest.fixture

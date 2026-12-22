@@ -13,6 +13,7 @@ import pytest
 from common.duckdb_utils import (
     _split_endpoint,
     create_duckdb_connection,
+    fetch_row,
     iceberg_scan_relation,
 )
 
@@ -90,3 +91,21 @@ def test_iceberg_scan_relation_rejects_anything_but_a_plain_s3_location(location
     """The location can come from a CLI argument and is interpolated into SQL."""
     with pytest.raises(ValueError, match="table location"):
         iceberg_scan_relation(location)
+
+
+@pytest.mark.parametrize(
+    ("query", "params", "expected"),
+    [
+        ("SELECT count(*) FROM range(3)", None, (3,)),
+        ("SELECT range FROM range(3) WHERE range = ?", [2], (2,)),
+        ("SELECT 1 WHERE false", None, None),
+    ],
+)
+def test_fetch_row_returns_the_first_row_and_leaves_the_connection_free(
+    query, params, expected
+):
+    """DuckDB 2 refuses sql() while an execute() result is still unread."""
+    conn = create_duckdb_connection(configure_s3=False)
+
+    assert fetch_row(conn, query, params) == expected
+    assert conn.sql("SELECT 1 AS a").fetchall() == [(1,)]

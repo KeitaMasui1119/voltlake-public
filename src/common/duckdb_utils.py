@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+from typing import Any
 from urllib.parse import urlparse
 
 import duckdb
@@ -28,6 +29,19 @@ def iceberg_scan_relation(location: str) -> str:
     if not _TABLE_LOCATION.fullmatch(location):
         raise ValueError(f"Not a plain s3:// table location: {location!r}")
     return f"iceberg_scan('{location}')"
+
+
+def fetch_row(
+    conn: duckdb.DuckDBPyConnection, query: str, params: list[object] | None = None
+) -> tuple[Any, ...] | None:
+    """Run ``query`` and return its first row, or None when it has none.
+
+    Use this instead of ``execute().fetchone()``: since DuckDB 2 results
+    stream, and a result that was not read to its end makes the next ``sql()``
+    or ``register()`` on the connection raise ResourceInUseException.
+    """
+    rows = conn.execute(query, params).fetchall()
+    return rows[0] if rows else None
 
 
 def _split_endpoint(endpoint_url: str) -> tuple[str, bool]:
