@@ -74,6 +74,10 @@ def create_duckdb_connection(*, configure_s3: bool = True) -> duckdb.DuckDBPyCon
     install is needed for ``AT TIME ZONE``. Pass ``configure_s3=False`` to
     read from a locally registered relation instead of object storage.
 
+    Every setting is GLOBAL so that ``conn.cursor()`` inherits it: a thread
+    needs its own cursor, because since DuckDB 2 using a connection whose
+    result is still being read raises ResourceInUseException.
+
     The session timezone is pinned to UTC because DuckDB stamps it onto every
     TIMESTAMPTZ it hands to Polars. The instant is identical either way, but
     the dtype is not: an unpinned connection yields ``Datetime(time_zone="UTC")``
@@ -87,20 +91,22 @@ def create_duckdb_connection(*, configure_s3: bool = True) -> duckdb.DuckDBPyCon
     s3_env = _read_s3_env() if configure_s3 else None
 
     conn = duckdb.connect()
-    conn.execute("SET TimeZone = 'UTC';")
+    conn.execute("SET GLOBAL TimeZone = 'UTC';")
     if s3_env is None:
         return conn
 
     conn.execute("INSTALL httpfs; LOAD httpfs;")
     conn.execute("INSTALL iceberg; LOAD iceberg;")
-    conn.execute("SET unsafe_enable_version_guessing = true;")
+    conn.execute("SET GLOBAL unsafe_enable_version_guessing = true;")
 
     endpoint_url, access_key, secret_key = s3_env
     endpoint, use_ssl = _split_endpoint(endpoint_url)
-    conn.execute("SET s3_endpoint = ?;", [endpoint])
-    conn.execute("SET s3_use_ssl = ?;", [use_ssl])
-    conn.execute("SET s3_url_style = 'path';")
-    conn.execute("SET s3_region = ?;", [os.environ.get("AWS_REGION", "us-east-1")])
-    conn.execute("SET s3_access_key_id = ?;", [access_key])
-    conn.execute("SET s3_secret_access_key = ?;", [secret_key])
+    conn.execute("SET GLOBAL s3_endpoint = ?;", [endpoint])
+    conn.execute("SET GLOBAL s3_use_ssl = ?;", [use_ssl])
+    conn.execute("SET GLOBAL s3_url_style = 'path';")
+    conn.execute(
+        "SET GLOBAL s3_region = ?;", [os.environ.get("AWS_REGION", "us-east-1")]
+    )
+    conn.execute("SET GLOBAL s3_access_key_id = ?;", [access_key])
+    conn.execute("SET GLOBAL s3_secret_access_key = ?;", [secret_key])
     return conn
