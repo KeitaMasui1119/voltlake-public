@@ -2,7 +2,7 @@
 
 Single source of truth for bucket/catalog/schema-path defaults that used to
 be repeated as literals across ~20 argparse.add_argument() calls in
-src/main.py. See docs/tasks/refactaring_20260817.md section 2.7.
+src/main.py.
 """
 
 from __future__ import annotations

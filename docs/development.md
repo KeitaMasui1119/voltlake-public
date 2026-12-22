@@ -99,8 +99,7 @@ appearing in `src/`. A source keyed by date, or not CSV, is not covered. Design:
 
 - `src/main.py`: thin CLI entry point -- builds the parser from `src/cli/`'s
 	command registry and dispatches to the matching handler, execution flow only
-- `src/cli/`: argparse wiring, split out of `main.py` (see
-	`docs/tasks/refactaring_20260817.md`). `commands/*.py` (one file per dataset:
+- `src/cli/`: argparse wiring, split out of `main.py`. `commands/*.py` (one file per dataset:
 	`jepx.py`, `jma.py`, `occto.py`, `power_usage.py`, `supply_demand.py`,
 	`silver_admin.py`, `storage.py`) each build a list of `CommandSpec`s; `commands/__init__.py`
 	concatenates them into `ALL_COMMANDS`. `registry.py` turns that list into the

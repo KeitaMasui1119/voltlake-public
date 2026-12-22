@@ -2,7 +2,7 @@
 
 Covers the real 4-step session flow (GET home -> POST disclaimer-agree/next
 with agreed=0 -> POST /info/hks/search -> GET downloadCsv) documented in
-docs/tasks/occto_pipeline_ingestion.md, and the snapshot/ingestion-log write
+docs/design/occto-unit-generation.md, and the snapshot/ingestion-log write
 path modeled on the JEPX equivalent.
 """
 

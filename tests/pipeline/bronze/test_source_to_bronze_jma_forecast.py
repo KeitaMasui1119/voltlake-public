@@ -3,7 +3,7 @@
 The fixtures are two real Tokyo (130000) snapshots from the dev bucket: the
 05:00 issuance, whose short-term series have [2, 7, 4] time steps, and the
 17:00 one, with [3, 5, 2]. The lengths change with the issuance time (trap 4
-in docs/plan_jma_weather_forecast.md), which is why bronze is long rather
+in docs/design/jma-forecast.md), which is why bronze is long rather
 than wide and why the flattener must read every length from the data.
 
 In both, the short-term block (0) and the weekly block (1) carry different
@@ -55,7 +55,7 @@ def rows_0500() -> list[dict]:
 def test_1700_issuance_flattens_to_the_measured_row_count(
     rows_1700: list[dict],
 ) -> None:
-    # 277 was measured by hand for a Tokyo 17:00 snapshot (plan doc, Phase 2)
+    # 277 was measured by hand for a Tokyo 17:00 snapshot (from a real file)
     assert len(rows_1700) == 277
     assert _series_lengths(rows_1700, "0") == {"0": 3, "1": 5, "2": 2}
     assert _series_lengths(rows_1700, "1") == {"0": 7, "1": 7}

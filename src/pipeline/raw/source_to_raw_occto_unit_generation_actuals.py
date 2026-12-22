@@ -5,7 +5,7 @@ OCCTO's public disclosure system requires a 4-step requests.Session flow:
   → GET downloadCsv
 Cookie alone is not enough; the server requires the search POST to establish
 state before the CSV download will succeed (502 otherwise).
-See docs/tasks/occto_pipeline_ingestion.md for the reverse-engineered details.
+See docs/design/occto-unit-generation.md for the reverse-engineered details.
 """
 
 from __future__ import annotations
@@ -75,8 +75,8 @@ DATASET_NAME = "occto_unit_generation_actuals"
 # resolve_default_target_date() moved to common/utils.py (shared by every
 # denki-yohou dataset). OCCTO's own rationale for "yesterday": it publishes
 # each day's actuals around 15:30 JST the following day (see
-# plan_occto_pipeline.md Phase 0), so "yesterday" is the latest date that is
-# reliably already published.
+# docs/design/occto-scheduled-pipeline.md), so "yesterday" is the latest date
+# that is reliably already published.
 
 
 def _date_label(from_date: date, to_date: date) -> str:

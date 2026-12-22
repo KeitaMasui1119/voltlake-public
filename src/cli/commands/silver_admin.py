@@ -1,7 +1,6 @@
 """Silver table admin commands: provision, evolve partition spec, expire
 snapshots (any layer). All three share the "schema CSV file name == table name"
-convention, centralized here in iter_silver_schema_files(). See
-docs/tasks/refactaring_20260817.md section 2.6.
+convention, centralized here in iter_silver_schema_files().
 """
 
 from __future__ import annotations

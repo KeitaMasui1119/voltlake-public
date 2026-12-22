@@ -3,7 +3,7 @@
 Table-driven: each company only differs in its scraper class and the raw/
 bronze/silver functions it calls, so the 9 commands (3 companies x 3 layers)
 are generated from one SdaCompany row each instead of copy-pasted per
-company. See docs/tasks/refactaring_20260817.md section 2.5.
+company.
 """
 
 from __future__ import annotations

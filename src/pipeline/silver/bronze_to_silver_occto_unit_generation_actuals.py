@@ -45,7 +45,7 @@ SLOT_OFFSET = 1
 DELIVERY_TIMEZONE = "Asia/Tokyo"
 
 # The natural key for a unit-generation record. unit_name may legitimately
-# be an empty string (Phase 0 confirmed real plants publish it that way), so
+# be an empty string (real plants publish it that way), so
 # it is COALESCE'd rather than dropped or treated as missing.
 NATURAL_KEY_COLUMNS = ("power_plant_code", "unit_name", "target_date_d")
 
@@ -291,7 +291,7 @@ def summarize_daily_amount_mismatches(
 ) -> dict[str, int]:
     """Compare each staged row's 48-slot sum against its reported daily_amount.
 
-    This is a quality signal only (docs/tasks/plan_occto_pipeline.md 4-5):
+    This is a quality signal only (docs/design/occto-unit-generation.md):
     OCCTO's published daily total can diverge slightly from the sum of its
     own slots, and dropping rows over that would lose real generation data
     for a cosmetic reconciliation issue. Callers log the result; no row is

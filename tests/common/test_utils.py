@@ -2,9 +2,8 @@
 
 ``resolve_default_target_date`` used to be copied into five raw scrapers, and
 its test was copied alongside it -- five near-identical cases, three of them
-byte-identical (docs/tasks/refactaring_20260817.md section 2.11). The
-function moved to common/; its test lives here now rather than in whichever
-scraper happened to be opened first.
+byte-identical. The function moved to common/; its test lives here now rather
+than in whichever scraper happened to be opened first.
 """
 
 from __future__ import annotations

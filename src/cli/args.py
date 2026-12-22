@@ -1,7 +1,7 @@
 """Shared argparse.add_argument() helpers for the CLI commands.
 
 Consolidates add_argument() calls that repeat identical help text across
-multiple commands. See docs/tasks/refactaring_20260817.md sections 2.4, 2.7.
+multiple commands.
 """
 
 from __future__ import annotations

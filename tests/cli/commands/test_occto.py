@@ -2,8 +2,7 @@
 
 orchestration/pl_occto_unit_generation_actuals.py used to carry its own
 argparse `main()`, a second CLI surface duplicating this module's
---silver-from-date / --silver-all-dates validation (see
-docs/tasks/refactaring_20260817.md section 2.10). That module-level main() is
+--silver-from-date / --silver-all-dates validation. That module-level main() is
 gone now that this module is the sole entry point (CLAUDE.md); the flag
 validation it used to cover is already exercised end-to-end via
 tests/test_main_cli.py. This pins down the one behaviour that file's

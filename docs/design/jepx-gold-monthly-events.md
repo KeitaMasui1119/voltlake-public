@@ -2,7 +2,7 @@
 
 Status: approved(2026-12-12、ユーザーが 4 点の方針を決定)
 
-関連: issue #150、`docs/tasks/plan_jepx_gold.md` §0-2・§0-5、`docs/design/jepx-gold-quality-checks.md`、
+関連: issue #150、`docs/design/jepx-gold.md`、`docs/design/jepx-gold-quality-checks.md`、
 `docs/architecture/layers.md`(State ownership、Partitioning)、#151(`iceberg_window_write` の改名。今回は含めない)。
 
 ## 背景
@@ -26,7 +26,7 @@ JEPX の Gold には `daily`・`period_profile`・`area_spread` の 3 テーブ�
 | 月次の集計元 | Silver から `daily` と同じ JOIN で直接集計する | 中央値・p05・p95・標準偏差は、日次の値から月次へ畳めない |
 | 前年同月比(YoY) | テーブルに保存しない。読むときに計算する | 年度スコープの実行では前年が走査範囲の外になる。前年度を作り直すと翌年度の保存値が古くなる。「率ではなく件数を保存する」方針にも反する |
 | イベントが日をまたぐ場合 | 受渡日で区切る(1 イベントは 1 受渡日の中) | 年度スコープの実行と全期間の再構築で結果が変わらない(冪等)。日ごとの合計コマ数が `daily` と突き合わせられる |
-| イベントの名前と検出方式 | `gold.jepx_spot_price_events`。`detection_method` は持たず、使った閾値の価格を保存する | 命名を `gold.jepx_spot_price_*` にそろえる。SIGMA 方式は `plan_jepx_gold.md` §7 とコードのコメントですでに退けている |
+| イベントの名前と検出方式 | `gold.jepx_spot_price_events`。`detection_method` は持たず、使った閾値の価格を保存する | 命名を `gold.jepx_spot_price_*` にそろえる。SIGMA 方式は `jepx-gold.md` の「閾値」とコードのコメントですでに退けている |
 
 ダッシュボードでの利用は、この変更の範囲外とした。2026-12-12 に使うと決め、「月次推移」「価格イベント」の 2 タブを足した(#150)。
 
@@ -106,7 +106,7 @@ JEPX の Gold には `daily`・`period_profile`・`area_spread` の 3 テーブ�
 - [x] `write_window_replace(replace_when_empty=...)`
 - [x] `run_silver_to_gold_jepx_spot_price()` と CLI への配線
 - [x] `check-jepx-gold` の整合チェック
-- [x] ドキュメント(`CLAUDE.md`、`plan_jepx_gold.md`、`tasks.md`、`docs/pipelines/jepx.md`、`layers.md`、README)
+- [x] ドキュメント(`CLAUDE.md`、`jepx-gold.md`、`tasks.md`、`docs/pipelines/jepx.md`、`layers.md`、README)
 - [ ] マージ後: dev で全期間の再構築(カタログを書くので、実行前に確認を取る)
 
 ## 受け入れ条件

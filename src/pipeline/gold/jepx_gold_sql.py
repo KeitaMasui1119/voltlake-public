@@ -6,7 +6,7 @@ thresholds. Keeping the join, the price statistics, the counters and the
 thresholds here means each is defined in exactly one place, and lets the
 builders live in separate modules without importing each other.
 
-See docs/tasks/plan_jepx_gold.md and docs/design/jepx-gold-monthly-events.md.
+See docs/design/jepx-gold.md and docs/design/jepx-gold-monthly-events.md.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ SPLIT_THRESHOLD = "0.01"
 
 # A fixed spike threshold rather than a sigma rule: 2021's standard deviation
 # was 23.1 against 3-5 in a normal year, so a sigma rule raises the bar in
-# exactly the years worth detecting. See docs/tasks/plan_jepx_gold.md section 7.
+# exactly the years worth detecting. See docs/design/jepx-gold.md.
 SPIKE_THRESHOLD = "50.0"
 
 # JEPX's price floor. It appears from 2020 onward as solar output grows.

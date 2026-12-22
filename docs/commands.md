@@ -365,7 +365,7 @@ it, which needs a different extraction approach.
 The forecast API returns only the newest snapshot and keeps no archive, so an
 issuance that is not collected is lost for good. Raw collection therefore runs
 first and unattended; bronze and silver follow
-(`docs/plan_jma_weather_forecast.md`).
+(`docs/design/jma-forecast.md`).
 
 ```bash
 # 10 offices, one per power area; a second run skips every unchanged office

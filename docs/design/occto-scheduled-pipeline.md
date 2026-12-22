@@ -4,7 +4,7 @@ Status: approved
 
 関連: PR #212(カタログを書くワークフローの共通 concurrency グループ `dlh-dev-catalog`)、
 `docs/design/jepx-scheduled-pipeline.md`(手本)、#169(R2 トークンの更新)、#162 / #166(未公開日の HTML)、
-`docs/tasks/plan_occto_pipeline.md`。
+`docs/design/occto-unit-generation.md`。
 
 ## 背景
 
@@ -14,7 +14,7 @@ JEPX と同じ形にし、これからの分を途切れずに貯める。
 
 ## 確認した事実
 
-- 前日分は当日 15:30 JST ごろ公開される(`plan_occto_pipeline.md` 0-3、`更新日時 2026/08/02 15:30:28` の実測)。
+- 前日分は当日 15:30 JST ごろ公開される(`更新日時 2026/08/02 15:30:28` の実測)。
   未公開の日は 200 で HTML を返し、`reject_html_body()` が `UnexpectedHtmlResponseError` で止める(何も保存しない)。
 - `run-occto-orchestrator` は `--target-date`〜`--to-date` の日ごとに raw → bronze、最後に silver を 1 回流す。
   raw は manifest のハッシュが同じならスキップ、bronze は未処理のスナップショットが無ければ SKIPPED。

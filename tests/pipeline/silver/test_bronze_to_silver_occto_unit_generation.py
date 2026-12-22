@@ -174,8 +174,8 @@ def test_updated_datetime_parses_slash_separated_datetime(conn) -> None:
 
 
 def test_unit_name_empty_string_is_not_null(conn) -> None:
-    """A blank unit_name is a real, distinct identifier value (Phase 0
-    confirmed this occurs for real plants), not a missing value."""
+    """A blank unit_name is a real, distinct identifier value
+    (real plants publish it that way), not a missing value."""
     _register_bronze(conn, [_bronze_row(unit_name="")])
 
     build_staging_relation(conn, source_relation=SOURCE_RELATION)
@@ -269,7 +269,7 @@ def test_without_date_range_all_rows_are_staged(conn) -> None:
 
 def test_dedup_is_scoped_per_unit_not_just_per_plant(conn) -> None:
     """Two distinct units at the same plant/date must both survive dedup;
-    this is the Phase 3-4 bug this natural key exists to prevent."""
+    this is why unit_name is part of the natural key."""
     unit_1 = _bronze_row(unit_name="1号機")
     unit_2 = _bronze_row(unit_name="2号機")
     _register_bronze(conn, [unit_1, unit_2])
@@ -576,7 +576,7 @@ def test_daily_amount_match_reports_no_mismatches(conn) -> None:
 
 def test_daily_amount_mismatch_does_not_drop_the_row(conn) -> None:
     """A daily_amount mismatch is a quality signal only; the row must still
-    reach the long output (docs/tasks/plan_occto_pipeline.md 4-5)."""
+    reach the long output (docs/design/occto-unit-generation.md)."""
     _register_bronze(
         conn,
         [

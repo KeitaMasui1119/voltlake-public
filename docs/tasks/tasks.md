@@ -96,7 +96,7 @@ Issue の無い未完了項目だけが、このファイルにチェックボ�
 
 ### タスク
 
-計画は `docs/plan_jma_weather_forecast.md`、親 Issue は #138。以前のチェックリスト
+設計は `docs/design/jma-forecast.md`、親 Issue は #138。以前のチェックリスト
 （dbt モデルと dbt seed を前提にしていた）は、下の Phase ごとの Issue に置き換えた。
 Silver は dbt ではなく既存データセットと同じ DuckDB + PyIceberg の区間置換で、エリアの
 対応表は dbt seed ではなく Python の定数（`JMA_OFFICES`）で持つ。
@@ -159,7 +159,6 @@ Silver は dbt ではなく既存データセットと同じ DuckDB + PyIceberg 
 - [x] OCCTO オーケストレーターを実装する（`src/orchestration/pl_occto_unit_generation_actuals.py`）
       → 完了。`run-occto-orchestrator` CLI を追加。共通の `PipelineStepResult` は
       `src/orchestration/pipeline_result.py` に切り出し、JEPX/OCCTO 両オーケストレーターで共有。
-      詳細は `docs/tasks/plan_occto_pipeline.md` Phase 5-3 を参照
 - [x] 電力需給 オーケストレーターを実装する（系統ごとに1本、会社は引数。#140、上の §1 を参照）
 - [ ] クロスデータセット依存関係を宣言する仕組みを設計する
 - [x] リトライポリシー（上限回数・非一時エラーの除外）を組み込んだ。層はオーケストレーターではなく
@@ -249,7 +248,7 @@ FY2005–FY2026 バックフィル時に発生した障害の恒久対応（`ups
 
 **現状の問題（コード側は解決済み）。** `provision_table()`（`src/common/iceberg/catalog.py`）は
 `create_table()` に partition spec を渡しておらず、スキーマCSVの `partition_transform` 列は
-完全に無視されていた。→ **`ba66297`（`docs/tasks/plan_occto_pipeline.md` Phase 1）で解決済み。**
+完全に無視されていた。→ **`ba66297` で解決済み。**
 `build_partition_spec()` がスキーマCSVの `partition_transform` を読み、新規テーブル作成時に
 `partition_spec` を渡すようになった。OCCTO silver（`silver.occto_unit_generation_actuals`）は
 このコードで最初から `day(target_date)` パーティション付きで作成され、実データ backfill
@@ -471,7 +470,7 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
 
 ## 9. JEPX Gold 層
 
-詳細な計画は [`plan_jepx_gold.md`](./plan_jepx_gold.md) を参照。
+設計は [`jepx-gold.md`](../design/jepx-gold.md) を参照。
 
 ### タスク
 
@@ -535,7 +534,7 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
       `check-jepx-gold`（読み取り専用、fail があれば exit 1、warn は exit 0）。
       チェック: 空テーブル / 48コマ完全性 / 3テーブル整合（行数・分断数）/
       既知停止以外のエリア日欠損 / 鮮度（既定3日）/ 日次平均価格の急変（warn）。
-      **未実装**: `raw_ingestion_log` と Gold の突合（plan_jepx_gold.md 第3項）、
+      **未実装**: `raw_ingestion_log` と Gold の突合、
       orchestrator への配線（gold ステップの扱いが下の項目で未決のため一緒に決める）。
       **初回実測（dev, 2026-11-19）**: 整合性は全 pass、鮮度は fail
       （gold の最新受渡日 2026-11-02 = 17日遅れ。`run-jepx-orchestrator` の gold
@@ -550,6 +549,15 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
       2026-12-16 時点で直近の実行は成功）。背景: 2026-11-01 から 11-19 まで取り込みが止まっていた
       （`check-jepx-gold` の鮮度チェックで発覚）。JEPX の公開時刻は未確認のため、1日2回のまま運用している。
       WSL での手動実行は 13:20 / 21:20 JST の前後30分を避ける。
+
+- [ ] 予測を実運用の形にする（今は `docs/analysis/jepx/` の段階4が 1 週間先の初版）。計画していた内容:
+      本命は翌日(D+1)。前日同コマ・前週同曜日同コマ・直近 7 日の同コマ平均をベースラインにし、
+      これに勝てないモデルは採らない。分割は時系列順で、予測時点に無い情報は使わない。通常時とスパイク時の
+      誤差は分けて評価する。0.01 円に張り付くコマ(九州で多い)は、分類と回帰を分けることを検討する。
+      2 週間先は点予測にせず分布(P10 / P50 / P90)にする(使える気象予報が無いため)。予測は上書きせず
+      追記し、後から実績と突き合わせる
+- [ ] CLI を引数なしで実行すると `bootstrap-storage` が走る。usage を表示して終了コード 2 にするかを決める
+      （互換性が変わるので保留していた）
 
 ### 実装時に判明した事実
 
