@@ -15,6 +15,7 @@ snapshots' source_data already in the table, skips them, and marks them.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
@@ -26,6 +27,7 @@ from pyiceberg.expressions import In
 from pyiceberg.table import Table
 
 from common.iceberg.catalog import get_catalog
+from common.iceberg.commit_retry import retry_read_then_write
 from common.polars_utils import add_metadata
 from common.raw_ingestion_log import (
     list_unprocessed_raw_objects,
@@ -291,32 +293,42 @@ def run_source_to_bronze_jma_forecast(
         logger.info("No pending %s snapshot under %s", DATASET_NAME, OBJECT_PREFIX)
         return 0
 
-    table = get_catalog(catalog_name or target_catalog()).load_table(table_identifier)
-    already_loaded = (
-        _loaded_source_data(table, object_keys) if skip_if_exists else set()
+    catalog = get_catalog(catalog_name or target_catalog())
+    # Built once per set of snapshots: a retry that finds the same snapshots
+    # still missing reuses the frame instead of reading them again.
+    build = functools.cache(
+        lambda keys: add_metadata(
+            _build_frame(client, bucket_name, list(keys)), execution_id=execution_id
+        )
     )
-    if already_loaded:
-        logger.info(
-            "Skipped %d snapshot(s) already in %s",
-            len(already_loaded),
-            table_identifier,
-        )
-    new_keys = [key for key in object_keys if key not in already_loaded]
 
-    row_count = 0
-    if new_keys:
-        frame = add_metadata(
-            _build_frame(client, bucket_name, new_keys), execution_id=execution_id
+    def ingest(table: Table) -> int:
+        # The check and the append share one fresh table, so a retry after a
+        # lost race skips the snapshots another writer loaded (Basin P2b).
+        already_loaded = (
+            _loaded_source_data(table, object_keys) if skip_if_exists else set()
         )
+        if already_loaded:
+            logger.info(
+                "Skipped %d snapshot(s) already in %s",
+                len(already_loaded),
+                table_identifier,
+            )
+        new_keys = tuple(key for key in object_keys if key not in already_loaded)
+        if not new_keys:
+            return 0
+        frame: pl.DataFrame = build(new_keys)
         target_schema = table.schema().as_arrow()
         table.append(frame.select(target_schema.names).to_arrow().cast(target_schema))
-        row_count = frame.height
         logger.info(
             "Appended %d rows from %d snapshot(s) to %s",
-            row_count,
+            frame.height,
             len(new_keys),
             table_identifier,
         )
+        return frame.height
+
+    row_count = retry_read_then_write(catalog, table_identifier, ingest)
 
     marked = mark_raw_objects_processed(client, bucket_name, object_keys)
     logger.info("Marked %d ingestion log row(s) processed", marked)

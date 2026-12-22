@@ -60,12 +60,14 @@ report what is still pending).
 ## 6. Report
 
 Say what was merged (PR number, `main` commit), and list what is **still manual**, taken from the PR's
-unchecked test-plan boxes: for this repository usually `npx wrangler deploy` in
-`infra/cloudflare/jma-dispatch/`, and any check that needs a scheduled window to pass.
+unchecked test-plan boxes: for a Worker change, that the `Deploy Worker` run the merge started
+succeeded (`gh run list --workflow deploy-worker.yml --limit 1`), and any check that needs a
+scheduled window to pass.
 
 ## Never, from this skill
 
-- `wrangler deploy`, or anything else that changes a running service.
+- `wrangler deploy`, or anything else that changes a running service by hand (the merge itself
+  starting `deploy-worker.yml` is expected).
 - `git push --force`, `--no-verify`, or skipping a failing gate.
 - Merging with a red or still-pending check, or with the design doc not `approved`.
 - Editing code to make a gate pass: that is a separate, visible step the user asked for.

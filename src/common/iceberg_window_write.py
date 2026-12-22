@@ -27,6 +27,7 @@ from pyiceberg.expressions import (
 )
 
 from common.iceberg.catalog import provision_table
+from common.iceberg.commit_retry import retry_commit
 from common.polars_utils import add_metadata
 
 logger = logging.getLogger(__name__)
@@ -133,11 +134,15 @@ def write_window_replace(
     and the window is cleared; with no window there is nothing to clear.
     """
     provision_table(catalog, table_identifier, schema_path)
-    table = catalog.load_table(table_identifier)
 
     if frame.is_empty():
         if replace_when_empty and overwrite_filter is not None:
-            table.delete(delete_filter=overwrite_filter)
+            window = overwrite_filter
+
+            def clear() -> None:
+                catalog.load_table(table_identifier).delete(delete_filter=window)
+
+            retry_commit(clear, what=table_identifier)
             logger.info(
                 "Cleared the target window of %s: the run produced no rows",
                 table_identifier,
@@ -153,18 +158,25 @@ def write_window_replace(
             f"Refusing to write {table_identifier} without a delivery window; "
             "a non-empty frame must always resolve to one"
         )
+    window = overwrite_filter
 
     stamped = add_metadata(
         frame.with_columns(pl.lit(STATUS_LOADED).alias("status")),
         execution_id=execution_id,
     )
 
-    target_schema = table.schema().as_arrow()
-    aligned = _align_to_target_schema(stamped, [field.name for field in target_schema])
-    table.overwrite(
-        aligned.to_arrow().cast(target_schema),
-        overwrite_filter=overwrite_filter,
-    )
+    # The staged frame is the whole window, recomputed from the source, so a
+    # retry only has to load the table again and re-align to its schema.
+    def replace() -> pl.DataFrame:
+        table = catalog.load_table(table_identifier)
+        target_schema = table.schema().as_arrow()
+        aligned = _align_to_target_schema(
+            stamped, [field.name for field in target_schema]
+        )
+        table.overwrite(aligned.to_arrow().cast(target_schema), overwrite_filter=window)
+        return aligned
+
+    aligned = retry_commit(replace, what=table_identifier)
 
     row_count = aligned.height
     logger.info(

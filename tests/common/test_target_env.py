@@ -48,3 +48,7 @@ def test_resolving_the_bucket_needs_no_storage_endpoint(
     # `--help` and parser construction must work on a machine with no .env.
     monkeypatch.delenv("AWS_ENDPOINT_URL", raising=False)
     assert target_bucket({}) == "jp-power-grid-dev"
+
+
+def test_a_rest_catalog_targets_its_bucket_key() -> None:
+    assert target_bucket({CATALOG_ENV_VAR: "dlh_basin_poc"}) == "voltlake-basin-poc"

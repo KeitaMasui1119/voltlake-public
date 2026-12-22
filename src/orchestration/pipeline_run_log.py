@@ -28,6 +28,7 @@ from datetime import datetime
 import polars as pl
 
 from common.iceberg.catalog import get_catalog
+from common.iceberg.commit_retry import retry_commit
 from common.polars_utils import add_metadata
 from common.utils import get_now_utc
 from orchestration.pipeline_result import PipelineStepResult
@@ -170,8 +171,14 @@ def write_run_log(
     )
 
     catalog = get_catalog(catalog_name)
-    table = catalog.load_table(table_identifier)
-    table.append(frame.to_arrow().cast(table.schema().as_arrow()))
+
+    # Every pipeline writes this table, so it sees the most contention once the
+    # catalog is shared (Basin); record_pipeline_run() only reports a failure.
+    def append() -> None:
+        table = catalog.load_table(table_identifier)
+        table.append(frame.to_arrow().cast(table.schema().as_arrow()))
+
+    retry_commit(append, what=table_identifier)
     return frame.height
 
 

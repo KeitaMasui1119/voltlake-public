@@ -47,8 +47,12 @@ jobs:
     runs-on: ubuntu-latest
     # A dry run with nothing to delete took 25 minutes on the runner (2026-12-12:
     # listing every table's data files over the network); a week of deletions
-    # comes on top, so the limit leaves a wide margin.
-    timeout-minutes: 120
+    # comes on top. On 2026-12-20 the run hit the old 120-minute limit in
+    # bronze, at the Hokkaido power_usage tables after their backfill, and was
+    # killed after it had committed an expiry but before its backup. The CLI
+    # now backs the catalog up after each table's expiry, and the limit is
+    # doubled: the repository is public, so Actions minutes cost nothing.
+    timeout-minutes: 240
     # The secrets are set on the steps that use them, not on the job: the token
     # can write to the dev bucket, and checkout and setup-uv (third-party
     # code) have no need to see it.

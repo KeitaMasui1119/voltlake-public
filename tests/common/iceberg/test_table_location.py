@@ -74,3 +74,106 @@ def test_namespace_and_table_must_be_plain_names(
 ) -> None:
     with pytest.raises(ValueError, match="plain"):
         table_location("scratch_a", namespace, table, ENVIRON, config_path=config_path)
+
+
+REST_CATALOG = """\
+catalog:
+  scratch_rest:
+    type: rest
+    bucket: rest-bucket
+    uri_env: SCRATCH_URI
+    warehouse_env: SCRATCH_WAREHOUSE
+    token_env: SCRATCH_TOKEN
+"""
+
+BASIN_METADATA = (
+    "s3://rest-bucket/__r2_data_catalog/0a1b-2c3d/4e5f-6a7b/metadata/"
+    "00003-8c9d.gz.metadata.json"
+)
+
+
+class _FakeTable:
+    metadata_location = BASIN_METADATA
+
+
+class _FakeCatalog:
+    def __init__(self) -> None:
+        self.loaded: list[str] = []
+
+    def load_table(self, identifier: str) -> _FakeTable:
+        self.loaded.append(identifier)
+        return _FakeTable()
+
+
+@pytest.fixture
+def rest_config_path(tmp_path: Path) -> Path:
+    path = tmp_path / ".pyiceberg.yaml"
+    path.write_text(REST_CATALOG, encoding="utf-8")
+    return path
+
+
+def test_a_rest_catalog_location_is_the_metadata_file_the_catalog_names(
+    rest_config_path: Path,
+) -> None:
+    # Basin puts tables under __r2_data_catalog/<uuid>/<uuid>/, so the path
+    # cannot be built from names: the catalog is asked instead.
+    catalog = _FakeCatalog()
+
+    location = table_location(
+        "scratch_rest",
+        "bronze",
+        "sample_table",
+        ENVIRON,
+        config_path=rest_config_path,
+        catalog_loader=lambda name: catalog,
+    )
+
+    assert location == BASIN_METADATA
+    assert catalog.loaded == ["bronze.sample_table"]
+
+
+def test_a_rest_catalog_location_passes_the_scan_relation_guard(
+    rest_config_path: Path,
+) -> None:
+    location = table_location(
+        "scratch_rest",
+        "bronze",
+        "sample_table",
+        ENVIRON,
+        config_path=rest_config_path,
+        catalog_loader=lambda name: _FakeCatalog(),
+    )
+
+    assert iceberg_scan_relation(location).startswith("iceberg_scan(")
+
+
+def test_a_sql_catalog_location_opens_no_catalog(config_path: Path) -> None:
+    # Unchanged for SQL: the path is built from names, so the dashboard and a
+    # unit test with no catalog DB still work.
+    def refuse(name: str) -> _FakeCatalog:
+        raise AssertionError(f"catalog {name} was opened")
+
+    location = table_location(
+        "scratch_a",
+        "bronze",
+        "t",
+        ENVIRON,
+        config_path=config_path,
+        catalog_loader=refuse,
+    )
+
+    assert location == "s3://bucket-a/bronze/t"
+
+
+def test_a_rest_catalog_still_refuses_names_that_are_not_plain(
+    rest_config_path: Path,
+) -> None:
+    with pytest.raises(ValueError, match="plain"):
+        table_location(
+            "scratch_rest",
+            "bronze",
+            "t'; DROP",
+            ENVIRON,
+            config_path=rest_config_path,
+            catalog_loader=lambda name: _FakeCatalog(),
+        )
