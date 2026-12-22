@@ -24,7 +24,7 @@ flowchart LR
   RAWX --> BRZ
   BRZ -->|"ingest-jma-forecast-bronze-to-silver<br/>DuckDB で横に開く → 区間置換"| SLV["Silver<br/>jma_forecast_daily / _pop / _temp<br/>jma_area_mapping"]
   WRK["Cloudflare Worker<br/>発表後 10 分おき"] -.-> JSON
-  WRK -.->|workflow_dispatch| FC["jma-forecast.yml"]
+  WRK -.->|"失敗時のみ workflow_dispatch"| FC["jma-forecast.yml"]
   XMLWF["jma-xml.yml<br/>schedule"] -.-> XML
   PIPE["jma-pipeline.yml<br/>schedule 1 日 1 回"] -.-> BRZ
 ```
@@ -47,7 +47,7 @@ flowchart LR
 
 ## 4. 起動と運用
 
-- **JSON の取得(Raw)**: Cloudflare Worker `voltlake-jma-dispatch`(`infra/cloudflare/jma-dispatch/`)の cron が、各発表の後の 1 時間、10 分おきに起動する。Worker は 10 官署の JSON を取得して R2 に直接書き(R2 バインディング)、その後 `workflow_dispatch` で `jma-forecast.yml` を起動する。起動された側は、保存済みなのでスキップする。GitHub の `schedule` は、Worker やトークンが止まったときの予備で、発表の後の 1 時間に 2 回だけ動く
+- **JSON の取得(Raw)**: Cloudflare Worker `voltlake-jma-dispatch`(`infra/cloudflare/jma-dispatch/`)の cron が、各発表の後の 1 時間、10 分おきに起動する。Worker は 10 官署の JSON を取得して R2 に直接書く(R2 バインディング)。取得がどれかの官署で失敗したときだけ、`workflow_dispatch` で `jma-forecast.yml` を起動して取り直させる。GitHub の `schedule` は、Worker やトークンが止まったときの予備で、発表の後の 1 時間に 2 回だけ動く
 - **XML の取得(Raw)**: `jma-xml.yml` が、05:20 / 11:20 / 17:20 JST と、取りこぼしを拾う 18:30 JST に `schedule` で動く。7 日分の窓から、未保存の報だけを保存する
 - **Bronze と Silver**: `jma-pipeline.yml` が、毎日 19:20 JST(cron `20 10 * * *`)に `schedule` で動く。17:00 の発表の JSON と XML が Raw に揃った後で、収集の時間帯と、カタログを書く他のワークフローの時刻を避けている。GitHub の `schedule` は数時間遅れたり飛んだりするが、Raw は取り込みログで未処理のまま残るので、次の回がまとめて取り込み、失うものはない(#179)。`workflow_dispatch` で手動起動もでき、入力 `from_date` と `to_date` で、Silver を作り直す予報日の範囲を指定できる。省略すると、Bronze が取り込んだ範囲を作り直す
 - **スケジュール**: 発表は 05:00 / 11:00 / 17:00 JST。cron は UTC で、20 時(前日)、02 時、08 時の枠

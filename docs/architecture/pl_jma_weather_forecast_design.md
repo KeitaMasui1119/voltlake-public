@@ -79,10 +79,10 @@ issuance, which stays the newest for about six hours, so most runs find
 unchanged bytes. A run that saves nothing, loads nothing and rebuilds nothing
 has done the right thing, and still writes its three step rows to the run log.
 
-**A failed office fails the step but not the run.** An issuance that is not
-fetched cannot be fetched later, so the step reports `failed` (and the exit
-code follows). The other offices' snapshots are already saved, so bronze still
-loads them.
+**A failed office fails the step but not the run.** The JSON API cannot serve
+an issuance again once a newer one replaces it, so the step reports `failed`
+(and the exit code follows). The other offices' snapshots are already saved, so
+bronze still loads them.
 
 **Only a bronze failure holds silver back.** Bronze appends every pending
 snapshot in one transaction, so a snapshot that is not valid JSON stops all of
@@ -116,26 +116,28 @@ follows new bronze rows has no legitimate empty table.
 
 ## 2. Scheduling is not part of this command
 
-`.github/workflows/jma-forecast.yml` runs `scrape-jma-forecast` — **raw only** —
-every ten minutes for the two hours after each issuance. It does not run this
-orchestrator.
+No schedule runs `run-jma-orchestrator`. Raw collection and bronze / silver run
+as separate workflows, so that collection never depends on the catalog DB.
 
-The reason is the catalog. Bronze and silver go through the PyIceberg SQLite
-catalog, which is local state outside git (`configuration/iceberg/local_catalog/`).
-Running them in Actions would mean a `restore-catalog` before every run and a
-backup after it, and the CI copy and the WSL copy of the catalog could then
-diverge. That decision is deferred to its own issue; until then,
-`run-jma-orchestrator` is run by hand.
+| What runs | Started by | When (JST) | Steps |
+|---|---|---|---|
+| Cloudflare Worker (`infra/cloudflare/jma-dispatch/`) | its cron | every ten minutes for the hour after each issuance | saves the forecast JSON to raw; dispatches `jma-forecast.yml` only if that fell short |
+| `jma-forecast.yml` | the Worker, plus a sparse `schedule` as backup | :10 and :40 of 05 / 11 / 17 for the backup | `scrape-jma-forecast` (JSON, raw only) |
+| `jma-xml.yml` | `schedule` | 05:20 / 11:20 / 17:20 and 18:30 | `scrape-jma-xml` (XML feed, raw only) |
+| `jma-pipeline.yml` | `schedule`, or by hand | 19:20 | `restore-catalog`, raw to bronze, bronze to silver, `backup-catalog` |
 
-Two consequences for whoever runs it:
+GitHub starts `schedule` runs late or drops them, so these times are nominal.
+The operating detail is in `docs/pipelines/jma.md`.
 
-- **The scrape windows no longer matter.** Both the scheduled scrape and this
-  command rewrite `metadata/raw_ingestion_log.parquet`; since issue #210 every
-  rewrite is a conditional write that retries on a lost race, so overlapping
-  them loses no log row.
-- **Catching up is free.** Snapshots keep accumulating in raw while nobody runs
-  bronze, and the first run afterwards loads all of them (21 snapshots in one
-  append on 2026-11-02). Nothing is lost by running it late.
+`run-jma-orchestrator` remains for running all three layers by hand. Two things
+to know when doing so:
+
+- **It writes the catalog.** Check that no catalog-writing workflow is running
+  and run `restore-catalog --force` first. The ingestion log itself is safe to
+  write concurrently (issue #210).
+- **Catching up is free.** Snapshots stay pending in raw until bronze loads
+  them, so a dropped or late `jma-pipeline.yml` run loses nothing: the next one
+  takes them all.
 
 ---
 
