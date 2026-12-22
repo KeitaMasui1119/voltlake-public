@@ -1,10 +1,11 @@
 """power_usage orchestrator: Raw -> Bronze -> Silver for one area in one run.
 
-power_usage (でんき予報) publishes one daily snapshot CSV per area, so raw and
-bronze run once per calendar day in the requested range, and silver runs once
-at the end over the whole range so every day shares one window replace. The
-area is a parameter: one implementation serves every row of
-``pipeline.power_usage_common.AREAS``.
+power_usage (でんき予報) publishes one daily snapshot CSV per area, so raw runs
+once per calendar day in the requested range. Bronze and silver then run once
+over the whole range, so all its days share one commit per table; a commit per
+day made the tables slower with every day kept
+(docs/design/power-usage-bronze-range-commit.md). The area is a parameter: one
+implementation serves every row of ``pipeline.power_usage_common.AREAS``.
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ from orchestration.pipeline_result import (
 )
 from orchestration.pipeline_run_log import record_pipeline_run
 from pipeline.bronze.source_to_bronze_power_usage import (
-    run_source_to_bronze_power_usage,
+    PowerUsageRangeResult,
+    run_source_to_bronze_power_usage_range,
 )
 from pipeline.power_usage_common import AREAS, PowerUsageArea
 from pipeline.raw.source_to_raw_power_usage import (
@@ -71,6 +73,11 @@ def _raw_step_result(snapshot: Any) -> PipelineStepResult:
     )
 
 
+def _bronze_detail(result: PowerUsageRangeResult) -> str:
+    days = result.target_dates
+    return f"days={len(days)} ({days[0]}..{days[-1]}), rows={result.row_counts}"
+
+
 def run_power_usage_orchestrated_pipeline(
     *,
     area: str,
@@ -85,8 +92,10 @@ def run_power_usage_orchestrated_pipeline(
 ) -> list[PipelineStepResult]:
     """Run the power_usage workflow for ``area`` in dependency order.
 
-    Raw and bronze run per day in ``from_date..to_date`` (default: yesterday,
-    JST). Silver runs once for the ingested range, or for the explicit
+    Raw runs per day in ``from_date..to_date`` (default: yesterday, JST), then
+    bronze once for all of them. A raw failure stops the run before bronze; the
+    days already saved stay pending, and the next run of the range ingests them.
+    Silver runs once for the ingested range, or for the explicit
     ``silver_*`` window, or for every date when ``silver_all_dates`` is set.
     """
     config = _resolve_area(area)
@@ -134,39 +143,32 @@ def run_power_usage_orchestrated_pipeline(
                 results.append(
                     stamp_step_timing(_raw_step_result(snapshot), started_at=started_at)
                 )
-
-                step, started_at = "raw_to_bronze", get_now_utc()
-                try:
-                    row_counts = run_source_to_bronze_power_usage(
-                        client=storage_client,
-                        bucket_name=bucket_name,
-                        object_key=None,
-                        source_file_name=None,
-                        catalog_name=catalog_name,
-                        skip_if_exists=not allow_duplicate_source,
-                        target_date=current,
-                        use_ingestion_log=True,
-                        require_unprocessed=True,
-                        update_ingestion_log_status=True,
-                        execution_id=run_id,
-                        area=config.area,
-                    )
-                    bronze_result = PipelineStepResult(
-                        name="raw_to_bronze",
-                        status=STATUS_SUCCESS,
-                        detail=f"target_date={current}, rows={row_counts}",
-                    )
-                except NoSnapshotFoundError as error:
-                    bronze_result = PipelineStepResult(
-                        name="raw_to_bronze",
-                        status=STATUS_SKIPPED,
-                        detail=str(error),
-                    )
-                results.append(stamp_step_timing(bronze_result, started_at=started_at))
-
                 current += timedelta(days=1)
         finally:
             scraper.close()
+
+        step, started_at = "raw_to_bronze", get_now_utc()
+        try:
+            bronze = run_source_to_bronze_power_usage_range(
+                client=storage_client,
+                bucket_name=bucket_name,
+                catalog_name=catalog_name,
+                from_date=resolved_from_date,
+                to_date=resolved_to_date,
+                skip_if_exists=not allow_duplicate_source,
+                execution_id=run_id,
+                area=config.area,
+            )
+            bronze_result = PipelineStepResult(
+                name="raw_to_bronze",
+                status=STATUS_SUCCESS,
+                detail=_bronze_detail(bronze),
+            )
+        except NoSnapshotFoundError as error:
+            bronze_result = PipelineStepResult(
+                name="raw_to_bronze", status=STATUS_SKIPPED, detail=str(error)
+            )
+        results.append(stamp_step_timing(bronze_result, started_at=started_at))
 
         step, started_at = "bronze_to_silver", get_now_utc()
         silver = run_bronze_to_silver_power_usage(

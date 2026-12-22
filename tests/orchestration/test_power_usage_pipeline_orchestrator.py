@@ -9,6 +9,7 @@ import pytest
 from common.iceberg_window_write import WindowWriteResult
 from common.raw_ingestion_log import NoSnapshotFoundError
 from orchestration import pl_power_usage as pipeline
+from pipeline.bronze.source_to_bronze_power_usage import PowerUsageRangeResult
 
 TABLES = ("daily_summary", "hourly", "interval5")
 
@@ -70,11 +71,13 @@ def steps(monkeypatch) -> SimpleNamespace:
             snapshot_prefix=None if state.raw_skipped else "raw/prefix",
         )
 
-    def bronze(**kw: Any) -> dict[str, int]:
+    def bronze(**kw: Any) -> PowerUsageRangeResult:
         state.bronze_calls.append(kw)
         if state.bronze_error is not None:
             raise state.bronze_error
-        return dict.fromkeys(TABLES, 1)
+        return PowerUsageRangeResult(
+            row_counts=dict.fromkeys(TABLES, 1), target_dates=[kw["from_date"]]
+        )
 
     def silver(**kw: Any) -> Any:
         state.silver_calls.append(kw)
@@ -84,7 +87,7 @@ def steps(monkeypatch) -> SimpleNamespace:
         )
 
     monkeypatch.setattr(pipeline, "run_source_to_raw_power_usage", raw)
-    monkeypatch.setattr(pipeline, "run_source_to_bronze_power_usage", bronze)
+    monkeypatch.setattr(pipeline, "run_source_to_bronze_power_usage_range", bronze)
     monkeypatch.setattr(pipeline, "run_bronze_to_silver_power_usage", silver)
     return state
 
@@ -106,10 +109,9 @@ def test_bronze_reads_the_ingestion_log_for_the_area(steps) -> None:
 
     call = steps.bronze_calls[0]
     assert call["area"] == "chubu"
-    assert call["use_ingestion_log"] is True
-    assert call["require_unprocessed"] is True
     assert call["skip_if_exists"] is True
-    assert call["target_date"] == date(2026, 12, 1)
+    assert call["from_date"] == date(2026, 12, 1)
+    assert call["to_date"] == date(2026, 12, 1)
 
 
 def test_allow_duplicate_source_turns_off_the_bronze_skip(steps) -> None:
@@ -120,7 +122,7 @@ def test_allow_duplicate_source_turns_off_the_bronze_skip(steps) -> None:
     assert steps.bronze_calls[0]["skip_if_exists"] is False
 
 
-def test_a_multi_day_range_loops_raw_and_bronze_but_runs_silver_once(steps) -> None:
+def test_a_multi_day_range_loops_raw_but_runs_bronze_and_silver_once(steps) -> None:
     results = pipeline.run_power_usage_orchestrated_pipeline(
         **_kwargs(from_date=date(2026, 12, 1), to_date=date(2026, 12, 3))
     )
@@ -130,11 +132,39 @@ def test_a_multi_day_range_loops_raw_and_bronze_but_runs_silver_once(steps) -> N
         date(2026, 12, 2),
         date(2026, 12, 3),
     ]
-    assert len(steps.bronze_calls) == 3
+    assert len(steps.bronze_calls) == 1
+    assert steps.bronze_calls[0]["from_date"] == date(2026, 12, 1)
+    assert steps.bronze_calls[0]["to_date"] == date(2026, 12, 3)
     assert len(steps.silver_calls) == 1
     assert steps.silver_calls[0]["from_date"] == date(2026, 12, 1)
     assert steps.silver_calls[0]["to_date"] == date(2026, 12, 3)
-    assert len(results) == 7
+    assert [r.name for r in results] == [
+        *["source_to_raw"] * 3,
+        "raw_to_bronze",
+        "bronze_to_silver",
+    ]
+
+
+def test_a_raw_failure_partway_leaves_bronze_untouched(monkeypatch, steps) -> None:
+    """The days already saved stay pending, so a rerun ingests them together."""
+    original = pipeline.run_source_to_raw_power_usage
+
+    def fails_on_the_second_day(**kw: Any) -> Any:
+        if kw["target_date"] == date(2026, 12, 2):
+            raise ConnectionError("source unreachable")
+        return original(**kw)
+
+    monkeypatch.setattr(
+        pipeline, "run_source_to_raw_power_usage", fails_on_the_second_day
+    )
+
+    with pytest.raises(ConnectionError):
+        pipeline.run_power_usage_orchestrated_pipeline(
+            **_kwargs(to_date=date(2026, 12, 3))
+        )
+
+    assert steps.bronze_calls == []
+    assert steps.scraper.closed is True
 
 
 def test_unchanged_raw_snapshot_is_reported_as_skipped(steps) -> None:
