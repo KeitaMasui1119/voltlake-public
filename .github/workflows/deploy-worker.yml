@@ -1,0 +1,103 @@
+name: Deploy Worker
+
+# Deploys the Cloudflare Worker in infra/cloudflare/jma-dispatch/ when a change
+# to it reaches main, after its tests pass, so a merged Worker change no longer
+# waits for a hand `wrangler deploy` (PR #13 and #16 waited three days,
+# 2026-12-19 to 22).
+#
+# Only a push that changes the Worker's code, config or lockfile starts it: a
+# merge that touches only docs elsewhere, or only the Worker's README, does not
+# (GitHub skips a push whose every changed file matches a `!` pattern or none of
+# the patterns). This file is listed too, so a change to how it deploys is
+# tried at once. A manual run redeploys main as it is.
+#
+# Secrets (repository secrets, set once by hand; README "Automatic deploy"):
+#   CLOUDFLARE_API_TOKEN   an API token that can only edit Workers scripts
+#   CLOUDFLARE_ACCOUNT_ID  the account the Worker lives in
+# The Worker's own secrets (GITHUB_TOKEN, SLACK_WEBHOOK_URL) stay on Cloudflare
+# only: a deploy keeps them, and this workflow never sees or sets them. It only
+# checks their names afterwards and warns about a missing one.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/cloudflare/jma-dispatch/**"
+      - "!infra/cloudflare/jma-dispatch/**.md"
+      - ".github/workflows/deploy-worker.yml"
+  workflow_dispatch:
+
+# Read-only on the repository: the deploy talks to Cloudflare, not GitHub.
+permissions:
+  contents: read
+
+# One deploy at a time, never cancelled half-way. GitHub keeps one pending run
+# per group, so two quick merges end with the newer main deployed.
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Test and deploy the Cloudflare Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/cloudflare/jma-dispatch
+    env:
+      # Wrangler asks before sending usage data; in CI there is no one to ask.
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v7
+      # Same pin as ci.yml: Renovate keeps it current.
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "24"
+      - name: Install (npm ci, the lockfile's wrangler)
+        run: npm ci --no-audit --no-fund
+      - name: Test (node --test, as `nox -s worker` in CI)
+        run: npm test
+      - name: Check the Cloudflare secrets are set
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=()
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || missing+=(CLOUDFLARE_API_TOKEN)
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || missing+=(CLOUDFLARE_ACCOUNT_ID)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Repository secret(s) not set: ${missing[*]}. See infra/cloudflare/jma-dispatch/README.md, \"Automatic deploy\"."
+            exit 1
+          fi
+      - name: Deploy (wrangler deploy)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
+      # The Worker runs without SLACK_WEBHOOK_URL (src/slack.js logs instead of
+      # posting), so a missing one would go unnoticed. Names only: a secret's
+      # value cannot be read back. A warning, not a failure: the deploy itself
+      # worked, and a red run here would read as a failed deploy.
+      - name: Check the Worker's own secrets exist
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler secret list --format json > "$RUNNER_TEMP/worker-secrets.json"
+          node --input-type=module - "$RUNNER_TEMP/worker-secrets.json" <<'EOF'
+          import { readFileSync } from "node:fs";
+          const text = readFileSync(process.argv[2], "utf8");
+          // Anything wrangler prints before the JSON array is skipped.
+          const names = new Set(JSON.parse(text.slice(text.indexOf("["))).map((s) => s.name));
+          for (const name of ["GITHUB_TOKEN", "SLACK_WEBHOOK_URL"]) {
+            if (names.has(name)) {
+              console.log(`${name}: set`);
+            } else {
+              console.log(
+                `::warning::Worker secret ${name} is not set. Run \`npx wrangler secret put ${name}\` ` +
+                  "in infra/cloudflare/jma-dispatch (no redeploy needed).",
+              );
+            }
+          }
+          EOF

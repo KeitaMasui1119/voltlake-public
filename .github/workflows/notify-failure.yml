@@ -26,6 +26,7 @@ on:
       - Audit
       - Basin migrate
       - Basin PoC
+      - Deploy Worker
       - HJKS pipeline
       - Iceberg maintenance
       - Integration
