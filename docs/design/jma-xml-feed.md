@@ -57,7 +57,7 @@ Status: approved
 - 値は `refID`（= `TimeDefine` の `timeId`）で時刻に対応づける。「値なし」は `''`（JSON と同じ）。
 - 3 時間ごとの天気・風・気温と平年値は、silver に列が無いので読まない（Raw に残るので後から足せる）。
 - `series_index` は、行を出した `TimeSeriesInfo` だけに 0 から番号を振る。silver は参照していないが、JSON の番号付けに合わせる。
-- `source_to_bronze_jma_forecast.py`: キーが `.xml` なら XML、それ以外は JSON として変換する。取り込み対象は、ingestion log の
+- `raw_to_bronze_jma_forecast.py`: キーが `.xml` なら XML、それ以外は JSON として変換する。取り込み対象は、ingestion log の
   `jma_forecast` と `jma_forecast_xml` の未処理分の和集合。`office_code_from_key` は XML のキーでもそのまま使える。
 
 ### CLI と定期実行

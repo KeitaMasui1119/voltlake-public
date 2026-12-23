@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 from _storage_doubles import route_conditional_io
 
-from pipeline.bronze.source_to_bronze_jepx_spot_price import (
+from pipeline.bronze.raw_to_bronze_jepx_spot_price import (
     INGESTION_LOG_KEY,
     changed_rows,
     mark_ingestion_log_processed,

@@ -18,8 +18,8 @@ import requests
 
 from common.iceberg.catalog import get_catalog
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze.source_to_bronze_occto_area_demand_actuals import (
-    run_source_to_bronze_occto_area_demand_actuals,
+from pipeline.bronze.raw_to_bronze_occto_area_demand_actuals import (
+    run_raw_to_bronze_occto_area_demand_actuals,
 )
 from pipeline.raw.source_to_raw_occto_area_demand_actuals import (
     OcctoAreaDemandConfig,
@@ -95,7 +95,7 @@ def test_raw_to_bronze_to_silver(
     _scrape(bucket_name, datetime(2026, 12, 15, 20, 45, tzinfo=UTC))
 
     # bronze creates its table on first use and loads the whole week
-    first = run_source_to_bronze_occto_area_demand_actuals(
+    first = run_raw_to_bronze_occto_area_demand_actuals(
         storage, bucket_name, catalog_name
     )
     assert first == 7 * 26
@@ -103,9 +103,7 @@ def test_raw_to_bronze_to_silver(
     # the next day's run brings the same values: nothing is appended
     _scrape(bucket_name, datetime(2026, 12, 16, 20, 45, tzinfo=UTC))
     assert (
-        run_source_to_bronze_occto_area_demand_actuals(
-            storage, bucket_name, catalog_name
-        )
+        run_raw_to_bronze_occto_area_demand_actuals(storage, bucket_name, catalog_name)
         == 0
     )
 

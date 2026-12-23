@@ -2,7 +2,7 @@ import functools
 import io
 import logging
 import sys
-from datetime import date
+from datetime import datetime
 from pathlib import Path
 
 import polars as pl
@@ -16,27 +16,37 @@ from common.polars_utils import add_metadata, build_schema_exprs
 from common.raw_ingestion_log import (
     DEFAULT_INGESTION_LOG_KEY,
     mark_raw_object_processed,
-    resolve_latest_raw_object_by_snapshot_date,
+    resolve_latest_raw_object,
 )
 from common.raw_object_io import read_object_text
 from common.repo_paths import ICEBERG_SCHEMA_ROOT
+from common.revision_diff import rows_changed_since_latest
 from common.storage_client import ObjectStorageClient
 from common.target_env import target_catalog
-from pipeline.raw.source_to_raw_occto_unit_generation_actuals import DATASET_NAME
+from pipeline.jepx_common import (
+    resolve_spot_summary_file_name,
+    resolve_spot_summary_object_key,
+)
+from pipeline.raw.source_to_raw_jepx_spot_price import DATASET_NAME
 
+# ログ設定
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s"
 )
 logger = logging.getLogger(__name__)
 
 SCHEMA_PATH = str(
-    ICEBERG_SCHEMA_ROOT
-    / "bronze"
-    / "occto_unit_generation_actuals"
-    / "occto_unit_generation_actuals.csv"
+    ICEBERG_SCHEMA_ROOT / "bronze" / "jepx_spot_price" / "jepx_spot_price.csv"
 )
-DEFAULT_TABLE = "bronze.occto_unit_generation_actuals"
 INGESTION_LOG_KEY = DEFAULT_INGESTION_LOG_KEY
+KEY_COLUMNS = ("delivery_date", "time_code")
+
+
+def resolve_default_raw_object(target_at: datetime) -> tuple[str, str]:
+    return (
+        resolve_spot_summary_object_key(target_at),
+        resolve_spot_summary_file_name(target_at),
+    )
 
 
 def source_data_exists(table, source_file_name: str) -> bool:
@@ -45,56 +55,57 @@ def source_data_exists(table, source_file_name: str) -> bool:
     return existing.num_rows > 0
 
 
-def _resolve_effective_source_file_name(
-    object_key: str, source_file_name: str | None
-) -> str:
-    """Resolve the value to store in source_data for dedup/versioning.
+def changed_rows(new: pl.DataFrame, existing: pl.DataFrame) -> pl.DataFrame:
+    """The rows of ``new`` that bronze does not already hold as they are.
 
-    Defaults to the full snapshot object key (including its ingested_at=
-    component), not just the trailing file name segment. OCCTO republishes
-    revised actuals under the same target_date, and the file name alone
-    (e.g. "ユニット別発電実績_2026-08-07.csv") is identical across revisions
-    of the same day, so using it as source_data would make a revision look
-    like an already-ingested duplicate and silently skip it.
+    JEPX publishes one cumulative file per fiscal year, so every new snapshot
+    repeats all earlier rows. A row is kept when its (delivery_date, time_code)
+    is new to bronze or any value differs from the latest row bronze holds for
+    it; nulls compare equal to nulls.
     """
-    return source_file_name or object_key
+    value_columns = [c for c in new.columns if c not in KEY_COLUMNS]
+    return rows_changed_since_latest(
+        new, existing, key_columns=KEY_COLUMNS, value_columns=value_columns
+    )
+
+
+def _existing_rows(table, new: pl.DataFrame) -> pl.DataFrame:
+    """Bronze's rows (all revisions) for the delivery dates ``new`` covers."""
+    first = new["delivery_date"].min()
+    last = new["delivery_date"].max()
+    scanned = table.scan(
+        row_filter=f"delivery_date >= '{first}' AND delivery_date <= '{last}'",
+        selected_fields=(*new.columns, "ingestion_time"),
+    ).to_arrow()
+    return pl.from_arrow(scanned)  # pyright: ignore[reportReturnType]
 
 
 def resolve_raw_object_from_ingestion_log(
     client: ObjectStorageClient,
     bucket_name: str,
-    target_date: date,
+    fiscal_year: int,
     require_unprocessed: bool = True,
 ) -> tuple[str, str]:
     """Resolve latest raw snapshot object key from ingestion log metadata."""
-    object_key = resolve_latest_raw_object_by_snapshot_date(
+    object_key = resolve_latest_raw_object(
         client=client,
         bucket_name=bucket_name,
         dataset=DATASET_NAME,
-        snapshot_date=target_date.isoformat(),
+        fiscal_year=fiscal_year,
         require_unprocessed=require_unprocessed,
         log_key=INGESTION_LOG_KEY,
     )
-    return object_key, object_key
 
+    source_file_name = object_key
 
-def _normalize_unit_name(df: pl.DataFrame) -> pl.DataFrame:
-    """Fill null unit_name with ''.
-
-    OCCTO omits ユニット名 for single-unit plants (observed for
-    power_plant_code=52271, 電源開発 手取川第一), which polars parses as
-    null. Bronze's unit_name is part of the natural key and is
-    is_identifier=TRUE, required=TRUE, so a null value would fail PyArrow's
-    schema cast on append; '' is a valid, distinct key value instead.
-    """
-    return df.with_columns(pl.col("unit_name").fill_null(""))
+    return object_key, source_file_name
 
 
 def mark_ingestion_log_processed(
     client: ObjectStorageClient,
     bucket_name: str,
     object_key: str,
-    processed_at=None,
+    processed_at: datetime | None = None,
 ) -> bool:
     """Mark one raw snapshot as processed in the ingestion log."""
     updated = mark_raw_object_processed(
@@ -114,37 +125,38 @@ def mark_ingestion_log_processed(
     return updated
 
 
-def run_source_to_bronze_occto_unit_generation_actuals(
+def run_raw_to_bronze_jepx_spot_price(
     client: ObjectStorageClient,
     bucket_name: str,
     object_key: str | None,
     source_file_name: str | None,
     catalog_name: str | None = None,
-    table_identifier: str = DEFAULT_TABLE,
+    table_identifier: str = "bronze.jepx_spot_price",
     schema_path: str = SCHEMA_PATH,
     skip_if_exists: bool = True,
-    target_date: date | None = None,
+    fiscal_year: int | None = None,
     use_ingestion_log: bool = False,
     require_unprocessed: bool = True,
     update_ingestion_log_status: bool = True,
     execution_id: str | None = None,
 ) -> int:
     if use_ingestion_log and object_key is None:
-        if target_date is None:
+        if fiscal_year is None:
             raise ValueError(
-                "target_date is required when use_ingestion_log is enabled"
+                "fiscal_year is required when use_ingestion_log is enabled"
             )
         object_key, source_file_name = resolve_raw_object_from_ingestion_log(
             client=client,
             bucket_name=bucket_name,
-            target_date=target_date,
+            fiscal_year=fiscal_year,
             require_unprocessed=require_unprocessed,
         )
 
     if object_key is None:
         raise ValueError("object_key is required")
 
-    source_file_name = _resolve_effective_source_file_name(object_key, source_file_name)
+    if source_file_name is None:
+        source_file_name = Path(object_key).name
 
     logger.info("Starting raw-to-bronze ingestion: s3://%s/%s", bucket_name, object_key)
 
@@ -152,25 +164,32 @@ def run_source_to_bronze_occto_unit_generation_actuals(
     # Read and cast the raw file once, and only if a try needs it: the
     # source_data check comes first, as before.
     prepare = functools.cache(
-        lambda: _read_rows(
-            client, bucket_name, object_key, schema_path, source_file_name, execution_id
-        )
+        lambda: _read_cast(client, bucket_name, object_key, schema_path)
     )
 
     def ingest(table: Table) -> int | None:
-        # The check and the append share one fresh table, so a retry after a
-        # lost race sees a snapshot the other writer added (Basin P2b).
+        # Both reads (source_data, the rows bronze holds) and the append share
+        # one fresh table, so a retry after a lost race decides again (Basin P2b).
         if skip_if_exists and source_data_exists(table, source_file_name):
             return None
-        rows = prepare()
-        table.append(rows.to_arrow().cast(table.schema().as_arrow()))
+        raw_height, cast_df = prepare()
+        # Append only what bronze does not hold yet: the file is cumulative.
+        new_rows = changed_rows(cast_df, _existing_rows(table, cast_df)).with_columns(
+            pl.lit(source_file_name).alias("source_data"),
+            pl.lit("new").alias("status"),
+        )
+        df_with_metadata = add_metadata(new_rows, execution_id=execution_id)
+        if not df_with_metadata.is_empty():
+            target_schema = table.schema().as_arrow()
+            table.append(df_with_metadata.to_arrow().cast(target_schema))
         logger.info(
-            "Ingested %s rows into %s from source_data=%s",
-            len(rows),
+            "Ingested %s of %s rows into %s from source_data=%s",
+            len(df_with_metadata),
+            raw_height,
             table_identifier,
             source_file_name,
         )
-        return len(rows)
+        return len(df_with_metadata)
 
     row_count = retry_read_then_write(catalog, table_identifier, ingest)
     if row_count is None:
@@ -190,30 +209,20 @@ def run_source_to_bronze_occto_unit_generation_actuals(
     return row_count
 
 
-def _read_rows(
-    client: ObjectStorageClient,
-    bucket_name: str,
-    object_key: str,
-    schema_path: str,
-    source_file_name: str,
-    execution_id: str | None,
-) -> pl.DataFrame:
-    """The raw snapshot's rows, cast, unit names normalized, and stamped."""
+def _read_cast(
+    client: ObjectStorageClient, bucket_name: str, object_key: str, schema_path: str
+) -> tuple[int, pl.DataFrame]:
+    """The raw file's row count and its rows cast through the schema CSV."""
     try:
         decoded = read_object_text(
             client=client,
             bucket_name=bucket_name,
             object_key=object_key,
-            encoding="utf-8-sig",
+            encoding="cp932",
         )
     except UnicodeDecodeError as error:
         raise ValueError(
-            f"Failed to decode object with utf-8-sig: s3://{bucket_name}/{object_key}"
+            f"Failed to decode object with cp932: s3://{bucket_name}/{object_key}"
         ) from error
     raw_df = pl.read_csv(io.StringIO(decoded), infer_schema_length=0)
-    cast_df = _normalize_unit_name(raw_df.select(build_schema_exprs(schema_path)))
-    cast_df = cast_df.with_columns(
-        pl.lit(source_file_name).alias("source_data"),
-        pl.lit("new").alias("status"),
-    )
-    return add_metadata(cast_df, execution_id=execution_id)
+    return raw_df.height, raw_df.select(build_schema_exprs(schema_path))

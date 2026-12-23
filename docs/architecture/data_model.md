@@ -142,7 +142,7 @@ Bronzeは全列string・横持ち48コマのまま保持し、Silverへの変換
 | Bronze | bronze.power_usage_hokuriku_hourly        | 毎時テーブル（24行×4指標）             | 98             |
 | Bronze | bronze.power_usage_hokuriku_interval5     | 5分間隔テーブル（288行×2指標）         | 578            |
 
-各Bronzeパーサ（`src/pipeline/bronze/source_to_bronze_power_usage_hokuriku.py`の`parse_snapshot()`）は
+各Bronzeパーサ（`src/pipeline/bronze/raw_to_bronze_power_usage_hokuriku.py`の`parse_snapshot()`）は
 OCCTOの48コマ列パターンと同様に生ファイルの構造をそのまま保持しつつ、セクション（空行区切りの
 ブロック）順序に基づいて1ファイルを3行（daily_summary/hourly/interval5各1行）に展開する。
 毎時テーブルの供給力列は列ラベルがファイル年代により変わる（`供給力(万kW)`/`供給力想定値(万kW)`）
@@ -219,7 +219,7 @@ Bronzeは年間CSV全体ではなく、`target_date`（デフォルト: JSTで�
 
 実装: RawとBronzeはともに会社ごとに独立したモジュール
 （`src/pipeline/raw/source_to_raw_supply_demand_actuals_{tohoku,chugoku,shikoku}.py`・
-`src/pipeline/bronze/source_to_bronze_supply_demand_actuals_{tohoku,chugoku,shikoku}.py`、
+`src/pipeline/bronze/raw_to_bronze_supply_demand_actuals_{tohoku,chugoku,shikoku}.py`、
 `power_usage_hokuriku`と同じ「1社1ファイル」方針。当初はBronzeも3社共通のパラメータ化モジュール
 だったが、Rawの分割に合わせて統一）。CLI:
 `scrape-supply-demand-actuals-{tohoku,chugoku,shikoku}`・

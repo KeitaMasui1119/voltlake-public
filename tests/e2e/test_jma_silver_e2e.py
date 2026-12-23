@@ -14,8 +14,8 @@ import pytest
 from pyiceberg.catalog import Catalog
 
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze.source_to_bronze_jma_forecast import (
-    run_source_to_bronze_jma_forecast,
+from pipeline.bronze.raw_to_bronze_jma_forecast import (
+    run_raw_to_bronze_jma_forecast,
 )
 from pipeline.silver.bronze_to_silver_jma_forecast import (
     AREA_MAPPING_TABLE,
@@ -37,7 +37,7 @@ def _table(catalog: Catalog, identifier: str) -> pl.DataFrame:
 def run_silver(
     raw_snapshots: list[str], jma_catalog: Catalog, bucket_name: str, catalog_name: str
 ):
-    run_source_to_bronze_jma_forecast(ObjectStorageClient(), bucket_name)
+    run_raw_to_bronze_jma_forecast(ObjectStorageClient(), bucket_name)
 
     def run():
         return run_bronze_to_silver_jma_forecast(

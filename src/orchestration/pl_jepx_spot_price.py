@@ -27,8 +27,8 @@ from orchestration.pipeline_result import (
     verify_silver_row_counts,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
-from pipeline.bronze.source_to_bronze_jepx_spot_price import (
-    run_source_to_bronze_jepx_spot_price,
+from pipeline.bronze.raw_to_bronze_jepx_spot_price import (
+    run_raw_to_bronze_jepx_spot_price,
 )
 from pipeline.gold.silver_to_gold_jepx_spot_price import (
     DEFAULT_GOLD_SCHEMA_DIR,
@@ -254,7 +254,7 @@ def run_raw_to_bronze_step(
     filter off or every year resolves to nothing at all.
     """
     try:
-        row_count = run_source_to_bronze_jepx_spot_price(
+        row_count = run_raw_to_bronze_jepx_spot_price(
             client=storage_client,
             bucket_name=bucket_name,
             object_key=None,

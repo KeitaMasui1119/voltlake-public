@@ -22,9 +22,9 @@ from common.raw_ingestion_log import (
     DEFAULT_INGESTION_LOG_KEY,
     build_empty_ingestion_log,
 )
-from pipeline.bronze.source_to_bronze_occto_area_demand_actuals import (
+from pipeline.bronze.raw_to_bronze_occto_area_demand_actuals import (
     parse_demand_csv,
-    run_source_to_bronze_occto_area_demand_actuals,
+    run_raw_to_bronze_occto_area_demand_actuals,
 )
 from pipeline.occto_area_demand_common import (
     KEY_COLUMNS,
@@ -217,7 +217,7 @@ class FakeStorage(SingleWriterConditionalPut):
         return pl.read_parquet(io.BytesIO(self.objects[DEFAULT_INGESTION_LOG_KEY]))
 
 
-MODULE = "pipeline.bronze.source_to_bronze_occto_area_demand_actuals"
+MODULE = "pipeline.bronze.raw_to_bronze_occto_area_demand_actuals"
 KEY_WEEK = (
     "raw/occto/area_demand_actuals/target_range=2026-12-07_2026-12-13/"
     "ingested_at=20261215T204500/demand_actuals_daily_2026-12-07_2026-12-13.csv"
@@ -240,7 +240,7 @@ def _run(storage: FakeStorage, table: FakeTable, **kwargs) -> int:
         provision_table.side_effect = lambda _c, identifier, _p: PROVISIONED.append(
             identifier
         )
-        return run_source_to_bronze_occto_area_demand_actuals(
+        return run_raw_to_bronze_occto_area_demand_actuals(
             storage,  # type: ignore[arg-type]
             BUCKET,
             "test_catalog",

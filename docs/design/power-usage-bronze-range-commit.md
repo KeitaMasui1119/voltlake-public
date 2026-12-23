@@ -49,16 +49,16 @@ raw を範囲の全日ぶん先に集め、bronze は最後に 1 回だけ、3 �
 
 1 回の実行で増える版は、日数によらず各テーブル最大 1 つ。書く行が無いテーブルはコミットしない。
 
-### bronze(`source_to_bronze_power_usage.py`)
+### bronze(`raw_to_bronze_power_usage.py`)
 
-- `run_source_to_bronze_power_usage_range(from_date, to_date, …)` を足す。
+- `run_raw_to_bronze_power_usage_range(from_date, to_date, …)` を足す。
   1. 取り込みログを 1 回読み、範囲内の各日の「最新で未処理」のスナップショットを選ぶ。選び方は今の
      `resolve_latest_raw_object_by_snapshot_date()` と同じ条件。`raw_ingestion_log.py` に、範囲で返す関数を足す。
      該当が 1 件も無ければ `NoSnapshotFoundError`(SKIPPED)、ログが空なら今までどおり `ValueError`(失敗)。
   2. **全部を読んで解析してから、書き始める。** 1 日でも解析できなければ、対象のキーを付けた `ValueError` で止め、何も書かない。
   3. 3 テーブルそれぞれに、まだ無い `source_data` の行だけを 1 回で追記する。
   4. 3 テーブルが終わったら、`mark_raw_objects_processed()` で全キーを 1 回で処理済みにする。
-- 1 日ぶんの `run_source_to_bronze_power_usage()`(CLI の `ingest-power-usage-<area>-raw-to-bronze`)は、名前も引数も残し、
+- 1 日ぶんの `run_raw_to_bronze_power_usage()`(CLI の `ingest-power-usage-<area>-raw-to-bronze`)は、名前も引数も残し、
   手順 2〜4 を同じ関数で行う。
 - `allow_duplicate_source` は今までどおり、確認せずに全行を追記する。
 
@@ -129,8 +129,8 @@ raw を範囲の全日ぶん先に集め、bronze は最後に 1 回だけ、3 �
 ## 範囲外
 
 - 既にある版とデータファイルを減らすこと。silver の側のマニフェスト。
-- 他のデータセットの bronze。`source_data` だけで絞る確認は、JEPX(`source_to_bronze_jepx_spot_price.py`)と OCCTO の
-  発電実績(`source_to_bronze_occto_unit_generation_actuals.py`)にもある(2026-12-22 に検索して確認)。どちらもファイルは
+- 他のデータセットの bronze。`source_data` だけで絞る確認は、JEPX(`raw_to_bronze_jepx_spot_price.py`)と OCCTO の
+  発電実績(`raw_to_bronze_occto_unit_generation_actuals.py`)にもある(2026-12-22 に検索して確認)。どちらもファイルは
   数十個なので、今は変えない。
 - 過去分の取り込みの再開と、手元の `pu_backfill.py`(リポジトリの外)の変更。
 

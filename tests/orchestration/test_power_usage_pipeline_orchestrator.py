@@ -9,7 +9,7 @@ import pytest
 from common.iceberg_window_write import WindowWriteResult
 from common.raw_ingestion_log import NoSnapshotFoundError
 from orchestration import pl_power_usage as pipeline
-from pipeline.bronze.source_to_bronze_power_usage import PowerUsageRangeResult
+from pipeline.bronze.raw_to_bronze_power_usage import PowerUsageRangeResult
 
 TABLES = ("daily_summary", "hourly", "interval5")
 
@@ -87,7 +87,7 @@ def steps(monkeypatch) -> SimpleNamespace:
         )
 
     monkeypatch.setattr(pipeline, "run_source_to_raw_power_usage", raw)
-    monkeypatch.setattr(pipeline, "run_source_to_bronze_power_usage_range", bronze)
+    monkeypatch.setattr(pipeline, "run_raw_to_bronze_power_usage_range", bronze)
     monkeypatch.setattr(pipeline, "run_bronze_to_silver_power_usage", silver)
     return state
 

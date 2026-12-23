@@ -137,7 +137,7 @@ def _append(table, rows: pl.DataFrame, key: str, execution_id: str | None) -> in
     return frame.height
 
 
-def run_source_to_bronze_occto_area_demand_actuals(
+def run_raw_to_bronze_occto_area_demand_actuals(
     client: ObjectStorageClient,
     bucket_name: str,
     catalog_name: str,

@@ -270,9 +270,7 @@ def test_run_jepx_orchestrated_pipeline_skips_gold_step(monkeypatch) -> None:
             detail="ok",
         )
 
-    monkeypatch.setattr(
-        jepx_pipeline, "run_source_to_bronze_jepx_spot_price", fake_ingest
-    )
+    monkeypatch.setattr(jepx_pipeline, "run_raw_to_bronze_jepx_spot_price", fake_ingest)
     monkeypatch.setattr(jepx_pipeline, "run_silver_to_gold_step", fake_gold_step)
     monkeypatch.setattr(jepx_pipeline, "run_bronze_to_silver_step", fake_silver_step)
 
@@ -312,7 +310,7 @@ def test_run_jepx_orchestrated_pipeline_runs_gold_step(monkeypatch) -> None:
     silver_calls: list[dict[str, object]] = []
     _patch_raw_step(monkeypatch, DummyScraper())
     monkeypatch.setattr(
-        jepx_pipeline, "run_source_to_bronze_jepx_spot_price", lambda **_: 34
+        jepx_pipeline, "run_raw_to_bronze_jepx_spot_price", lambda **_: 34
     )
 
     def fake_silver_step(**kwargs: object) -> object:
@@ -362,7 +360,7 @@ def test_a_gold_failure_is_recorded_against_the_gold_step(
 
     _patch_raw_step(monkeypatch, DummyScraper())
     monkeypatch.setattr(
-        jepx_pipeline, "run_source_to_bronze_jepx_spot_price", lambda **_: 1
+        jepx_pipeline, "run_raw_to_bronze_jepx_spot_price", lambda **_: 1
     )
     monkeypatch.setattr(
         jepx_pipeline,
@@ -463,7 +461,7 @@ def _run_pipeline_capturing_silver(
 
     _patch_raw_step(monkeypatch, DummyScraper())
     monkeypatch.setattr(
-        jepx_pipeline, "run_source_to_bronze_jepx_spot_price", lambda **_: 12
+        jepx_pipeline, "run_raw_to_bronze_jepx_spot_price", lambda **_: 12
     )
 
     def fake_silver_step(**kwargs: object) -> object:
@@ -538,9 +536,7 @@ def test_run_jepx_orchestrated_pipeline_skips_raw_to_bronze_when_no_unprocessed(
             detail="ok",
         )
 
-    monkeypatch.setattr(
-        jepx_pipeline, "run_source_to_bronze_jepx_spot_price", fake_ingest
-    )
+    monkeypatch.setattr(jepx_pipeline, "run_raw_to_bronze_jepx_spot_price", fake_ingest)
     monkeypatch.setattr(jepx_pipeline, "run_bronze_to_silver_step", fake_silver_step)
 
     # Act
@@ -801,7 +797,7 @@ def test_orchestrated_run_records_every_step_under_one_run_id(
     # Arrange
     _patch_raw_step(monkeypatch, _ClosableScraper())
     monkeypatch.setattr(
-        jepx_pipeline, "run_source_to_bronze_jepx_spot_price", lambda **_: 48
+        jepx_pipeline, "run_raw_to_bronze_jepx_spot_price", lambda **_: 48
     )
     monkeypatch.setattr(
         jepx_pipeline,
@@ -831,7 +827,7 @@ def test_orchestrated_run_passes_its_run_id_down_to_silver(
     silver_calls: list[dict[str, object]] = []
     _patch_raw_step(monkeypatch, _ClosableScraper())
     monkeypatch.setattr(
-        jepx_pipeline, "run_source_to_bronze_jepx_spot_price", lambda **_: 48
+        jepx_pipeline, "run_raw_to_bronze_jepx_spot_price", lambda **_: 48
     )
 
     def fake_silver_step(**kwargs: object) -> object:
@@ -854,7 +850,7 @@ def test_orchestrated_run_records_the_scope_silver_actually_rebuilt(
     # Arrange
     _patch_raw_step(monkeypatch, _ClosableScraper())
     monkeypatch.setattr(
-        jepx_pipeline, "run_source_to_bronze_jepx_spot_price", lambda **_: 48
+        jepx_pipeline, "run_raw_to_bronze_jepx_spot_price", lambda **_: 48
     )
     monkeypatch.setattr(
         jepx_pipeline,
@@ -880,7 +876,7 @@ def test_orchestrated_run_stamps_every_step_with_a_timing_window(
     # Arrange
     _patch_raw_step(monkeypatch, _ClosableScraper())
     monkeypatch.setattr(
-        jepx_pipeline, "run_source_to_bronze_jepx_spot_price", lambda **_: 48
+        jepx_pipeline, "run_raw_to_bronze_jepx_spot_price", lambda **_: 48
     )
     monkeypatch.setattr(
         jepx_pipeline,
@@ -965,9 +961,7 @@ def test_orchestrated_run_passes_its_run_id_to_raw_and_bronze(
         return 48
 
     monkeypatch.setattr(jepx_pipeline, "run_source_to_raw_jepx_spot_price", fake_raw)
-    monkeypatch.setattr(
-        jepx_pipeline, "run_source_to_bronze_jepx_spot_price", fake_bronze
-    )
+    monkeypatch.setattr(jepx_pipeline, "run_raw_to_bronze_jepx_spot_price", fake_bronze)
     monkeypatch.setattr(
         jepx_pipeline,
         "run_bronze_to_silver_step",
@@ -999,7 +993,7 @@ def test_a_broken_snapshot_fails_the_run_and_is_recorded(
         raise ValueError("Failed to decode object")
 
     monkeypatch.setattr(
-        jepx_pipeline, "run_source_to_bronze_jepx_spot_price", broken_ingest
+        jepx_pipeline, "run_raw_to_bronze_jepx_spot_price", broken_ingest
     )
     monkeypatch.setattr(
         jepx_pipeline, "run_bronze_to_silver_step", lambda **kw: silver_calls.append(kw)

@@ -15,7 +15,7 @@ import polars as pl
 import pytest
 
 from common.duckdb_utils import create_duckdb_connection
-from pipeline.bronze.source_to_bronze_occto_area_demand_actuals import (
+from pipeline.bronze.raw_to_bronze_occto_area_demand_actuals import (
     parse_demand_csv,
 )
 from pipeline.occto_area_demand_common import (

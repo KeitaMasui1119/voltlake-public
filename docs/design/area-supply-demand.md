@@ -63,7 +63,7 @@ Status: approved
 
 ### bronze
 
-`src/pipeline/bronze/source_to_bronze_area_supply_demand.py`。
+`src/pipeline/bronze/raw_to_bronze_area_supply_demand.py`。
 
 - 文字コードは UTF-8(BOM 付きを含む)→ CP932 の順に試す。
 - 単位行を飛ばし、列名を正規化(全角括弧を半角に)して、**列名で**読む。位置では読まない(20 列と 22 列の両方を読むため)。

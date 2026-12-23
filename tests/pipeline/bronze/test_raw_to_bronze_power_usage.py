@@ -5,7 +5,7 @@ parse_snapshot() is the core testable unit — a pure function exercised
 against the synthetic files under tests/fixtures/power_usage_hokuriku/ (the
 layout of three real Hokuriku files with invented numbers) — plus the
 same ingestion-log helper coverage pattern as
-tests/test_source_to_bronze_occto.py (the Iceberg append path itself has no
+tests/test_raw_to_bronze_occto.py (the Iceberg append path itself has no
 equivalent coverage for JEPX or OCCTO either).
 """
 
@@ -20,7 +20,7 @@ import polars as pl
 import pytest
 from _storage_doubles import route_conditional_io
 
-from pipeline.bronze.source_to_bronze_power_usage import (
+from pipeline.bronze.raw_to_bronze_power_usage import (
     INGESTION_LOG_KEY,
     _resolve_effective_source_file_name,
     mark_ingestion_log_processed,

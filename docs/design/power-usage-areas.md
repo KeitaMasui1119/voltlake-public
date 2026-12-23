@@ -38,7 +38,7 @@ Status: approved
   前の日は、日別 URL が **404 のときだけ**月別 ZIP から取り出す(500 などは失敗のまま)。ZIP はスクレイパーの中で月ごとに
   1 回だけ取る。取り出した CSV は、日別と同じキー名で保存する(bronze から見て区別が無い)。metadata の `source_url` は
   `ZIP の URL!メンバー名`。
-- **bronze**(`source_to_bronze_power_usage.py`): `parse_snapshot` は変えない(ブロックの順序と位置で読み、見出しの文字には
+- **bronze**(`raw_to_bronze_power_usage.py`): `parse_snapshot` は変えない(ブロックの順序と位置で読み、見出しの文字には
   依存しない)。テーブル名を `area` から作る。`catalog_name` は必須にした(直書きの `dlh_dev` を削除)。
 - **silver**(`bronze_to_silver_power_usage.py`): bronze の場所を `table_location()` で導く(直書きの
   `s3://jp-power-grid-dev/...` 3 つと `dlh_dev` を削除。`tests/test_no_hardcoded_environment_names.py` の表からも外した)。

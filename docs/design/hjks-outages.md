@@ -123,8 +123,8 @@ JEPX の価格を説明するのに欠かせない情報(どの電源が止ま�
 ## 検証
 
 - 単体テスト: `tests/pipeline/test_hjks_common.py`、`raw/test_source_to_raw_hjks_outages.py`、
-  `bronze/test_source_to_bronze_hjks_outages.py`、`silver/test_bronze_to_silver_hjks_outages.py`。
-  ユニット一覧は `raw/test_source_to_raw_hjks_units.py`、`bronze/test_source_to_bronze_hjks_units.py`、`silver/test_bronze_to_silver_hjks_units.py`。
+  `bronze/test_raw_to_bronze_hjks_outages.py`、`silver/test_bronze_to_silver_hjks_outages.py`。
+  ユニット一覧は `raw/test_source_to_raw_hjks_units.py`、`bronze/test_raw_to_bronze_hjks_units.py`、`silver/test_bronze_to_silver_hjks_units.py`。
 - 実データ(2026-12-12 のダウンロード)で、解析・変換が全行通ること、10 エリアが全て対応すること、
   キーが一意であることを確かめた。
 - 開発環境(2026-12-12)で、`scrape-hjks-outages` → `ingest-hjks-outages-raw-to-bronze` → `ingest-hjks-outages-bronze-to-silver` を実行した。

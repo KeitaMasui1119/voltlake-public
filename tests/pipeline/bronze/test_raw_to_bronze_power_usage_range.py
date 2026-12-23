@@ -29,7 +29,7 @@ from common.raw_ingestion_log import (
     NoSnapshotFoundError,
 )
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze import source_to_bronze_power_usage as bronze
+from pipeline.bronze import raw_to_bronze_power_usage as bronze
 from pipeline.power_usage_common import AREAS, TABLE_NAMES
 
 AREA = AREAS["hokuriku"]
@@ -150,7 +150,7 @@ def _run(storage: _Storage, first: date, last: date, **overrides: Any) -> Any:
         "execution_id": "run-1",
         **overrides,
     }
-    return bronze.run_source_to_bronze_power_usage_range(**kwargs)
+    return bronze.run_raw_to_bronze_power_usage_range(**kwargs)
 
 
 def _run_one_day(storage: _Storage, day: date, **overrides: Any) -> dict[str, int]:
@@ -166,7 +166,7 @@ def _run_one_day(storage: _Storage, day: date, **overrides: Any) -> dict[str, in
         "area": AREA.area,
         **overrides,
     }
-    return bronze.run_source_to_bronze_power_usage(**kwargs)
+    return bronze.run_raw_to_bronze_power_usage(**kwargs)
 
 
 def _add_days(storage: _Storage, days: Iterable[date]) -> list[str]:

@@ -23,8 +23,8 @@ from orchestration.pipeline_result import has_failed_step
 from orchestration.pl_occto_unit_generation_actuals import (
     run_occto_orchestrated_pipeline,
 )
-from pipeline.bronze.source_to_bronze_occto_unit_generation_actuals import (
-    run_source_to_bronze_occto_unit_generation_actuals,
+from pipeline.bronze.raw_to_bronze_occto_unit_generation_actuals import (
+    run_raw_to_bronze_occto_unit_generation_actuals,
 )
 from pipeline.raw.source_to_raw_occto_unit_generation_actuals import (
     OCCTOUnitGenerationScraper,
@@ -140,7 +140,7 @@ def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         )
 
     storage_client = ObjectStorageClient()
-    row_count = run_source_to_bronze_occto_unit_generation_actuals(
+    row_count = run_raw_to_bronze_occto_unit_generation_actuals(
         client=storage_client,
         bucket_name=args.bucket,
         object_key=args.object_key,

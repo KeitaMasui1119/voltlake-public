@@ -291,7 +291,7 @@ def test_run_occto_orchestrated_pipeline_runs_all_three_steps(monkeypatch) -> No
 
     monkeypatch.setattr(
         occto_pipeline,
-        "run_source_to_bronze_occto_unit_generation_actuals",
+        "run_raw_to_bronze_occto_unit_generation_actuals",
         fake_ingest,
     )
     monkeypatch.setattr(occto_pipeline, "run_bronze_to_silver_step", fake_silver_step)
@@ -342,7 +342,7 @@ def test_run_occto_orchestrated_pipeline_skips_raw_to_bronze_when_no_unprocessed
 
     monkeypatch.setattr(
         occto_pipeline,
-        "run_source_to_bronze_occto_unit_generation_actuals",
+        "run_raw_to_bronze_occto_unit_generation_actuals",
         fake_ingest,
     )
     monkeypatch.setattr(occto_pipeline, "run_bronze_to_silver_step", fake_silver_step)
@@ -401,7 +401,7 @@ def test_run_occto_orchestrated_pipeline_loops_per_day_for_multi_day_range(
     )
     monkeypatch.setattr(
         occto_pipeline,
-        "run_source_to_bronze_occto_unit_generation_actuals",
+        "run_raw_to_bronze_occto_unit_generation_actuals",
         fake_ingest,
     )
     monkeypatch.setattr(occto_pipeline, "run_bronze_to_silver_step", fake_silver_step)
@@ -473,7 +473,7 @@ def test_run_occto_orchestrated_pipeline_defaults_from_date_to_yesterday_jst(
     )
     monkeypatch.setattr(
         occto_pipeline,
-        "run_source_to_bronze_occto_unit_generation_actuals",
+        "run_raw_to_bronze_occto_unit_generation_actuals",
         lambda **_: 1,
     )
     monkeypatch.setattr(
@@ -519,7 +519,7 @@ def _run_with_stubbed_steps(monkeypatch, **overrides: Any) -> list[Any]:
     _patch_raw_step(monkeypatch, _ClosableScraper())
     monkeypatch.setattr(
         occto_pipeline,
-        "run_source_to_bronze_occto_unit_generation_actuals",
+        "run_raw_to_bronze_occto_unit_generation_actuals",
         lambda **_: 48,
     )
     monkeypatch.setattr(
@@ -558,7 +558,7 @@ def test_orchestrated_run_passes_its_run_id_down_to_silver(
     _patch_raw_step(monkeypatch, _ClosableScraper())
     monkeypatch.setattr(
         occto_pipeline,
-        "run_source_to_bronze_occto_unit_generation_actuals",
+        "run_raw_to_bronze_occto_unit_generation_actuals",
         lambda **_: 48,
     )
 
@@ -627,7 +627,7 @@ def test_a_broken_snapshot_fails_the_run_and_is_recorded(
 
     monkeypatch.setattr(
         occto_pipeline,
-        "run_source_to_bronze_occto_unit_generation_actuals",
+        "run_raw_to_bronze_occto_unit_generation_actuals",
         broken_ingest,
     )
     monkeypatch.setattr(

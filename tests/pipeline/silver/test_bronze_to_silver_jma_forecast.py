@@ -30,7 +30,7 @@ from pyiceberg.expressions import (
 
 from common.duckdb_utils import create_duckdb_connection
 from common.iceberg_window_write import column_bound
-from pipeline.bronze.source_to_bronze_jma_forecast import (
+from pipeline.bronze.raw_to_bronze_jma_forecast import (
     BRONZE_COLUMNS,
     flatten_forecast,
 )

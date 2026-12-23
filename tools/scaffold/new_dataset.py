@@ -40,7 +40,7 @@ TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 # Template file -> where its output goes, relative to the repo root.
 OUTPUTS: dict[str, str] = {
     "raw.py.tmpl": "src/pipeline/raw/source_to_raw_{dataset}.py",
-    "bronze.py.tmpl": "src/pipeline/bronze/source_to_bronze_{dataset}.py",
+    "bronze.py.tmpl": "src/pipeline/bronze/raw_to_bronze_{dataset}.py",
     "silver.py.tmpl": "src/pipeline/silver/bronze_to_silver_{dataset}.py",
     "cli.py.tmpl": "src/cli/commands/{dataset}.py",
     "schema_bronze.csv.tmpl": (
@@ -50,7 +50,7 @@ OUTPUTS: dict[str, str] = {
         "configuration/iceberg/schema/silver/{dataset}/{dataset}.csv"
     ),
     "test_raw.py.tmpl": "tests/pipeline/raw/test_source_to_raw_{dataset}.py",
-    "test_bronze.py.tmpl": "tests/pipeline/bronze/test_source_to_bronze_{dataset}.py",
+    "test_bronze.py.tmpl": "tests/pipeline/bronze/test_raw_to_bronze_{dataset}.py",
     "test_silver.py.tmpl": "tests/pipeline/silver/test_bronze_to_silver_{dataset}.py",
 }
 
@@ -174,7 +174,7 @@ Next steps for {ds}:
  1. Resolve the TODOs. The column mapping starts from supply_demand_actuals:
     the two schema CSVs (names, and source_name must match the file's header
     exactly), ENCODING / HEADER_SKIP_ROWS / DATE_FORMAT in
-    src/pipeline/bronze/source_to_bronze_{ds}.py, and the docstrings.
+    src/pipeline/bronze/raw_to_bronze_{ds}.py, and the docstrings.
  2. Register the commands in src/cli/commands/__init__.py: add {ds} to the
     import list and *{ds}.COMMANDS to ALL_COMMANDS.
  3. Add the three commands to the expectations in tests/test_main_cli.py:

@@ -12,14 +12,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from pipeline.bronze.source_to_bronze_supply_demand_actuals_chugoku import (
-    run_source_to_bronze_supply_demand_actuals_chugoku,
+from pipeline.bronze.raw_to_bronze_supply_demand_actuals_chugoku import (
+    run_raw_to_bronze_supply_demand_actuals_chugoku,
 )
-from pipeline.bronze.source_to_bronze_supply_demand_actuals_shikoku import (
-    run_source_to_bronze_supply_demand_actuals_shikoku,
+from pipeline.bronze.raw_to_bronze_supply_demand_actuals_shikoku import (
+    run_raw_to_bronze_supply_demand_actuals_shikoku,
 )
-from pipeline.bronze.source_to_bronze_supply_demand_actuals_tohoku import (
-    run_source_to_bronze_supply_demand_actuals_tohoku,
+from pipeline.bronze.raw_to_bronze_supply_demand_actuals_tohoku import (
+    run_raw_to_bronze_supply_demand_actuals_tohoku,
 )
 from pipeline.raw.source_to_raw_supply_demand_actuals_chugoku import (
     ChugokuSupplyDemandActualsScraper,
@@ -60,7 +60,7 @@ SDA_COMPANIES = (
         label="Tohoku",
         scraper_cls=TohokuSupplyDemandActualsScraper,
         scrape=run_source_to_raw_supply_demand_actuals_tohoku,
-        ingest=run_source_to_bronze_supply_demand_actuals_tohoku,
+        ingest=run_raw_to_bronze_supply_demand_actuals_tohoku,
         to_silver=run_bronze_to_silver_supply_demand_actuals_tohoku,
     ),
     SdaCompany(
@@ -68,7 +68,7 @@ SDA_COMPANIES = (
         label="Chugoku",
         scraper_cls=ChugokuSupplyDemandActualsScraper,
         scrape=run_source_to_raw_supply_demand_actuals_chugoku,
-        ingest=run_source_to_bronze_supply_demand_actuals_chugoku,
+        ingest=run_raw_to_bronze_supply_demand_actuals_chugoku,
         to_silver=run_bronze_to_silver_supply_demand_actuals_chugoku,
     ),
     SdaCompany(
@@ -76,7 +76,7 @@ SDA_COMPANIES = (
         label="Shikoku",
         scraper_cls=ShikokuSupplyDemandActualsScraper,
         scrape=run_source_to_raw_supply_demand_actuals_shikoku,
-        ingest=run_source_to_bronze_supply_demand_actuals_shikoku,
+        ingest=run_raw_to_bronze_supply_demand_actuals_shikoku,
         to_silver=run_bronze_to_silver_supply_demand_actuals_shikoku,
     ),
 )

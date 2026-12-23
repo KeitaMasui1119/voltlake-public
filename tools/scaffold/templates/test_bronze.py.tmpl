@@ -14,12 +14,12 @@ from datetime import date
 
 import polars as pl
 
-from pipeline.bronze.source_to_bronze_$dataset import (
+from pipeline.bronze.raw_to_bronze_$dataset import (
     HEADER_SKIP_ROWS,
     changed_rows,
     extract_target_date_rows,
     parse_year_csv,
-    run_source_to_bronze_$dataset,
+    run_raw_to_bronze_$dataset,
 )
 
 SAMPLE_TEXT = "\r\n".join(
@@ -59,7 +59,7 @@ def test_extract_target_date_rows_returns_empty_for_an_unmatched_date():
 
 
 def test_the_catalog_is_chosen_by_the_caller_not_defaulted():
-    parameter = inspect.signature(run_source_to_bronze_$dataset).parameters[
+    parameter = inspect.signature(run_raw_to_bronze_$dataset).parameters[
         "catalog_name"
     ]
 

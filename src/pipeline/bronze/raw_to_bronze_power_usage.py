@@ -414,7 +414,7 @@ class PowerUsageRangeResult:
     target_dates: list[date]
 
 
-def run_source_to_bronze_power_usage(
+def run_raw_to_bronze_power_usage(
     client: ObjectStorageClient,
     bucket_name: str,
     object_key: str | None,
@@ -481,7 +481,7 @@ def run_source_to_bronze_power_usage(
     return row_counts
 
 
-def run_source_to_bronze_power_usage_range(
+def run_raw_to_bronze_power_usage_range(
     client: ObjectStorageClient,
     bucket_name: str,
     catalog_name: str,

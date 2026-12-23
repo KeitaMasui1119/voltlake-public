@@ -41,7 +41,7 @@ boto3・PyIceberg の `s3.*`・DuckDB は、どれも `AWS_*` を読む。手元
 | サブコマンド | すること | 計画の手順 |
 | --- | --- | --- |
 | `copy-raw --from-date --to-date` | `dlh_dev` のバケットの `raw/power_usage/hokkaido/target_date=…` を dev の資格情報で読み、検証バケットへ同じキーで書く | 3 |
-| `ingest --from-date --to-date` | 検証バケットの raw を日ごとに列挙し、`run_source_to_bronze_power_usage()` で取り込む。ingestion log は読まず書かない。1 ファイルごとの秒数を出す | 4, 5 |
+| `ingest --from-date --to-date` | 検証バケットの raw を日ごとに列挙し、`run_raw_to_bronze_power_usage()` で取り込む。ingestion log は読まず書かない。1 ファイルごとの秒数を出す | 4, 5 |
 | `append-concurrent --writer --count --retries` | `bronze.basin_poc_concurrency` に 1 行ずつ append。競合(`CommitFailedException`)では読み直して最大 `--retries` 回やり直す。件数・例外の型・最終行数を出す | 7 |
 | `register-test` | 一時 SQLite カタログで検証バケットに小テーブルを作り、その metadata.json を Basin に `register_table` して行数を比べる | 8 |
 | `compare-reads --table` | PyIceberg の scan、DuckDB の ATTACH(REST)、`iceberg_scan` のパス直読みで行数を比べ、metadata の場所を出す | 9 |
