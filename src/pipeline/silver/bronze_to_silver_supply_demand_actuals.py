@@ -1,4 +1,4 @@
-"""Transform Shikoku supply_demand_actuals from bronze into silver.
+"""Transform supply_demand_actuals (Tohoku / Chugoku / Shikoku) from bronze into silver.
 
 Bronze is already 1 row per (target_date, target_time), so unlike
 power_usage_hokuriku's hourly/interval5 tables no UNPIVOT is needed here --
@@ -9,9 +9,8 @@ ingestion_time (bronze already guards against this in the common case,
 since each day's run processes a new target_date, but a backfill or rerun
 could still produce a duplicate).
 
-Shikoku's bronze also carries supply_capacity_forecast_10k_kw (the other
-2 companies don't), so it is the only one of the 3 with a non-empty
-EXTRA_COLUMNS.
+Shikoku's bronze also carries supply_capacity_forecast_10k_kw (the other 2
+companies don't): the company table's ``extra_columns``.
 """
 
 from __future__ import annotations
@@ -34,23 +33,22 @@ from common.iceberg_window_write import (
 from common.repo_paths import ICEBERG_SCHEMA_ROOT
 from common.target_env import target_catalog
 from common.utils import gen_uuid
+from pipeline.supply_demand_actuals_common import get_company
 
 logger = logging.getLogger(__name__)
 
 TARGET_DATE_COLUMN = "target_date"
 DELIVERY_TIMEZONE = "Asia/Tokyo"
-DEFAULT_SCHEMA_PATH = str(
-    ICEBERG_SCHEMA_ROOT
-    / "silver"
-    / "supply_demand_actuals"
-    / "supply_demand_actuals_shikoku.csv"
-)
-
-
-SILVER_TABLE = "silver.supply_demand_actuals_shikoku"
-EXTRA_COLUMNS: tuple[str, ...] = ("supply_capacity_forecast_10k_kw",)
-
 SILVER_KEY_COLUMNS = ("target_date", "hour_of_day")
+
+
+def default_schema_path(company: str) -> str:
+    return str(
+        ICEBERG_SCHEMA_ROOT
+        / "silver"
+        / "supply_demand_actuals"
+        / f"supply_demand_actuals_{company}.csv"
+    )
 
 
 def _build_target_date_filter(from_date: date | None, to_date: date | None) -> str:
@@ -68,7 +66,7 @@ def extract_supply_demand_actuals_frame(
     conn: duckdb.DuckDBPyConnection,
     *,
     source_relation: str,
-    extra_columns: tuple[str, ...] = EXTRA_COLUMNS,
+    extra_columns: tuple[str, ...] = (),
     from_date: date | None = None,
     to_date: date | None = None,
 ) -> pl.DataFrame:
@@ -114,15 +112,17 @@ class SupplyDemandActualsBronzeToSilverResult:
     write: WindowWriteResult
 
 
-def run_bronze_to_silver_supply_demand_actuals_shikoku(
+def run_bronze_to_silver_supply_demand_actuals(
     *,
+    company: str,
     catalog_name: str | None = None,
-    schema_path: str = DEFAULT_SCHEMA_PATH,
+    schema_path: str | None = None,
     from_date: date | None = None,
     to_date: date | None = None,
     execution_id: str | None = None,
 ) -> SupplyDemandActualsBronzeToSilverResult:
-    """Run the bronze-to-silver transform for Shikoku's supply_demand_actuals."""
+    """Run the bronze-to-silver transform for one company's supply_demand_actuals."""
+    spec = get_company(company)
     catalog_name = catalog_name or target_catalog()
     run_execution_id = execution_id or gen_uuid()
     catalog = get_catalog(catalog_name)
@@ -130,14 +130,12 @@ def run_bronze_to_silver_supply_demand_actuals_shikoku(
     conn = create_duckdb_connection()
     try:
         source_relation = iceberg_scan_relation(
-            table_location(
-                catalog_name, "bronze", "supply_demand_actuals_shikoku", os.environ
-            )
+            table_location(catalog_name, "bronze", spec.dataset_name, os.environ)
         )
         frame = extract_supply_demand_actuals_frame(
             conn,
             source_relation=source_relation,
-            extra_columns=EXTRA_COLUMNS,
+            extra_columns=spec.extra_columns,
             from_date=from_date,
             to_date=to_date,
         )
@@ -148,8 +146,8 @@ def run_bronze_to_silver_supply_demand_actuals_shikoku(
 
         write = write_window_replace(
             catalog,
-            table_identifier=SILVER_TABLE,
-            schema_path=schema_path,
+            table_identifier=spec.silver_table,
+            schema_path=schema_path or default_schema_path(spec.key),
             frame=frame,
             key_cols=SILVER_KEY_COLUMNS,
             overwrite_filter=overwrite_filter,

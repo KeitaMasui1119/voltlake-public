@@ -1,9 +1,8 @@
 """supply_demand_actuals CLI commands for Tohoku/Chugoku/Shikoku.
 
-Table-driven: each company only differs in its scraper class and the raw/
-bronze/silver functions it calls, so the 9 commands (3 companies x 3 layers)
-are generated from one SdaCompany row each instead of copy-pasted per
-company.
+Table-driven: each layer has one implementation that takes the company, so the
+9 commands (3 companies x 3 layers) are generated from one SdaCompany row each
+instead of copy-pasted per company.
 """
 
 from __future__ import annotations
@@ -27,6 +26,16 @@ from common.utils import resolve_default_target_date
 from orchestration.pipeline_result import has_failed_step
 from orchestration.pl_supply_demand_actuals import (
     run_supply_demand_actuals_orchestrated_pipeline,
+)
+from pipeline.bronze.raw_to_bronze_supply_demand_actuals import (
+    run_raw_to_bronze_supply_demand_actuals,
+)
+from pipeline.raw.source_to_raw_supply_demand_actuals import (
+    SupplyDemandActualsScraper,
+    run_source_to_raw_supply_demand_actuals,
+)
+from pipeline.silver.bronze_to_silver_supply_demand_actuals import (
+    run_bronze_to_silver_supply_demand_actuals,
 )
 from pipeline.supply_demand_actuals_common import SDA_COMPANIES, SdaCompany
 
@@ -57,13 +66,14 @@ def _make_scrape_handler(
         )
 
         storage_client = ObjectStorageClient()
-        scraper = company.scraper_cls()
+        scraper = SupplyDemandActualsScraper(company.key)
         try:
-            result = company.scrape(
+            result = run_source_to_raw_supply_demand_actuals(
                 storage_client=storage_client,
                 scraper=scraper,
                 bucket_name=args.bucket,
                 year=target_date.year,
+                company=company.key,
             )
             if result.skipped:
                 logger.info(
@@ -128,8 +138,9 @@ def _make_bronze_handler(
         target_date: date = parse_iso_date(parser, args.target_date, "--target-date")
 
         storage_client = ObjectStorageClient()
-        row_count = company.ingest(
+        row_count = run_raw_to_bronze_supply_demand_actuals(
             client=storage_client,
+            company=company.key,
             bucket_name=args.bucket,
             object_key=args.object_key,
             target_date=target_date,
@@ -157,7 +168,8 @@ def _make_silver_handler(
 ) -> Callable[[argparse.Namespace, argparse.ArgumentParser], None]:
     def _handle(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         from_date, to_date = parse_optional_date_range(parser, args)
-        result = company.to_silver(
+        result = run_bronze_to_silver_supply_demand_actuals(
+            company=company.key,
             catalog_name=args.catalog,
             from_date=from_date,
             to_date=to_date,

@@ -342,11 +342,11 @@ Unlike Hokuriku, these sources publish one cumulative CSV per calendar
 year (growing by a day's rows daily) rather than a per-day file, so the
 raw scraper downloads the whole current year and bronze ingestion filters
 it down to one `target_date`'s rows. Raw, bronze, and silver are each one
-independent module per company
-(`source_to_raw_supply_demand_actuals_{tohoku,chugoku,shikoku}.py`,
-`raw_to_bronze_supply_demand_actuals_{tohoku,chugoku,shikoku}.py`,
-`bronze_to_silver_supply_demand_actuals_{tohoku,chugoku,shikoku}.py`),
-same "one company, one file" convention as Hokuriku:
+module shared by the three companies
+(`source_to_raw_supply_demand_actuals.py`,
+`raw_to_bronze_supply_demand_actuals.py`,
+`bronze_to_silver_supply_demand_actuals.py`); what differs per company is in
+`supply_demand_actuals_common.py`. The commands stay one per company:
 
 ```bash
 uv run python src/main.py scrape-supply-demand-actuals-tohoku --target-date 2026-08-14

@@ -52,9 +52,9 @@
 │   │   └── **iceberg/** — `catalog.py` / `schema.py` / `maintenance.py` / `catalog_backup.py`
 │   ├── **orchestration/** — データセットごとのエンドツーエンド実行（`pl_*.py`）と実行ログ
 │   ├── **pipeline/** — データセットごとの共通部品（`*_common.py`）
-│   │   ├── **raw/** — 14 ファイル（スクレイピングと raw 保存）
-│   │   ├── **bronze/** — 13 ファイル（raw → Bronze Iceberg）
-│   │   ├── **silver/** — 12 ファイル（Bronze → Silver、DuckDB + PyIceberg）
+│   │   ├── **raw/** — 12 ファイル（スクレイピングと raw 保存）
+│   │   ├── **bronze/** — 11 ファイル（raw → Bronze Iceberg）
+│   │   ├── **silver/** — 10 ファイル（Bronze → Silver、DuckDB + PyIceberg）
 │   │   └── **gold/** — 5 ファイル（JEPX の Silver → Gold と品質検査）
 │   ├── **analysis/** — JEPX の分析（読み取りのみ。`python -m analysis.jepx`）
 │   ├── **setup/** — `object_storage_bucket_setup.py`（バケット作成）、`manage_iceberg.py`
