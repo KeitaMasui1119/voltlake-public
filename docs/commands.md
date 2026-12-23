@@ -101,17 +101,21 @@ uv run python src/main.py scrape-jepx --bucket jp-power-grid-dev --timestamp-ms 
 ### 3) Ingest JEPX raw to bronze
 
 ```bash
-uv run python src/main.py ingest-jepx-raw-to-bronze --bucket jp-power-grid-dev
+uv run python src/main.py ingest-jepx-raw-to-bronze --bucket jp-power-grid-dev --use-ingestion-log
 ```
+
+`--use-ingestion-log` picks the latest snapshot of the current fiscal year, which is what step 2 saved. Without it the command reads the older fixed key under `raw/jepx/spot_summary/`, which only `run-jepx-raw-pipeline` writes.
 
 Optional explicit source object:
 
 ```bash
 uv run python src/main.py ingest-jepx-raw-to-bronze \
 	--bucket jp-power-grid-dev \
-	--object-key raw/jepx/spot_summary/spot_summary_2025.csv \
-	--source-file-name spot_summary_2025.csv
+	--object-key 'raw/jepx/spot_price/year=2025/ingested_at=<ts>/spot.csv.gz' \
+	--source-file-name 'raw/jepx/spot_price/year=2025/ingested_at=<ts>/spot.csv.gz'
 ```
+
+Pass the same value as `--source-file-name`: every snapshot file is named `spot.csv.gz`, and a name already in bronze is skipped.
 
 JEPX bronze appends only rows that are new or whose values changed since the latest bronze row for the same `delivery_date` and `time_code`; the yearly file is cumulative, so unchanged rows are not repeated. By default a snapshot whose `source_data` already exists is skipped without being read. `--allow-duplicate-source` turns off only that shortcut (rows are still compared, so no duplicates are written).
 

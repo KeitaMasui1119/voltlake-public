@@ -92,7 +92,7 @@ same moment both keep their rows (issue #210,
 |---|---|
 | `raw/<dataset>/{year=\|target_date=}…/ingested_at=<ts>/` | One snapshot per scrape: the fetched file plus `metadata.json`. Written once, never rewritten |
 | `raw/<dataset>/manifests/…/latest.json` | Pointer to the newest snapshot. **Rewritten in place** on every scrape |
-| `raw/jepx/spot_summary/<file>` | JEPX backfill (`backfill-jepx`): fixed file names, rewritten on re-run |
+| `raw/jepx/spot_summary/<file>` | `run-jepx-raw-pipeline` (manual only): fixed file names, rewritten on re-run |
 | `<namespace>/<table>/data/`, `…/metadata/` | Iceberg tables for the `bronze`, `silver`, `gold` and `metadata` namespaces |
 | `metadata/raw_ingestion_log.parquet` | Which file each scrape fetched. One object, **rewritten** per scrape |
 | `metadata/catalog_backup/<catalog>/` | Catalog DB backups: `<UTC ts>.db` and `latest.db` |
@@ -263,8 +263,8 @@ place that builds a catalog, so the switch is contained there.
 ## Open Questions
 
 - [ ] Set up the R2 Bucket Lock rules for prd, and verify prefix matching
-- [ ] Decide whether the JEPX backfill files (`raw/jepx/spot_summary/`) need
-      locking; they are outside the planned rules and are rewritten on re-run
+- [ ] Decide whether the `run-jepx-raw-pipeline` files (`raw/jepx/spot_summary/`)
+      need locking; they are outside the planned rules and are rewritten on re-run
 - [ ] Evaluate R2 Data Catalog (or another REST catalog) as the shared catalog
 - [x] ~~Remove the local RustFS service and the dev container~~ — removed
       from the repo in issue #119 (2026-10-24). A `rustfs-data` volume left on

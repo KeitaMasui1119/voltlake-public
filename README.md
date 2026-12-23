@@ -34,10 +34,14 @@ Source → Raw     files exactly as downloaded, plus manifests and an ingestion 
 | OCCTO unit generation actuals | OCCTO, ユニット別発電実績公開システム | 30-minute output per generating unit | daily |
 | OCCTO area demand actuals | OCCTO, 系統情報サービス | hourly demand of all ten areas | daily |
 | power_usage (でんき予報) | Hokkaido, Tokyo, Hokuriku, Chubu, Chugoku, Kansai and Okinawa transmission operators | daily, hourly and 5-minute usage | daily (Okinawa by hand) |
-| supply_demand_actuals (需給実績) | Tohoku, Chugoku and Shikoku transmission operators | hourly demand and supply | daily |
-| area_supply_demand (エリア需給実績) | Hokkaido, Tokyo, Chubu and Kansai transmission operators | 30-minute demand and supply by source | daily |
+| supply_demand_actuals (需給実績) | Tohoku, Chugoku and Shikoku transmission operators | hourly demand and supply | daily (Tohoku paused while its site is down) |
+| area_supply_demand (エリア需給実績) | Hokkaido, Tohoku, Tokyo, Chubu, Hokuriku, Kansai, Chugoku and Shikoku transmission operators | 30-minute demand and supply by source | daily (Tohoku paused while its site is down) |
 | HJKS outages and units | 発電情報公開システム (HJKS) | every outage version, the unit list | daily |
 | JMA forecast | Japan Meteorological Agency (気象庁) | one forecast office per power area, JSON and XML | every issuance |
+
+Every dataset above goes through raw, bronze and silver; only JEPX has a gold
+layer. The raw prefixes, table names and workflows per dataset are in
+[`docs/architecture/layers.md`](docs/architecture/layers.md#datasets-by-layer).
 
 The table and column design is in
 [`docs/architecture/data_model.md`](docs/architecture/data_model.md), and what is
