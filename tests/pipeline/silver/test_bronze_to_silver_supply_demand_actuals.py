@@ -1,4 +1,4 @@
-"""Unit tests for the Tohoku supply_demand_actuals bronze-to-silver transformation.
+"""Unit tests for supply_demand_actuals bronze-to-silver (Tohoku, Chugoku, Shikoku).
 
 Modeled on tests/test_bronze_to_silver_power_usage_hokuriku.py: the
 transform SQL is exercised against a locally registered relation instead
@@ -24,11 +24,14 @@ from pyiceberg.expressions import (
 
 from common.duckdb_utils import create_duckdb_connection
 from common.iceberg_window_write import column_bound, date_window
-from pipeline.silver.bronze_to_silver_supply_demand_actuals_tohoku import (
-    EXTRA_COLUMNS,
+from pipeline.silver.bronze_to_silver_supply_demand_actuals import (
     TARGET_DATE_COLUMN,
+    default_schema_path,
     extract_supply_demand_actuals_frame,
 )
+from pipeline.supply_demand_actuals_common import SDA_COMPANIES, get_company
+
+SHIKOKU_EXTRA = ("supply_capacity_forecast_10k_kw",)
 
 SOURCE_RELATION = "bronze_source"
 
@@ -74,8 +77,44 @@ def test_extract_frame_delivery_datetime_is_jst_converted_to_utc(conn) -> None:
     assert str(frame["delivery_datetime"][0]) == "2026-08-13 15:00:00+00:00"
 
 
-def test_extra_columns_is_empty_for_tohoku():
-    assert EXTRA_COLUMNS == ()
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [("tohoku", ()), ("chugoku", ()), ("shikoku", SHIKOKU_EXTRA)],
+)
+def test_extra_columns_per_company(key, expected):
+    assert get_company(key).extra_columns == expected
+
+
+def test_every_company_has_its_own_silver_table_and_schema():
+    assert {c.key: c.silver_table for c in SDA_COMPANIES} == {
+        "tohoku": "silver.supply_demand_actuals_tohoku",
+        "chugoku": "silver.supply_demand_actuals_chugoku",
+        "shikoku": "silver.supply_demand_actuals_shikoku",
+    }
+    assert default_schema_path("shikoku").endswith(
+        "silver/supply_demand_actuals/supply_demand_actuals_shikoku.csv"
+    )
+
+
+def test_extract_frame_includes_supply_capacity_column(conn) -> None:
+    _register(
+        conn,
+        [_bronze_row(supply_capacity_forecast_10k_kw="295")],
+    )
+
+    frame = extract_supply_demand_actuals_frame(
+        conn, source_relation=SOURCE_RELATION, extra_columns=SHIKOKU_EXTRA
+    )
+
+    assert frame["supply_capacity_forecast_10k_kw"][0] == 295
+
+
+def test_extract_frame_without_extra_columns_omits_supply_capacity(conn) -> None:
+    _register(conn, [_bronze_row()])
+
+    frame = extract_supply_demand_actuals_frame(conn, source_relation=SOURCE_RELATION)
+
+    assert "supply_capacity_forecast_10k_kw" not in frame.columns
 
 
 def test_extract_frame_keeps_latest_revision_per_hour(conn) -> None:

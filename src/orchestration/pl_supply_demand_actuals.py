@@ -26,19 +26,19 @@ from orchestration.pipeline_result import (
     stamp_step_timing,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
-from pipeline.supply_demand_actuals_common import SDA_COMPANIES, SdaCompany
+from pipeline.bronze.raw_to_bronze_supply_demand_actuals import (
+    run_raw_to_bronze_supply_demand_actuals,
+)
+from pipeline.raw.source_to_raw_supply_demand_actuals import (
+    SupplyDemandActualsScraper,
+    run_source_to_raw_supply_demand_actuals,
+)
+from pipeline.silver.bronze_to_silver_supply_demand_actuals import (
+    run_bronze_to_silver_supply_demand_actuals,
+)
+from pipeline.supply_demand_actuals_common import SdaCompany, get_company
 
 logger = logging.getLogger(__name__)
-
-
-def _resolve_company(key: str) -> SdaCompany:
-    for company in SDA_COMPANIES:
-        if company.key == key:
-            return company
-    known = sorted(company.key for company in SDA_COMPANIES)
-    raise ValueError(
-        f"Unknown supply_demand_actuals company: {key!r} (expected one of {known})"
-    )
 
 
 def _raw_step_result(snapshot: Any) -> PipelineStepResult:
@@ -78,7 +78,7 @@ def _bronze_step(
         object_key = resolve_latest_raw_object(
             storage_client,
             bucket_name,
-            dataset=f"supply_demand_actuals_{company.key}",
+            dataset=company.dataset_name,
             fiscal_year=target_date.year,
             require_unprocessed=False,
         )
@@ -87,8 +87,9 @@ def _bronze_step(
             name="raw_to_bronze", status=STATUS_SKIPPED, detail=str(error)
         )
 
-    row_count = company.ingest(
+    row_count = run_raw_to_bronze_supply_demand_actuals(
         client=storage_client,
+        company=company.key,
         bucket_name=bucket_name,
         object_key=object_key,
         target_date=target_date,
@@ -131,7 +132,7 @@ def run_supply_demand_actuals_orchestrated_pipeline(
     ingested range, or for the explicit ``silver_*`` window, or for every date
     when ``silver_all_dates`` is set.
     """
-    spec = _resolve_company(company)
+    spec = get_company(company)
     results: list[PipelineStepResult] = []
     run_id = gen_uuid()
 
@@ -149,7 +150,7 @@ def run_supply_demand_actuals_orchestrated_pipeline(
     def record() -> None:
         record_pipeline_run(
             run_id=run_id,
-            pipeline_name=f"supply_demand_actuals_{spec.key}",
+            pipeline_name=spec.dataset_name,
             target_scope=scope,
             results=results,
             catalog_name=catalog_name,
@@ -160,16 +161,17 @@ def run_supply_demand_actuals_orchestrated_pipeline(
     step = "source_to_raw"
     started_at = get_now_utc()
     storage_client = ObjectStorageClient()
-    scraper = spec.scraper_cls()
+    scraper = SupplyDemandActualsScraper(spec.key)
     try:
         try:
             for year in range(resolved_from_date.year, resolved_to_date.year + 1):
                 step, started_at = "source_to_raw", get_now_utc()
-                snapshot = spec.scrape(
+                snapshot = run_source_to_raw_supply_demand_actuals(
                     storage_client=storage_client,
                     scraper=scraper,
                     bucket_name=bucket_name,
                     year=year,
+                    company=spec.key,
                     execution_id=run_id,
                 )
                 results.append(
@@ -198,7 +200,8 @@ def run_supply_demand_actuals_orchestrated_pipeline(
             current += timedelta(days=1)
 
         step, started_at = "bronze_to_silver", get_now_utc()
-        silver = spec.to_silver(
+        silver = run_bronze_to_silver_supply_demand_actuals(
+            company=spec.key,
             catalog_name=catalog_name,
             from_date=silver_window[0],
             to_date=silver_window[1],

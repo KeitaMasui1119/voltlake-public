@@ -9,7 +9,6 @@ import pytest
 from common.iceberg_window_write import WindowWriteResult
 from common.raw_ingestion_log import NoSnapshotFoundError
 from orchestration import pl_supply_demand_actuals as pipeline
-from pipeline.supply_demand_actuals_common import SdaCompany
 
 
 class _Scraper:
@@ -48,7 +47,7 @@ def run_log(monkeypatch) -> list[dict[str, Any]]:
 
 @pytest.fixture
 def steps(monkeypatch) -> SimpleNamespace:
-    """Replace the company table with one fake company that records its calls."""
+    """Replace the three layer entrypoints with fakes that record their calls."""
     state = SimpleNamespace(
         scraper=_Scraper(),
         scrape_calls=[],
@@ -80,15 +79,14 @@ def steps(monkeypatch) -> SimpleNamespace:
             write=WindowWriteResult("silver.sda_tohoku", 96),
         )
 
-    company = SdaCompany(
-        key="tohoku",
-        label="Tohoku",
-        scraper_cls=lambda: state.scraper,
-        scrape=scrape,
-        ingest=ingest,
-        to_silver=to_silver,
+    monkeypatch.setattr(pipeline, "run_source_to_raw_supply_demand_actuals", scrape)
+    monkeypatch.setattr(pipeline, "run_raw_to_bronze_supply_demand_actuals", ingest)
+    monkeypatch.setattr(
+        pipeline, "run_bronze_to_silver_supply_demand_actuals", to_silver
     )
-    monkeypatch.setattr(pipeline, "SDA_COMPANIES", (company,))
+    monkeypatch.setattr(
+        pipeline, "SupplyDemandActualsScraper", lambda key: state.scraper
+    )
     monkeypatch.setattr(pipeline, "ObjectStorageClient", lambda: "client")
 
     def latest_key(
@@ -226,20 +224,10 @@ def test_unknown_company_is_rejected_before_any_step_runs(steps) -> None:
 def test_a_scrape_failure_is_recorded_in_the_run_log_and_reraised(
     monkeypatch, steps, run_log
 ) -> None:
-    company = pipeline.SDA_COMPANIES[0]
-
     def boom(**_: Any) -> Any:
         raise ConnectionError("source unreachable")
 
-    failing = SdaCompany(
-        key=company.key,
-        label=company.label,
-        scraper_cls=company.scraper_cls,
-        scrape=boom,
-        ingest=company.ingest,
-        to_silver=company.to_silver,
-    )
-    monkeypatch.setattr(pipeline, "SDA_COMPANIES", (failing,))
+    monkeypatch.setattr(pipeline, "run_source_to_raw_supply_demand_actuals", boom)
 
     with pytest.raises(ConnectionError, match="source unreachable"):
         pipeline.run_supply_demand_actuals_orchestrated_pipeline(**_kwargs())
@@ -257,16 +245,7 @@ def test_a_bronze_failure_keeps_the_earlier_steps_in_the_run_log(
     def boom(**_: Any) -> int:
         raise RuntimeError("catalog down")
 
-    company = pipeline.SDA_COMPANIES[0]
-    failing = SdaCompany(
-        key=company.key,
-        label=company.label,
-        scraper_cls=company.scraper_cls,
-        scrape=company.scrape,
-        ingest=boom,
-        to_silver=company.to_silver,
-    )
-    monkeypatch.setattr(pipeline, "SDA_COMPANIES", (failing,))
+    monkeypatch.setattr(pipeline, "run_raw_to_bronze_supply_demand_actuals", boom)
 
     with pytest.raises(RuntimeError, match="catalog down"):
         pipeline.run_supply_demand_actuals_orchestrated_pipeline(**_kwargs())

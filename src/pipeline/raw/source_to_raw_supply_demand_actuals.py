@@ -1,8 +1,9 @@
-"""Chugoku supply_demand_actuals source-to-raw scraping and upload workflow.
+"""supply_demand_actuals source-to-raw scraping and upload workflow.
 
-Chugoku publishes a single DATE,TIME,実績(万kW) CSV covering one calendar
-year, growing by one day's rows daily:
-  GET https://www.energia.co.jp/nw/jukyuu/sys/juyo-{year}.csv
+Tohoku, Chugoku and Shikoku each publish a single DATE,TIME,実績(万kW) CSV
+(Shikoku with a 供給力想定値 column too) covering one calendar year, growing
+by one day's rows daily; the URLs are in ``supply_demand_actuals_common.py``:
+  GET <company url_template with {year}>
 
 Unlike Hokuriku's per-day URL, there is no way to fetch a single day
 directly: the whole current year's file must be downloaded each run (same
@@ -26,53 +27,51 @@ from common.raw_ingestion_log import (
 )
 from common.storage_client import ObjectStorageClient
 from common.utils import gen_uuid
+from pipeline.supply_demand_actuals_common import SdaCompany, get_company
 
 logger = logging.getLogger(__name__)
-
-DOWNLOAD_URL_TEMPLATE = "https://www.energia.co.jp/nw/jukyuu/sys/juyo-{year}.csv"
-FILE_NAME_TEMPLATE = "juyo-{year}.csv"
-OBJECT_PREFIX = "raw/supply_demand_actuals/chugoku"
-DATASET_NAME = "supply_demand_actuals_chugoku"
-
 
 # resolve_default_target_date() moved to common/utils.py (shared by every
 # denki-yohou dataset).
 
 
-def _resolve_snapshot_prefix(year: int, ingested_at: datetime) -> str:
+def _resolve_snapshot_prefix(
+    company: SdaCompany, year: int, ingested_at: datetime
+) -> str:
     ts = ingested_at.strftime("%Y%m%dT%H%M%S")
-    return f"{OBJECT_PREFIX}/year={year}/ingested_at={ts}"
+    return f"{company.object_prefix}/year={year}/ingested_at={ts}"
 
 
-def _resolve_manifest_key(year: int) -> str:
-    return f"{OBJECT_PREFIX}/manifests/year={year}/latest.json"
+def _resolve_manifest_key(company: SdaCompany, year: int) -> str:
+    return f"{company.object_prefix}/manifests/year={year}/latest.json"
 
 
 @dataclass(frozen=True)
-class ChugokuScrapedRawObject:
-    """Represents a scraped Chugoku supply_demand_actuals CSV, ready for raw storage."""
+class ScrapedRawObject:
+    """A scraped supply_demand_actuals year CSV, ready for raw storage."""
 
     file_name: str
     body: bytes
     content_type: str = "text/csv"
 
 
-class ChugokuSupplyDemandActualsScraper(BaseHttpScraper):
-    """HTTP scraper for Chugoku's supply_demand_actuals year CSV.
+class SupplyDemandActualsScraper(BaseHttpScraper):
+    """HTTP scraper for one company's supply_demand_actuals year CSV.
 
     A simple static-file GET keyed by calendar year; no session/disclaimer
     flow is required, so prepare() is left as the base no-op.
     """
 
-    def __init__(self, session=None, timeout_seconds: int = 30) -> None:
+    def __init__(self, company: str, session=None, timeout_seconds: int = 30) -> None:
         super().__init__(timeout_seconds=timeout_seconds, session=session)
+        self.company = get_company(company)
 
     def build_request(self, target_at: datetime) -> RequestSpec:
         year = target_at.year
-        url = DOWNLOAD_URL_TEMPLATE.format(year=year)
+        url = self.company.url(year)
         return RequestSpec(method="GET", url=url)
 
-    def scrape(self, year: int) -> ChugokuScrapedRawObject:
+    def scrape(self, year: int) -> ScrapedRawObject:
         target_at = datetime(year, 1, 1, tzinfo=UTC)
         response = self.fetch_response(target_at)
         reject_html_body(
@@ -80,13 +79,13 @@ class ChugokuSupplyDemandActualsScraper(BaseHttpScraper):
             source=f"{self.build_request(target_at).url} (year={year})",
             hint="The site may be serving an error page in place of the CSV.",
         )
-        file_name = FILE_NAME_TEMPLATE.format(year=year)
-        return ChugokuScrapedRawObject(file_name=file_name, body=response.content)
+        file_name = self.company.file_name(year)
+        return ScrapedRawObject(file_name=file_name, body=response.content)
 
 
 @dataclass(frozen=True)
-class ChugokuSnapshotResult:
-    """Result of a Chugoku supply_demand_actuals raw snapshot attempt."""
+class SnapshotResult:
+    """Result of a supply_demand_actuals raw snapshot attempt."""
 
     skipped: bool
     bucket_name: str
@@ -98,14 +97,15 @@ class ChugokuSnapshotResult:
     snapshot_prefix: str | None = None
 
 
-def run_source_to_raw_supply_demand_actuals_chugoku(
+def run_source_to_raw_supply_demand_actuals(
     storage_client: ObjectStorageClient,
-    scraper: ChugokuSupplyDemandActualsScraper,
+    scraper: SupplyDemandActualsScraper,
     bucket_name: str,
     year: int,
+    company: str,
     execution_id: str | None = None,
-) -> ChugokuSnapshotResult:
-    """Download Chugoku's supply_demand_actuals year CSV and save a raw
+) -> SnapshotResult:
+    """Download one company's supply_demand_actuals year CSV and save a raw
     snapshot only when the content has changed since the last snapshot for
     this year (SHA256 comparison via a per-year manifest) -- the file grows
     by one day's rows daily, so this naturally saves a new snapshot on
@@ -114,7 +114,8 @@ def run_source_to_raw_supply_demand_actuals_chugoku(
     # The orchestrator passes its run id so the log row names the run that
     # fetched the file; a standalone scrape is its own one-step run.
     execution_id = execution_id or gen_uuid()
-    manifest_key = _resolve_manifest_key(year)
+    spec = get_company(company)
+    manifest_key = _resolve_manifest_key(spec, year)
 
     scraped = scraper.scrape(year)
     sha256 = hashlib.sha256(scraped.body).hexdigest()
@@ -124,12 +125,13 @@ def run_source_to_raw_supply_demand_actuals_chugoku(
         previous_hash = json.loads(manifest_bytes).get("sha256")
         if previous_hash == sha256:
             logger.info(
-                "Chugoku supply_demand_actuals snapshot unchanged "
+                "%s supply_demand_actuals snapshot unchanged "
                 "(year=%s, sha256=%.8s), skipping save",
+                spec.label,
                 year,
                 sha256,
             )
-            return ChugokuSnapshotResult(
+            return SnapshotResult(
                 skipped=True,
                 bucket_name=bucket_name,
                 year=year,
@@ -141,7 +143,7 @@ def run_source_to_raw_supply_demand_actuals_chugoku(
             )
 
     ingested_at = datetime.now(UTC)
-    snapshot_prefix = _resolve_snapshot_prefix(year, ingested_at)
+    snapshot_prefix = _resolve_snapshot_prefix(spec, year, ingested_at)
     object_key = f"{snapshot_prefix}/{scraped.file_name}"
 
     storage_client.upload_bytes(
@@ -152,7 +154,7 @@ def run_source_to_raw_supply_demand_actuals_chugoku(
     )
 
     metadata: dict[str, str | int | None] = {
-        "source_url": DOWNLOAD_URL_TEMPLATE.format(year=year),
+        "source_url": spec.url(year),
         "ingested_at": ingested_at.isoformat(),
         "year": year,
         "sha256": sha256,
@@ -176,7 +178,7 @@ def run_source_to_raw_supply_demand_actuals_chugoku(
     append_ingestion_log_entry(
         storage_client,
         bucket_name,
-        dataset=DATASET_NAME,
+        dataset=spec.dataset_name,
         ingested_at=ingested_at,
         file_hash=sha256,
         file_path=object_key,
@@ -186,13 +188,14 @@ def run_source_to_raw_supply_demand_actuals_chugoku(
     )
 
     logger.info(
-        "Chugoku supply_demand_actuals snapshot saved: year=%s, sha256=%.8s, prefix=%s",
+        "%s supply_demand_actuals snapshot saved: year=%s, sha256=%.8s, prefix=%s",
+        spec.label,
         year,
         sha256,
         snapshot_prefix,
     )
 
-    return ChugokuSnapshotResult(
+    return SnapshotResult(
         skipped=False,
         bucket_name=bucket_name,
         year=year,

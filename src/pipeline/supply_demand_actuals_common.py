@@ -1,82 +1,95 @@
-"""Company table for the supply_demand_actuals datasets (Tohoku/Chugoku/Shikoku).
+"""What the supply_demand_actuals layers share: the company table.
 
-The three companies differ only in the scraper class and the raw/bronze/silver
-functions they call, so both the CLI (``cli/commands/supply_demand.py``) and the
-orchestrator (``orchestration/pl_supply_demand_actuals.py``) read one row each
-from here instead of keeping their own copy.
+Tohoku, Chugoku and Shikoku each publish one DATE,TIME,実績(万kW) CSV per
+calendar year that grows by a day's rows daily. They differ only in where the
+file lives, how it is named, how many lines precede the header, and whether a
+second column (Shikoku's 供給力想定値) follows the demand. Those differences
+are data, kept here, so that raw, bronze and silver are one implementation
+each and ``--company`` / ``company=`` picks the row (same shape as
+``area_supply_demand_common.py``).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
 
-from pipeline.bronze.raw_to_bronze_supply_demand_actuals_chugoku import (
-    run_raw_to_bronze_supply_demand_actuals_chugoku,
-)
-from pipeline.bronze.raw_to_bronze_supply_demand_actuals_shikoku import (
-    run_raw_to_bronze_supply_demand_actuals_shikoku,
-)
-from pipeline.bronze.raw_to_bronze_supply_demand_actuals_tohoku import (
-    run_raw_to_bronze_supply_demand_actuals_tohoku,
-)
-from pipeline.raw.source_to_raw_supply_demand_actuals_chugoku import (
-    ChugokuSupplyDemandActualsScraper,
-    run_source_to_raw_supply_demand_actuals_chugoku,
-)
-from pipeline.raw.source_to_raw_supply_demand_actuals_shikoku import (
-    ShikokuSupplyDemandActualsScraper,
-    run_source_to_raw_supply_demand_actuals_shikoku,
-)
-from pipeline.raw.source_to_raw_supply_demand_actuals_tohoku import (
-    TohokuSupplyDemandActualsScraper,
-    run_source_to_raw_supply_demand_actuals_tohoku,
-)
-from pipeline.silver.bronze_to_silver_supply_demand_actuals_chugoku import (
-    run_bronze_to_silver_supply_demand_actuals_chugoku,
-)
-from pipeline.silver.bronze_to_silver_supply_demand_actuals_shikoku import (
-    run_bronze_to_silver_supply_demand_actuals_shikoku,
-)
-from pipeline.silver.bronze_to_silver_supply_demand_actuals_tohoku import (
-    run_bronze_to_silver_supply_demand_actuals_tohoku,
-)
+DATASET_PREFIX = "supply_demand_actuals"
+OBJECT_PREFIX = f"raw/{DATASET_PREFIX}"
 
 
 @dataclass(frozen=True)
 class SdaCompany:
-    key: str  # lowercase, used in command names and the company= log field
-    label: str  # capitalized, used in scrape log messages
-    scraper_cls: Callable[[], Any]
-    scrape: Callable[..., Any]
-    ingest: Callable[..., int]
-    to_silver: Callable[..., Any]
+    """Where one company's year CSV lives and what its bronze/silver carry."""
+
+    key: str  # lowercase, used in command names, table names and the log
+    label: str  # capitalized, used in log messages
+    url_template: str  # {year} is the calendar year
+    file_name_template: str  # {year} is the calendar year
+    # Lines before the DATE,TIME header: "<UPDATE line>" alone (1), or followed
+    # by a blank line (2).
+    header_skip_rows: int
+    # Bronze/silver columns beyond actual_demand_10k_kw.
+    extra_columns: tuple[str, ...] = ()
+
+    @property
+    def dataset_name(self) -> str:
+        return f"{DATASET_PREFIX}_{self.key}"
+
+    @property
+    def object_prefix(self) -> str:
+        return f"{OBJECT_PREFIX}/{self.key}"
+
+    @property
+    def bronze_table(self) -> str:
+        return f"bronze.{self.dataset_name}"
+
+    @property
+    def silver_table(self) -> str:
+        return f"silver.{self.dataset_name}"
+
+    def url(self, year: int) -> str:
+        return self.url_template.format(year=year)
+
+    def file_name(self, year: int) -> str:
+        return self.file_name_template.format(year=year)
 
 
 SDA_COMPANIES = (
     SdaCompany(
         key="tohoku",
         label="Tohoku",
-        scraper_cls=TohokuSupplyDemandActualsScraper,
-        scrape=run_source_to_raw_supply_demand_actuals_tohoku,
-        ingest=run_raw_to_bronze_supply_demand_actuals_tohoku,
-        to_silver=run_bronze_to_silver_supply_demand_actuals_tohoku,
+        url_template=(
+            "https://setsuden.nw.tohoku-epco.co.jp/common/demand/juyo_{year}_tohoku.csv"
+        ),
+        file_name_template="juyo_{year}_tohoku.csv",
+        header_skip_rows=1,
     ),
     SdaCompany(
         key="chugoku",
         label="Chugoku",
-        scraper_cls=ChugokuSupplyDemandActualsScraper,
-        scrape=run_source_to_raw_supply_demand_actuals_chugoku,
-        ingest=run_raw_to_bronze_supply_demand_actuals_chugoku,
-        to_silver=run_bronze_to_silver_supply_demand_actuals_chugoku,
+        url_template="https://www.energia.co.jp/nw/jukyuu/sys/juyo-{year}.csv",
+        file_name_template="juyo-{year}.csv",
+        header_skip_rows=2,
     ),
     SdaCompany(
         key="shikoku",
         label="Shikoku",
-        scraper_cls=ShikokuSupplyDemandActualsScraper,
-        scrape=run_source_to_raw_supply_demand_actuals_shikoku,
-        ingest=run_raw_to_bronze_supply_demand_actuals_shikoku,
-        to_silver=run_bronze_to_silver_supply_demand_actuals_shikoku,
+        url_template="https://www.yonden.co.jp/nw/denkiyoho/csv/juyo_shikoku_{year}.csv",
+        file_name_template="juyo_shikoku_{year}.csv",
+        header_skip_rows=2,
+        extra_columns=("supply_capacity_forecast_10k_kw",),
     ),
 )
+
+SDA_COMPANY_BY_KEY: dict[str, SdaCompany] = {c.key: c for c in SDA_COMPANIES}
+
+
+def get_company(key: str) -> SdaCompany:
+    """The company row for ``key``, or a ValueError naming the known keys."""
+    try:
+        return SDA_COMPANY_BY_KEY[key]
+    except KeyError:
+        known = sorted(SDA_COMPANY_BY_KEY)
+        raise ValueError(
+            f"Unknown supply_demand_actuals company: {key!r} (expected one of {known})"
+        ) from None

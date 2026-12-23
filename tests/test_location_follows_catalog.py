@@ -23,6 +23,8 @@ class _StopAtScan(Exception):
     pass
 
 
+SDA_COMPANY_KEYS = ("chugoku", "shikoku", "tohoku")
+
 ENTRYPOINTS = [
     (
         "pipeline.silver.bronze_to_silver_jepx_spot_price",
@@ -37,23 +39,21 @@ ENTRYPOINTS = [
         "run_bronze_to_silver_occto_unit_generation_actuals",
     ),
     (
-        "pipeline.silver.bronze_to_silver_supply_demand_actuals_chugoku",
-        "run_bronze_to_silver_supply_demand_actuals_chugoku",
-    ),
-    (
-        "pipeline.silver.bronze_to_silver_supply_demand_actuals_shikoku",
-        "run_bronze_to_silver_supply_demand_actuals_shikoku",
-    ),
-    (
-        "pipeline.silver.bronze_to_silver_supply_demand_actuals_tohoku",
-        "run_bronze_to_silver_supply_demand_actuals_tohoku",
-    ),
-    (
         "pipeline.gold.silver_to_gold_jepx_spot_price",
         "run_silver_to_gold_jepx_spot_price",
     ),
     ("pipeline.gold.quality_jepx_spot_price", "run_jepx_gold_quality_check"),
 ]
+# One implementation serves every company; each company is its own case.
+COMPANY_ENTRYPOINTS = [
+    (
+        "pipeline.silver.bronze_to_silver_supply_demand_actuals",
+        "run_bronze_to_silver_supply_demand_actuals",
+        {"company": key},
+    )
+    for key in SDA_COMPANY_KEYS
+]
+ALL_ENTRYPOINTS = [(m, e, {}) for m, e in ENTRYPOINTS] + COMPANY_ENTRYPOINTS
 
 
 def _first_scanned_location(
@@ -85,26 +85,32 @@ def _endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("_endpoint")
-@pytest.mark.parametrize(("module_name", "entrypoint"), ENTRYPOINTS)
+@pytest.mark.parametrize(("module_name", "entrypoint", "extra"), ALL_ENTRYPOINTS)
 def test_an_explicit_sandbox_catalog_reads_the_sandbox_bucket(
-    monkeypatch: pytest.MonkeyPatch, module_name: str, entrypoint: str
+    monkeypatch: pytest.MonkeyPatch,
+    module_name: str,
+    entrypoint: str,
+    extra: dict[str, Any],
 ) -> None:
     # VOLTLAKE_CATALOG is unset (tests/conftest.py), i.e. it names production.
     location = _first_scanned_location(
-        monkeypatch, module_name, entrypoint, catalog_name="dlh_sandbox"
+        monkeypatch, module_name, entrypoint, catalog_name="dlh_sandbox", **extra
     )
 
     assert location.startswith("s3://jp-power-grid-sandbox/")
 
 
 @pytest.mark.usefixtures("_endpoint")
-@pytest.mark.parametrize(("module_name", "entrypoint"), ENTRYPOINTS)
+@pytest.mark.parametrize(("module_name", "entrypoint", "extra"), ALL_ENTRYPOINTS)
 def test_with_no_catalog_given_the_target_catalog_decides(
-    monkeypatch: pytest.MonkeyPatch, module_name: str, entrypoint: str
+    monkeypatch: pytest.MonkeyPatch,
+    module_name: str,
+    entrypoint: str,
+    extra: dict[str, Any],
 ) -> None:
     monkeypatch.setenv("VOLTLAKE_CATALOG", "dlh_sandbox")
 
-    location = _first_scanned_location(monkeypatch, module_name, entrypoint)
+    location = _first_scanned_location(monkeypatch, module_name, entrypoint, **extra)
 
     assert location.startswith("s3://jp-power-grid-sandbox/")
 
