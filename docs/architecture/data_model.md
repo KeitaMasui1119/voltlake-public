@@ -7,8 +7,9 @@ Define namespace, primary keys, and partition design for all tables across layer
 ## Scope
 
 - Applies to Bronze and Silver layers.
+- The schema CSVs in `configuration/iceberg/schema/` are the source of truth for columns and types; bronze columns are all strings.
 - Excludes Raw layer (file-based storage).
-- Excludes Gold layer (to be defined after Silver is stable).
+- Excludes Gold layer (JEPX only; see `docs/design/jepx-gold.md`).
 
 ---
 
@@ -26,6 +27,8 @@ Define namespace, primary keys, and partition design for all tables across layer
 |---------|-----------|
 | Bronze  | bronze    |
 | Silver  | silver    |
+| Gold    | gold      |
+| Pipeline run log | metadata |
 
 ---
 
@@ -37,26 +40,28 @@ Define namespace, primary keys, and partition design for all tables across layer
 
 | Layer  | Table Name       |
 |--------|-----------------|
-| Bronze | bronze.jepx_spot |
-| Silver | silver.jepx_spot |
+| Bronze | bronze.jepx_spot_price |
+| Silver | silver.jepx_spot_price_base / _block / _area |
 
 **Primary Keys**
 
-| Column      | Type   | Description       |
-|-------------|--------|-------------------|
-| trade_date  | Date   | 約定日             |
-| time_slot   | Int    | コマ番号（1〜48）   |
-| area_code   | String | エリアコード        |
+| Column        | Type   | Description                              |
+|---------------|--------|------------------------------------------|
+| delivery_date | Date   | 受渡日（JST）                             |
+| time_code     | Int    | コマ番号（1〜48）                          |
+| area_name     | String | エリア名（`_area` テーブルだけのキー）        |
+
+型は Silver のもの。Bronze はすべて文字列。
 
 **Partition Design**
 
 | Layer  | Partition Column | Transform | Reason                    |
 |--------|-----------------|-----------|---------------------------|
-| Bronze | ingestion_date  | Year      | パイプライン管理目的         |
-| Silver | trade_date      | Year      | 分析クエリの年月絞り込みに対応 |
+| Bronze | なし             | -         | append のみ                |
+| Silver | delivery_date   | Year      | 分析クエリの年月絞り込みに対応 |
 
 **Notes**
-- area_codeはパーティションに含めない
+- area_nameはパーティションに含めない
 - Icebergのカラム統計によるファイルスキップで対応する
 
 ---

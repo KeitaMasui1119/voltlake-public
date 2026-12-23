@@ -74,15 +74,15 @@ Questions:
 Expected decisions:
 
 ```text
-Bronze contains canonical records.
+Bronze contains the source rows as strings.
 
 Responsibilities:
-- Type conversion
 - Schema normalization
 - Deduplication
 - Minimal data quality checks
 
 Not responsible for:
+- Type conversion (done in Silver)
 - Aggregations
 - Business logic
 ```
