@@ -29,11 +29,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
-from zoneinfo import ZoneInfo
 
 from common.http_scraper import BaseHttpScraper, RequestSpec, reject_html_body
 from common.raw_ingestion_log import append_ingestion_log_entry, load_ingestion_log
 from common.storage_client import ObjectStorageClient
+from common.timezones import JST
 from common.utils import gen_uuid, get_now_utc
 from pipeline.raw.source_to_raw_jma_forecast import JMA_OFFICES, JMAOffice
 
@@ -51,8 +51,6 @@ WANTED_DATA_CODES = frozenset({"VPFD51", "VPFW50"})
 
 # Up to ~370 files on a first catch-up; a short pause is enough.
 FETCH_INTERVAL_SECONDS = 1.0
-
-JST = ZoneInfo("Asia/Tokyo")
 
 # {YYYYMMDDHHMMSS}_{n}_{DATACODE}_{office code}.xml, e.g.
 # 20261204073120_0_VPFD51_070000.xml

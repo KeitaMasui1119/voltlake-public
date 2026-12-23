@@ -15,6 +15,8 @@ import uuid
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from common.timezones import JST
+
 # Set timezone information.
 UTC = ZoneInfo("UTC")
 
@@ -50,7 +52,7 @@ def resolve_default_target_date(now: datetime) -> date:
     consistently yesterday's (today has not fully elapsed / been
     finalized and published yet), confirmed live per dataset.
     """
-    jst_now = now.astimezone(ZoneInfo("Asia/Tokyo"))
+    jst_now = now.astimezone(JST)
     return (jst_now - timedelta(days=1)).date()
 
 
