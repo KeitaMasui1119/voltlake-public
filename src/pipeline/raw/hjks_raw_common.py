@@ -29,7 +29,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urljoin
-from zoneinfo import ZoneInfo
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -37,6 +36,7 @@ from requests.adapters import HTTPAdapter
 from common.http_scraper import BaseHttpScraper, RequestSpec, reject_html_body
 from common.raw_ingestion_log import append_ingestion_log_entry
 from common.storage_client import ObjectStorageClient
+from common.timezones import JST
 from common.utils import gen_uuid
 from pipeline.hjks_common import CsvLayout, decode_csv, parse_csv
 
@@ -46,8 +46,6 @@ HOST_URL = "https://hjks.jepx.or.jp/"
 
 _CSRF_PATTERN = re.compile(r'name="_csrf"\s+value="([^"]+)"')
 _ACTION_PATTERN = re.compile(r'<form[^>]*\baction="([^"]+)"')
-
-JST = ZoneInfo("Asia/Tokyo")
 
 
 class LegacyTlsAdapter(HTTPAdapter):

@@ -29,10 +29,10 @@ from common.raw_ingestion_log import (
     update_ingestion_log,
 )
 from common.storage_client import ObjectStorageClient
+from common.timezones import JST
 from common.utils import gen_uuid
 from pipeline.raw.source_to_raw_jma_forecast import (
     DATASET_NAME,
-    JST,
     OBJECT_PREFIX,
 )
 

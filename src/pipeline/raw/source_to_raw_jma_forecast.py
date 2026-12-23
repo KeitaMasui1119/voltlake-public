@@ -20,11 +20,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
-from zoneinfo import ZoneInfo
 
 from common.http_scraper import BaseHttpScraper, RequestSpec, reject_html_body
 from common.raw_ingestion_log import append_ingestion_log_entry
 from common.storage_client import ObjectStorageClient
+from common.timezones import JST
 from common.utils import gen_uuid, get_now_utc
 
 logger = logging.getLogger(__name__)
@@ -37,8 +37,6 @@ DATASET_NAME = "jma_forecast"
 
 # Ten requests, so a short pause is enough (JEPX waits longer for one file).
 OFFICE_INTERVAL_SECONDS = 1.0
-
-JST = ZoneInfo("Asia/Tokyo")
 
 
 @dataclass(frozen=True)

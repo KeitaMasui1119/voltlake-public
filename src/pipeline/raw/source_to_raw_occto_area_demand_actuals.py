@@ -40,8 +40,8 @@ import requests
 from common.http_scraper import BaseHttpScraper, RequestSpec, reject_html_body
 from common.raw_ingestion_log import append_ingestion_log_entry
 from common.storage_client import ObjectStorageClient
+from common.timezones import JST
 from common.utils import gen_uuid, get_now_utc, resolve_default_target_date
-from pipeline.raw.source_to_raw_jma_forecast import JST
 
 logger = logging.getLogger(__name__)
 

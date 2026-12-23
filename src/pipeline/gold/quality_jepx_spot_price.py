@@ -21,7 +21,6 @@ import os
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from zoneinfo import ZoneInfo
 
 import duckdb
 
@@ -32,6 +31,7 @@ from common.duckdb_utils import (
 )
 from common.iceberg.catalog import table_location
 from common.target_env import target_catalog
+from common.timezones import JST
 from common.utils import get_now_utc
 from orchestration.pipeline_result import (
     STATUS_FAILED,
@@ -66,8 +66,6 @@ KNOWN_SUSPENSIONS: dict[str, tuple[date, date]] = {
     "hokkaido": (date(2018, 9, 7), date(2018, 9, 26)),
 }
 
-
-JST = ZoneInfo("Asia/Tokyo")
 
 # Day-ahead prices are published before the delivery date, so a newest date
 # slightly in the future is normal; only a stale table is a problem.
