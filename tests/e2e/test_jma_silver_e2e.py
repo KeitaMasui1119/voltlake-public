@@ -14,15 +14,15 @@ import pytest
 from pyiceberg.catalog import Catalog
 
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze.raw_to_bronze_jma_forecast import (
-    run_raw_to_bronze_jma_forecast,
-)
-from pipeline.silver.bronze_to_silver_jma_forecast import (
+from pipeline.jma.bronze_to_silver_jma_forecast import (
     AREA_MAPPING_TABLE,
     DAILY_TABLE,
     POP_TABLE,
     TEMP_TABLE,
     run_bronze_to_silver_jma_forecast,
+)
+from pipeline.jma.raw_to_bronze_jma_forecast import (
+    run_raw_to_bronze_jma_forecast,
 )
 
 SILVER_TABLES = (DAILY_TABLE, POP_TABLE, TEMP_TABLE, AREA_MAPPING_TABLE)

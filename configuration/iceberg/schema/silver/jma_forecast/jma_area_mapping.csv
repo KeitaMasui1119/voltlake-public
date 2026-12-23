@@ -1,5 +1,5 @@
 field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
-1,area_name,string,TRUE,TRUE,"Power area, JEPX spelling (e.g. tokyo)",,,Written from JMA_OFFICES (pipeline/raw/source_to_raw_jma_forecast.py) on every silver run; that constant is the only source.
+1,area_name,string,TRUE,TRUE,"Power area, JEPX spelling (e.g. tokyo)",,,Written from JMA_OFFICES (pipeline/jma/source_to_raw_jma_forecast.py) on every silver run; that constant is the only source.
 2,office_code,string,FALSE,TRUE,JMA office code,,,
 3,office_name,string,FALSE,TRUE,JMA office name,,,
 4,class10_code,string,FALSE,TRUE,Representative forecast area code,,,

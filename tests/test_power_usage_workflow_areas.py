@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 
 from common.repo_paths import REPO_ROOT
-from pipeline.power_usage_common import AREAS
+from pipeline.power_usage.power_usage_common import AREAS
 
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "power-usage-pipeline.yml"
 # Companies whose tables exist and that run every day. Add one here only in the

@@ -19,17 +19,17 @@ from pyiceberg.catalog import Catalog
 
 from common.raw_ingestion_log import load_ingestion_log
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze.raw_to_bronze_jma_forecast import (
-    DEFAULT_TABLE,
-    run_raw_to_bronze_jma_forecast,
-)
-from pipeline.raw.source_to_raw_jma_xml import run_source_to_raw_jma_xml
-from pipeline.silver.bronze_to_silver_jma_forecast import (
+from pipeline.jma.bronze_to_silver_jma_forecast import (
     DAILY_TABLE,
     POP_TABLE,
     TEMP_TABLE,
     run_bronze_to_silver_jma_forecast,
 )
+from pipeline.jma.raw_to_bronze_jma_forecast import (
+    DEFAULT_TABLE,
+    run_raw_to_bronze_jma_forecast,
+)
+from pipeline.jma.source_to_raw_jma_xml import run_source_to_raw_jma_xml
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "jma_forecast_xml"
 SHORT = "20261204111640_0_VPFD51_130000.xml"

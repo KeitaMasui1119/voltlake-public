@@ -28,7 +28,7 @@ Cron Trigger(05/11/17 時 JST の窓、10分おき)
 
 ### 書くもの(Python 版と同じキー・同じ形式)
 
-Python 版 `_snapshot_office`(`src/pipeline/raw/source_to_raw_jma_forecast.py`)と同じキー規約・書き込み順にする。
+Python 版 `_snapshot_office`(`src/pipeline/jma/source_to_raw_jma_forecast.py`)と同じキー規約・書き込み順にする。
 Python 版と Worker 版のどちらが書いても、同じ bronze 取り込みが読める。
 
 1. `raw/jma/forecast/office=<code>/ingested_at=<UTC YYYYMMDDTHHMMSS>/forecast.json`

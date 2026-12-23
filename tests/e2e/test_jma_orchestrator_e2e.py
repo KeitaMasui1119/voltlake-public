@@ -16,18 +16,18 @@ from pyiceberg.catalog import Catalog
 
 from orchestration import pl_jma_weather_forecast as jma_pipeline
 from orchestration.pipeline_result import STATUS_SKIPPED, STATUS_SUCCESS
-from pipeline.raw import source_to_raw_jma_forecast as raw_module
-from pipeline.raw.source_to_raw_jma_forecast import (
-    JMA_OFFICES,
-    JMAForecastConfig,
-    JMAScrapedRawObject,
-)
-from pipeline.silver.bronze_to_silver_jma_forecast import (
+from pipeline.jma import source_to_raw_jma_forecast as raw_module
+from pipeline.jma.bronze_to_silver_jma_forecast import (
     AREA_MAPPING_TABLE,
     DAILY_TABLE,
     DEFAULT_SCHEMA_DIR,
     POP_TABLE,
     TEMP_TABLE,
+)
+from pipeline.jma.source_to_raw_jma_forecast import (
+    JMA_OFFICES,
+    JMAForecastConfig,
+    JMAScrapedRawObject,
 )
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "jma_forecast"

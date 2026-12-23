@@ -16,18 +16,18 @@ from cli.defaults import default_bucket
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
 from common.utils import get_now_utc
-from pipeline.bronze.raw_to_bronze_occto_area_demand_actuals import (
+from pipeline.occto.bronze_to_silver_occto_area_demand_actuals import (
+    run_bronze_to_silver_occto_area_demand_actuals,
+)
+from pipeline.occto.raw_to_bronze_occto_area_demand_actuals import (
     run_raw_to_bronze_occto_area_demand_actuals,
 )
-from pipeline.raw.source_to_raw_occto_area_demand_actuals import (
+from pipeline.occto.source_to_raw_occto_area_demand_actuals import (
     MAX_DAYS_PER_REQUEST,
     OcctoAreaDemandScraper,
     resolve_default_date_range,
     run_source_to_raw_occto_area_demand_actuals,
     validate_date_range,
-)
-from pipeline.silver.bronze_to_silver_occto_area_demand_actuals import (
-    run_bronze_to_silver_occto_area_demand_actuals,
 )
 
 logger = logging.getLogger(__name__)

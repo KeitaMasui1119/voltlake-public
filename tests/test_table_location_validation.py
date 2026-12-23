@@ -11,9 +11,9 @@ from __future__ import annotations
 import pytest
 
 from dashboard import queries
-from pipeline.gold import silver_to_gold_jepx_spot_price as gold_jepx
-from pipeline.silver import bronze_to_silver_jepx_spot_price as silver_jepx
-from pipeline.silver import (
+from pipeline.jepx import bronze_to_silver_jepx_spot_price as silver_jepx
+from pipeline.jepx import silver_to_gold_jepx_spot_price as gold_jepx
+from pipeline.occto import (
     bronze_to_silver_occto_unit_generation_actuals as silver_occto,
 )
 

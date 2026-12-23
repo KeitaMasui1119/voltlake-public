@@ -4,7 +4,7 @@
 
 - **パイプライン名**: でんき予報(電力使用状況) / `pl_power_usage`(オーケストレーターは `src/orchestration/pl_power_usage.py`)
 - **目的**: 各エリアの送配電会社が毎日公開する「電力使用状況」のスナップショットを蓄える。需要の実績と予想、供給力、5 分ごとの需要と太陽光の実績まで持つ。`area_supply_demand`(30 分、電源別)には無い粒度と予想値を分析に使う
-- **データソース**: 各社が日別に公開する CSV `juyo_NN_YYYYMMDD.csv`(NN はエリア番号)。同じ形式のレポートを、会社の表(`src/pipeline/power_usage_common.py`)の URL で取得する
+- **データソース**: 各社が日別に公開する CSV `juyo_NN_YYYYMMDD.csv`(NN はエリア番号)。同じ形式のレポートを、会社の表(`src/pipeline/power_usage/power_usage_common.py`)の URL で取得する
 
   | area | NN | 日別の URL | 備考 |
   |---|---|---|---|

@@ -26,10 +26,10 @@ from common.iceberg.catalog import get_catalog, provision_table
 from common.raw_ingestion_log import append_ingestion_log_entry
 from common.repo_paths import ICEBERG_SCHEMA_ROOT
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze.raw_to_bronze_jma_forecast import (
+from pipeline.jma.raw_to_bronze_jma_forecast import (
     DEFAULT_TABLE as JMA_BRONZE_TABLE,
 )
-from pipeline.raw.source_to_raw_jma_forecast import DATASET_NAME as JMA_DATASET
+from pipeline.jma.source_to_raw_jma_forecast import DATASET_NAME as JMA_DATASET
 
 NAMESPACES = ("bronze", "silver", "gold", "metadata")
 

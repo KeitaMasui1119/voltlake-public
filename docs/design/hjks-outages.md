@@ -39,7 +39,7 @@ JEPX の価格を説明するのに欠かせない情報(どの電源が止ま�
 
 ### Raw
 
-`src/pipeline/raw/source_to_raw_hjks_outages.py`。
+`src/pipeline/hjks/source_to_raw_hjks_outages.py`。
 
 1. `GET /hjks/outages` でセッションと CSRF トークン(`_csrf`)、フォームの action(`;jsessionid=` を含む)を読む。
 2. その action へ `csv=csv&_csrf=…` を `POST` する。応答は `text/csv;charset=MS932`、`attachment`。
@@ -92,7 +92,7 @@ JEPX の価格を説明するのに欠かせない情報(どの電源が止ま�
 
 停止情報と同じ流れで、Raw → Bronze → Silver に入れる(`scrape-hjks-units` /
 `ingest-hjks-units-raw-to-bronze` / `ingest-hjks-units-bronze-to-silver`、テーブルは `bronze.hjks_units` /
-`silver.hjks_units`)。取得は共通の `pipeline/raw/hjks_raw_common.py`、CSV の読み方は `hjks_common.CsvLayout` で、
+`silver.hjks_units`)。取得は共通の `pipeline/hjks/hjks_raw_common.py`、CSV の読み方は `hjks_common.CsvLayout` で、
 停止情報とは列定義と POST するフィールドだけが違う。実行は同じワークフローの停止情報のあとで、1 分あけて 1 度だけ取得する。
 
 2026-12-12 に取得して確かめたこと:
@@ -122,9 +122,9 @@ JEPX の価格を説明するのに欠かせない情報(どの電源が止ま�
 
 ## 検証
 
-- 単体テスト: `tests/pipeline/test_hjks_common.py`、`raw/test_source_to_raw_hjks_outages.py`、
-  `bronze/test_raw_to_bronze_hjks_outages.py`、`silver/test_bronze_to_silver_hjks_outages.py`。
-  ユニット一覧は `raw/test_source_to_raw_hjks_units.py`、`bronze/test_raw_to_bronze_hjks_units.py`、`silver/test_bronze_to_silver_hjks_units.py`。
+- 単体テスト: `tests/pipeline/hjks/` の `test_hjks_common.py`、`test_source_to_raw_hjks_outages.py`、
+  `test_raw_to_bronze_hjks_outages.py`、`test_bronze_to_silver_hjks_outages.py`。
+  ユニット一覧は `test_source_to_raw_hjks_units.py`、`test_raw_to_bronze_hjks_units.py`、`test_bronze_to_silver_hjks_units.py`。
 - 実データ(2026-12-12 のダウンロード)で、解析・変換が全行通ること、10 エリアが全て対応すること、
   キーが一意であることを確かめた。
 - 開発環境(2026-12-12)で、`scrape-hjks-outages` → `ingest-hjks-outages-raw-to-bronze` → `ingest-hjks-outages-bronze-to-silver` を実行した。

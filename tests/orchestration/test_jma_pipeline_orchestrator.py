@@ -12,14 +12,14 @@ from orchestration.pipeline_result import (
     STATUS_SKIPPED,
     STATUS_SUCCESS,
 )
-from pipeline.raw.source_to_raw_jma_forecast import JMAOfficeResult
-from pipeline.silver.bronze_to_silver_jma_forecast import (
+from pipeline.jma.bronze_to_silver_jma_forecast import (
     AREA_MAPPING_TABLE,
     DAILY_TABLE,
     POP_TABLE,
     TEMP_TABLE,
     JMAForecastBronzeToSilverResult,
 )
+from pipeline.jma.source_to_raw_jma_forecast import JMAOfficeResult
 
 
 def _pipeline_kwargs(**overrides: Any) -> dict[str, Any]:

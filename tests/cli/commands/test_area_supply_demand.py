@@ -10,7 +10,7 @@ import pytest
 
 import main as main_module
 from cli.commands import area_supply_demand as commands
-from pipeline.raw.source_to_raw_area_supply_demand import MonthResult
+from pipeline.area_supply_demand.source_to_raw_area_supply_demand import MonthResult
 
 SCRAPE_ARGV = [
     "main.py",

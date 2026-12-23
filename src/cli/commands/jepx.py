@@ -18,28 +18,28 @@ from orchestration.pl_jepx_spot_price import (
     run_jepx_backfill_pipeline,
     run_jepx_orchestrated_pipeline,
 )
-from pipeline.bronze.raw_to_bronze_jepx_spot_price import (
-    resolve_default_raw_object,
-    run_raw_to_bronze_jepx_spot_price,
+from pipeline.jepx.bronze_to_silver_jepx_spot_price import (
+    DEFAULT_SILVER_SCHEMA_DIR,
+    run_bronze_to_silver_jepx_spot_price,
 )
-from pipeline.gold.quality_jepx_spot_price import (
+from pipeline.jepx.jepx_common import resolve_fiscal_year, resolve_fiscal_year_start
+from pipeline.jepx.quality_jepx_spot_price import (
     DEFAULT_MAX_AGE_DAYS,
     has_failures,
     run_jepx_gold_quality_check,
 )
-from pipeline.gold.silver_to_gold_jepx_spot_price import (
+from pipeline.jepx.raw_to_bronze_jepx_spot_price import (
+    resolve_default_raw_object,
+    run_raw_to_bronze_jepx_spot_price,
+)
+from pipeline.jepx.silver_to_gold_jepx_spot_price import (
     DEFAULT_GOLD_SCHEMA_DIR,
     run_silver_to_gold_jepx_spot_price,
 )
-from pipeline.jepx_common import resolve_fiscal_year, resolve_fiscal_year_start
-from pipeline.raw.source_to_raw_jepx_spot_price import (
+from pipeline.jepx.source_to_raw_jepx_spot_price import (
     JEPXSpotSummaryScraper,
     run_source_to_raw_jepx_spot_price,
     scrape_jepx_to_object_storage,
-)
-from pipeline.silver.bronze_to_silver_jepx_spot_price import (
-    DEFAULT_SILVER_SCHEMA_DIR,
-    run_bronze_to_silver_jepx_spot_price,
 )
 
 logger = logging.getLogger(__name__)

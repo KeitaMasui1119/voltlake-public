@@ -42,11 +42,11 @@ from common.iceberg.catalog import (
 )
 from common.storage_client import ObjectStorageClient, ObjectStorageConfig
 from common.target_env import STAGE1_DEFAULT_CATALOG
-from pipeline.bronze.raw_to_bronze_power_usage import (
+from pipeline.power_usage.power_usage_common import AREAS
+from pipeline.power_usage.raw_to_bronze_power_usage import (
     bronze_tables,
     run_raw_to_bronze_power_usage,
 )
-from pipeline.power_usage_common import AREAS
 
 logger = logging.getLogger("basin_poc")
 

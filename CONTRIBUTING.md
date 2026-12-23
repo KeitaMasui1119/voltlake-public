@@ -137,7 +137,7 @@ Any additional context or open questions.
 
 2. Implement, check and commit (stage the files you changed by name)
    uv run nox
-   git add src/pipeline/raw/source_to_raw_jepx_spot_price.py tests/pipeline/raw/test_source_to_raw_jepx_spot_price.py
+   git add src/pipeline/jepx/source_to_raw_jepx_spot_price.py tests/pipeline/jepx/test_source_to_raw_jepx_spot_price.py
    git commit -m "feat: add JEPX scraper class"
 
 3. Push and create PR

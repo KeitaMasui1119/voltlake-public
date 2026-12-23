@@ -193,7 +193,7 @@ test("throws a clear error when the R2 binding is missing", async () => {
 test("the office list is the Python scraper's JMA_OFFICES", () => {
   const source = readFileSync(
     new URL(
-      "../../../../src/pipeline/raw/source_to_raw_jma_forecast.py",
+      "../../../../src/pipeline/jma/source_to_raw_jma_forecast.py",
       import.meta.url,
     ),
     "utf8",

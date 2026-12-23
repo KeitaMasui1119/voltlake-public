@@ -9,7 +9,7 @@ import pytest
 from common.iceberg_window_write import WindowWriteResult
 from common.raw_ingestion_log import NoSnapshotFoundError
 from orchestration import pl_power_usage as pipeline
-from pipeline.bronze.raw_to_bronze_power_usage import PowerUsageRangeResult
+from pipeline.power_usage.raw_to_bronze_power_usage import PowerUsageRangeResult
 
 TABLES = ("daily_summary", "hourly", "interval5")
 

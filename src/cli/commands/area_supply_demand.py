@@ -2,8 +2,8 @@
 
 Scrape, raw-to-bronze and bronze-to-silver. One implementation per layer serves
 every company; ``--area`` picks the company from
-``pipeline.area_supply_demand_common.AREAS``. Adding a company is a row there,
-not a new command. Design: docs/design/area-supply-demand.md.
+``pipeline.area_supply_demand.area_supply_demand_common.AREAS``. Adding a company is
+a row there, not a new command. Design: docs/design/area-supply-demand.md.
 """
 
 from __future__ import annotations
@@ -17,17 +17,17 @@ from cli.defaults import default_bucket
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
 from common.utils import get_now_utc
-from pipeline.area_supply_demand_common import AREAS, validate_month
-from pipeline.bronze.raw_to_bronze_area_supply_demand import (
+from pipeline.area_supply_demand.area_supply_demand_common import AREAS, validate_month
+from pipeline.area_supply_demand.bronze_to_silver_area_supply_demand import (
+    run_bronze_to_silver_area_supply_demand,
+)
+from pipeline.area_supply_demand.raw_to_bronze_area_supply_demand import (
     run_raw_to_bronze_area_supply_demand,
 )
-from pipeline.raw.source_to_raw_area_supply_demand import (
+from pipeline.area_supply_demand.source_to_raw_area_supply_demand import (
     AreaSupplyDemandScraper,
     resolve_months,
     run_source_to_raw_area_supply_demand,
-)
-from pipeline.silver.bronze_to_silver_area_supply_demand import (
-    run_bronze_to_silver_area_supply_demand,
 )
 
 logger = logging.getLogger(__name__)

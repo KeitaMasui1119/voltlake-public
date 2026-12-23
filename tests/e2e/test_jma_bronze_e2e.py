@@ -15,7 +15,7 @@ from pyiceberg.catalog import Catalog
 
 from common.raw_ingestion_log import load_ingestion_log
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze.raw_to_bronze_jma_forecast import (
+from pipeline.jma.raw_to_bronze_jma_forecast import (
     DEFAULT_TABLE,
     run_raw_to_bronze_jma_forecast,
 )

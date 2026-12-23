@@ -29,15 +29,15 @@ from orchestration.pipeline_result import (
     verify_silver_row_counts,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
-from pipeline.bronze.raw_to_bronze_occto_unit_generation_actuals import (
+from pipeline.occto.bronze_to_silver_occto_unit_generation_actuals import (
+    run_bronze_to_silver_occto_unit_generation_actuals,
+)
+from pipeline.occto.raw_to_bronze_occto_unit_generation_actuals import (
     run_raw_to_bronze_occto_unit_generation_actuals,
 )
-from pipeline.raw.source_to_raw_occto_unit_generation_actuals import (
+from pipeline.occto.source_to_raw_occto_unit_generation_actuals import (
     OCCTOUnitGenerationScraper,
     run_source_to_raw_occto_unit_generation_actuals,
-)
-from pipeline.silver.bronze_to_silver_occto_unit_generation_actuals import (
-    run_bronze_to_silver_occto_unit_generation_actuals,
 )
 
 logger = logging.getLogger(__name__)

@@ -4,7 +4,7 @@
 
 - **パイプライン名**: エリア需給実績(`eria_jukyu`) / `area_supply_demand`(オーケストレーターは無い。層ごとのコマンドを手で流す)
 - **目的**: 各エリアの 30 分ごとのエリア需要と、電源別の供給力(原子力、火力、水力、太陽光、風力、揚水、蓄電池、連系線など)を、長期の時系列で蓄える。`supply_demand_actuals`(需要の実績だけ、1 時間)より情報が多い
-- **データソース**: 各社が月別に公開する CSV `eria_jukyu_YYYYMM_NN.csv`(NN はエリア番号)。30 分値で、単位は MW 平均。月 約 1,440 行。会社の表は `src/pipeline/area_supply_demand_common.py`
+- **データソース**: 各社が月別に公開する CSV `eria_jukyu_YYYYMM_NN.csv`(NN はエリア番号)。30 分値で、単位は MW 平均。月 約 1,440 行。会社の表は `src/pipeline/area_supply_demand/area_supply_demand_common.py`
 
   | area | NN | 取得元 | 開始月 |
   |---|---|---|---|

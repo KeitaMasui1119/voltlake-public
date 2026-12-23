@@ -27,17 +27,20 @@ from orchestration.pipeline_result import has_failed_step
 from orchestration.pl_supply_demand_actuals import (
     run_supply_demand_actuals_orchestrated_pipeline,
 )
-from pipeline.bronze.raw_to_bronze_supply_demand_actuals import (
+from pipeline.supply_demand_actuals.bronze_to_silver_supply_demand_actuals import (
+    run_bronze_to_silver_supply_demand_actuals,
+)
+from pipeline.supply_demand_actuals.raw_to_bronze_supply_demand_actuals import (
     run_raw_to_bronze_supply_demand_actuals,
 )
-from pipeline.raw.source_to_raw_supply_demand_actuals import (
+from pipeline.supply_demand_actuals.source_to_raw_supply_demand_actuals import (
     SupplyDemandActualsScraper,
     run_source_to_raw_supply_demand_actuals,
 )
-from pipeline.silver.bronze_to_silver_supply_demand_actuals import (
-    run_bronze_to_silver_supply_demand_actuals,
+from pipeline.supply_demand_actuals.supply_demand_actuals_common import (
+    SDA_COMPANIES,
+    SdaCompany,
 )
-from pipeline.supply_demand_actuals_common import SDA_COMPANIES, SdaCompany
 
 logger = logging.getLogger(__name__)
 

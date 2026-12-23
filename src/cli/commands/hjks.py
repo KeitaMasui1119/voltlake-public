@@ -14,22 +14,22 @@ from cli.args import add_catalog_arg
 from cli.defaults import default_bucket
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze.raw_to_bronze_hjks_outages import (
+from pipeline.hjks.bronze_to_silver_hjks_outages import (
+    run_bronze_to_silver_hjks_outages,
+)
+from pipeline.hjks.bronze_to_silver_hjks_units import run_bronze_to_silver_hjks_units
+from pipeline.hjks.raw_to_bronze_hjks_outages import (
     run_raw_to_bronze_hjks_outages,
 )
-from pipeline.bronze.raw_to_bronze_hjks_units import run_raw_to_bronze_hjks_units
-from pipeline.raw.source_to_raw_hjks_outages import (
+from pipeline.hjks.raw_to_bronze_hjks_units import run_raw_to_bronze_hjks_units
+from pipeline.hjks.source_to_raw_hjks_outages import (
     HjksOutagesScraper,
     run_source_to_raw_hjks_outages,
 )
-from pipeline.raw.source_to_raw_hjks_units import (
+from pipeline.hjks.source_to_raw_hjks_units import (
     HjksUnitsScraper,
     run_source_to_raw_hjks_units,
 )
-from pipeline.silver.bronze_to_silver_hjks_outages import (
-    run_bronze_to_silver_hjks_outages,
-)
-from pipeline.silver.bronze_to_silver_hjks_units import run_bronze_to_silver_hjks_units
 
 logger = logging.getLogger(__name__)
 

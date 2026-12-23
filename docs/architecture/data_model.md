@@ -142,7 +142,7 @@ Bronzeは全列string・横持ち48コマのまま保持し、Silverへの変換
 | Bronze | bronze.power_usage_hokuriku_hourly        | 毎時テーブル（24行×4指標）             | 98             |
 | Bronze | bronze.power_usage_hokuriku_interval5     | 5分間隔テーブル（288行×2指標）         | 578            |
 
-各Bronzeパーサ（`src/pipeline/bronze/raw_to_bronze_power_usage_hokuriku.py`の`parse_snapshot()`）は
+各Bronzeパーサ（`src/pipeline/power_usage/raw_to_bronze_power_usage.py`の`parse_snapshot()`）は
 OCCTOの48コマ列パターンと同様に生ファイルの構造をそのまま保持しつつ、セクション（空行区切りの
 ブロック）順序に基づいて1ファイルを3行（daily_summary/hourly/interval5各1行）に展開する。
 毎時テーブルの供給力列は列ラベルがファイル年代により変わる（`供給力(万kW)`/`供給力想定値(万kW)`）
@@ -159,7 +159,7 @@ OCCTOの48コマ列パターンと同様に生ファイルの構造をそのま�
 **Partition Design**: 現時点で未設定（既存のOCCTO/JEPX Bronzeスキーマも
 `partition_transform`は未使用のため、方針が定まるまで踏襲）。
 
-**実装状況**: Raw取り込み（`src/pipeline/raw/source_to_raw_power_usage_hokuriku.py`、
+**実装状況**: Raw取り込み（`src/pipeline/power_usage/source_to_raw_power_usage.py`、
 OCCTOと同じSHA256差分検知＋manifest＋ingestion_logパターン）、Bronze取り込み（3テーブルへの
 専用パーサ＋append）、`src/main.py`の`scrape-power-usage-hokuriku`・
 `ingest-power-usage-hokuriku-raw-to-bronze`コマンドまで実装済み。テーブルは
@@ -218,14 +218,14 @@ Bronzeは年間CSV全体ではなく、`target_date`（デフォルト: JSTで�
 たびに異なるオブジェクトキーになるため）。
 
 実装: RawとBronzeはともに3社で1実装
-（`src/pipeline/raw/source_to_raw_supply_demand_actuals.py`・
-`src/pipeline/bronze/raw_to_bronze_supply_demand_actuals.py`）。会社ごとの違いは
-`src/pipeline/supply_demand_actuals_common.py`の会社の表に持つ。CLI:
+（`src/pipeline/supply_demand_actuals/source_to_raw_supply_demand_actuals.py`・
+`src/pipeline/supply_demand_actuals/raw_to_bronze_supply_demand_actuals.py`）。会社ごとの違いは
+`src/pipeline/supply_demand_actuals/supply_demand_actuals_common.py`の会社の表に持つ。CLI:
 `scrape-supply-demand-actuals-{tohoku,chugoku,shikoku}`・
 `ingest-supply-demand-actuals-raw-to-bronze-{tohoku,chugoku,shikoku} --target-date ...`。
 実データ（2026-08-14分、3社）でRaw保存・Bronze取り込みまで動作確認済み。
 
-**Silver**: `src/pipeline/silver/bronze_to_silver_supply_demand_actuals.py`
+**Silver**: `src/pipeline/supply_demand_actuals/bronze_to_silver_supply_demand_actuals.py`
 （Raw/Bronzeと同じく3社で1実装）。Bronzeが既に`(target_date, target_time)`1行=1レコードのため、
 `power_usage_hokuriku`のhourly/interval5と違いUNPIVOTは不要で、型付けと`hour_of_day`／
 `delivery_datetime`（JST→UTC変換）の導出のみ。同一`(target_date, hour_of_day)`の複数リビジョンは

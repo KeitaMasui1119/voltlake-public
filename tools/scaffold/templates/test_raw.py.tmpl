@@ -17,7 +17,7 @@ import pytest
 from _storage_doubles import route_conditional_io
 
 from common.http_scraper import UnexpectedHtmlResponseError
-from pipeline.raw.source_to_raw_$dataset import (
+from pipeline.$dataset.source_to_raw_$dataset import (
     DOWNLOAD_URL_TEMPLATE,
     FILE_NAME_TEMPLATE,
     ${class_prefix}ScrapedRawObject,

@@ -20,7 +20,7 @@ JEPX を 13:20 / 21:20 JST に置く。定期実行を増やすほど空き時�
 |---|---|
 | `common/raw_ingestion_log.append_ingestion_log_entry()` | raw の全スクレイパー |
 | `common/raw_ingestion_log.mark_raw_objects_processed()`(`mark_raw_object_processed()` 経由を含む) | bronze 全般 |
-| `pipeline/raw/jma_raw_reconcile.reconcile_jma_raw_log()` | `reconcile-jma-raw-log`、JMA の bronze の先頭 |
+| `pipeline/jma/jma_raw_reconcile.reconcile_jma_raw_log()` | `reconcile-jma-raw-log`、JMA の bronze の先頭 |
 
 ## 確認した前提
 
@@ -58,7 +58,7 @@ JEPX を 13:20 / 21:20 JST に置く。定期実行を増やすほど空き時�
   変換の中身(`is_latest` の降格の範囲、`processed` の付け方)は変えない。`mark_raw_objects_processed()` の戻り値は、
   書けた試行で数えた件数。
 
-### `src/pipeline/raw/jma_raw_reconcile.py`
+### `src/pipeline/jma/jma_raw_reconcile.py`
 
 - バケットの一覧と、足りないスナップショットの `metadata.json` 読みは、ループの外で 1 回だけ(最初に読んだログに無いキー)。
 - 変換関数は、**その時点のログに無い行だけ**を足し、JMA の `is_latest` を再計算する。足す行が無ければ None。

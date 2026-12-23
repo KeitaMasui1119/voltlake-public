@@ -22,12 +22,12 @@ from orchestration.pipeline_result import (  # noqa: E402 -- same
     PipelineStepResult,
     has_failed_step,
 )
-from pipeline.gold.silver_to_gold_jepx_spot_price import (  # noqa: E402 -- same
+from pipeline.jepx.bronze_to_silver_jepx_spot_price import (  # noqa: E402 -- same
+    BronzeToSilverResult,
+)
+from pipeline.jepx.silver_to_gold_jepx_spot_price import (  # noqa: E402 -- same
     GoldTableResult,
     SilverToGoldResult,
-)
-from pipeline.silver.bronze_to_silver_jepx_spot_price import (  # noqa: E402 -- same
-    BronzeToSilverResult,
 )
 
 ORCHESTRATOR_PATH = SRC / "orchestration/pl_jepx_spot_price.py"

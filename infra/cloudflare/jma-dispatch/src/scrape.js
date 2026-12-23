@@ -1,6 +1,6 @@
 // Fetches the JMA forecast JSON of every power-area office and writes the raw
 // snapshots straight to R2, with the same keys and shape as the Python scraper
-// (src/pipeline/raw/source_to_raw_jma_forecast.py), so one bronze loader reads
+// (src/pipeline/jma/source_to_raw_jma_forecast.py), so one bronze loader reads
 // whichever of the two wrote them. Design: docs/design/jma-worker-raw-scrape.md.
 //
 // This writes snapshots and manifests only. The raw ingestion log is one

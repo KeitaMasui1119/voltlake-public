@@ -51,11 +51,15 @@
 │   │   │   スクレイパーの基底クラス、silver の書き込み、`repo_paths.py` など）
 │   │   └── **iceberg/** — `catalog.py` / `schema.py` / `maintenance.py` / `catalog_backup.py`
 │   ├── **orchestration/** — データセットごとのエンドツーエンド実行（`pl_*.py`）と実行ログ
-│   ├── **pipeline/** — データセットごとの共通部品（`*_common.py`）
-│   │   ├── **raw/** — 12 ファイル（スクレイピングと raw 保存）
-│   │   ├── **bronze/** — 11 ファイル（raw → Bronze Iceberg）
-│   │   ├── **silver/** — 10 ファイル（Bronze → Silver、DuckDB + PyIceberg）
-│   │   └── **gold/** — 5 ファイル（JEPX の Silver → Gold と品質検査）
+│   ├── **pipeline/** — データソースごとのフォルダ。中は層ごとのモジュール
+│   │   │   （`source_to_raw_*` / `raw_to_bronze_*` / `bronze_to_silver_*` / `silver_to_gold_*`）と
+│   │   │   共通部品（`*_common.py`）
+│   │   ├── **jepx/** — raw から gold までと品質検査
+│   │   ├── **occto/** — ユニット別発電実績とエリア需要実績の 2 データセット
+│   │   ├── **area_supply_demand/** / **supply_demand_actuals/** / **power_usage/** —
+│   │   │   会社ごとに同じ形式のデータ。実装は 1 つで、会社の表を `*_common.py` に持つ
+│   │   ├── **hjks/** — 停止情報とユニット一覧
+│   │   └── **jma/** — 気象庁の予報（JSON と防災情報 XML）
 │   ├── **analysis/** — JEPX の分析（読み取りのみ。`python -m analysis.jepx`）
 │   ├── **setup/** — `object_storage_bucket_setup.py`（バケット作成）、`manage_iceberg.py`
 │   │   （Iceberg 管理 CLI）

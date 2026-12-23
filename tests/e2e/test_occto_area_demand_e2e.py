@@ -18,16 +18,16 @@ import requests
 
 from common.iceberg.catalog import get_catalog
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze.raw_to_bronze_occto_area_demand_actuals import (
+from pipeline.occto.bronze_to_silver_occto_area_demand_actuals import (
+    run_bronze_to_silver_occto_area_demand_actuals,
+)
+from pipeline.occto.raw_to_bronze_occto_area_demand_actuals import (
     run_raw_to_bronze_occto_area_demand_actuals,
 )
-from pipeline.raw.source_to_raw_occto_area_demand_actuals import (
+from pipeline.occto.source_to_raw_occto_area_demand_actuals import (
     OcctoAreaDemandConfig,
     OcctoAreaDemandScraper,
     run_source_to_raw_occto_area_demand_actuals,
-)
-from pipeline.silver.bronze_to_silver_occto_area_demand_actuals import (
-    run_bronze_to_silver_occto_area_demand_actuals,
 )
 
 WEEK = (

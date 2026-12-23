@@ -27,27 +27,27 @@ SDA_COMPANY_KEYS = ("chugoku", "shikoku", "tohoku")
 
 ENTRYPOINTS = [
     (
-        "pipeline.silver.bronze_to_silver_jepx_spot_price",
+        "pipeline.jepx.bronze_to_silver_jepx_spot_price",
         "run_bronze_to_silver_jepx_spot_price",
     ),
     (
-        "pipeline.silver.bronze_to_silver_jma_forecast",
+        "pipeline.jma.bronze_to_silver_jma_forecast",
         "run_bronze_to_silver_jma_forecast",
     ),
     (
-        "pipeline.silver.bronze_to_silver_occto_unit_generation_actuals",
+        "pipeline.occto.bronze_to_silver_occto_unit_generation_actuals",
         "run_bronze_to_silver_occto_unit_generation_actuals",
     ),
     (
-        "pipeline.gold.silver_to_gold_jepx_spot_price",
+        "pipeline.jepx.silver_to_gold_jepx_spot_price",
         "run_silver_to_gold_jepx_spot_price",
     ),
-    ("pipeline.gold.quality_jepx_spot_price", "run_jepx_gold_quality_check"),
+    ("pipeline.jepx.quality_jepx_spot_price", "run_jepx_gold_quality_check"),
 ]
 # One implementation serves every company; each company is its own case.
 COMPANY_ENTRYPOINTS = [
     (
-        "pipeline.silver.bronze_to_silver_supply_demand_actuals",
+        "pipeline.supply_demand_actuals.bronze_to_silver_supply_demand_actuals",
         "run_bronze_to_silver_supply_demand_actuals",
         {"company": key},
     )
@@ -122,7 +122,7 @@ def test_an_unset_target_still_reads_production(
     # Stage 1: nothing that runs today changes.
     location = _first_scanned_location(
         monkeypatch,
-        "pipeline.silver.bronze_to_silver_jepx_spot_price",
+        "pipeline.jepx.bronze_to_silver_jepx_spot_price",
         "run_bronze_to_silver_jepx_spot_price",
     )
 

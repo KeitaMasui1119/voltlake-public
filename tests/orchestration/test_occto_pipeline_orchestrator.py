@@ -9,7 +9,7 @@ import pytest
 from common.iceberg_window_write import WindowWriteResult
 from common.raw_ingestion_log import NoSnapshotFoundError
 from orchestration import pl_occto_unit_generation_actuals as occto_pipeline
-from pipeline.silver.bronze_to_silver_occto_unit_generation_actuals import (
+from pipeline.occto.bronze_to_silver_occto_unit_generation_actuals import (
     DEFAULT_SILVER_TABLE,
     TIMESLOT_COLUMNS,
     OcctoBronzeToSilverResult,

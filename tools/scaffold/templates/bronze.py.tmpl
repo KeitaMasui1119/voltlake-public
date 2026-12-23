@@ -27,7 +27,7 @@ from common.raw_object_io import read_object_text
 from common.repo_paths import ICEBERG_SCHEMA_ROOT
 from common.revision_diff import rows_changed_since_latest
 from common.storage_client import ObjectStorageClient
-from pipeline.raw.source_to_raw_$dataset import DATASET_NAME
+from pipeline.$dataset.source_to_raw_$dataset import DATASET_NAME
 
 logger = logging.getLogger(__name__)
 

@@ -24,7 +24,7 @@ Status: approved
 
 会社の表に 2 行足す。コマンド、raw / bronze / silver、オーケストレーターの `--area` は表から決まる。
 
-- `src/pipeline/power_usage_common.py`: `chugoku` と `kansai`。`earliest_date` は確認できた日で、下限ではない。
+- `src/pipeline/power_usage/power_usage_common.py`: `chugoku` と `kansai`。`earliest_date` は確認できた日で、下限ではない。
 - 関西の月別 ZIP(`/yamasou/{YYYYMM}_jisseki.zip`)は足さない。日別ファイルは古い日から消えるようで、今の ZIP の
   条件(固定の `daily_files_from` より前だけ)に合わない。直近 7 日は日別で足りる。過去分を取るときに設計する。
 - スキーマ CSV: `power_usage_{chugoku,kansai}/` に、既存の会社と同じ内容(同一はテストで固定)。

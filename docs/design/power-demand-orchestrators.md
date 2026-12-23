@@ -14,8 +14,8 @@ power_usage(北陸・中部・沖縄)と supply_demand_actuals(東北・中国�
 ## 設計
 
 - **会社ごとではなく系統ごとに 1 本**。会社は引数(`--area` / `--company`)で選ぶ。会社テーブル
-  (`pipeline.power_usage_common.AREAS`、`pipeline.supply_demand_actuals_common.SDA_COMPANIES`)を既存 CLI と共有する。
-- `SdaCompany` / `SDA_COMPANIES` は `cli/commands/supply_demand.py` から `pipeline/supply_demand_actuals_common.py` に移した。
+  (`pipeline.power_usage.power_usage_common.AREAS`、`pipeline.supply_demand_actuals.supply_demand_actuals_common.SDA_COMPANIES`)を既存 CLI と共有する。
+- `SdaCompany` / `SDA_COMPANIES` は `cli/commands/supply_demand.py` から `pipeline/supply_demand_actuals/supply_demand_actuals_common.py` に移した。
   orchestration 層が CLI 層を import しないため。
 - `resolve_silver_target_date_window` / `describe_silver_scope` は OCCTO から `orchestration/pipeline_result.py` に移し、共用する。
 - 戻り値は `list[PipelineStepResult]`。run 全体を 1 つの `execution_id` で貫き、`record_pipeline_run()` で
