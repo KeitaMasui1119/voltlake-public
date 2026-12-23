@@ -12,8 +12,8 @@ from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
 from orchestration.pipeline_result import has_failed_step
 from orchestration.pl_jma_weather_forecast import run_jma_orchestrated_pipeline
-from pipeline.bronze.source_to_bronze_jma_forecast import (
-    run_source_to_bronze_jma_forecast,
+from pipeline.bronze.raw_to_bronze_jma_forecast import (
+    run_raw_to_bronze_jma_forecast,
 )
 from pipeline.raw.jma_raw_reconcile import reconcile_jma_raw_log
 from pipeline.raw.source_to_raw_jma_forecast import (
@@ -142,7 +142,7 @@ def _configure_bronze(parser: argparse.ArgumentParser) -> None:
 
 
 def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    row_count = run_source_to_bronze_jma_forecast(
+    row_count = run_raw_to_bronze_jma_forecast(
         client=ObjectStorageClient(),
         bucket_name=args.bucket,
         catalog_name=args.catalog,

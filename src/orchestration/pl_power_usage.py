@@ -27,9 +27,9 @@ from orchestration.pipeline_result import (
     stamp_step_timing,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
-from pipeline.bronze.source_to_bronze_power_usage import (
+from pipeline.bronze.raw_to_bronze_power_usage import (
     PowerUsageRangeResult,
-    run_source_to_bronze_power_usage_range,
+    run_raw_to_bronze_power_usage_range,
 )
 from pipeline.power_usage_common import AREAS, PowerUsageArea
 from pipeline.raw.source_to_raw_power_usage import (
@@ -149,7 +149,7 @@ def run_power_usage_orchestrated_pipeline(
 
         step, started_at = "raw_to_bronze", get_now_utc()
         try:
-            bronze = run_source_to_bronze_power_usage_range(
+            bronze = run_raw_to_bronze_power_usage_range(
                 client=storage_client,
                 bucket_name=bucket_name,
                 catalog_name=catalog_name,

@@ -25,8 +25,8 @@ from cli.defaults import default_bucket
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
 from common.utils import resolve_default_target_date
-from pipeline.bronze.source_to_bronze_$dataset import (
-    run_source_to_bronze_$dataset,
+from pipeline.bronze.raw_to_bronze_$dataset import (
+    run_raw_to_bronze_$dataset,
 )
 from pipeline.raw.source_to_raw_$dataset import (
     DATASET_NAME,
@@ -116,7 +116,7 @@ def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
     target_date: date = parse_iso_date(parser, args.target_date, "--target-date")
 
     storage_client = ObjectStorageClient()
-    row_count = run_source_to_bronze_$dataset(
+    row_count = run_raw_to_bronze_$dataset(
         client=storage_client,
         bucket_name=args.bucket,
         object_key=args.object_key,

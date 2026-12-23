@@ -19,7 +19,7 @@ import pytest
 
 from common.duckdb_utils import create_duckdb_connection
 from pipeline.bronze.jma_xml_flatten import flatten_xml_report
-from pipeline.bronze.source_to_bronze_jma_forecast import BRONZE_COLUMNS
+from pipeline.bronze.raw_to_bronze_jma_forecast import BRONZE_COLUMNS
 from pipeline.silver.bronze_to_silver_jma_forecast import (
     extract_daily_frame,
     extract_pop_frame,

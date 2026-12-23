@@ -2,7 +2,7 @@
 
 parse_year_csv() / extract_target_date_rows() are pure functions exercised
 directly (no object storage/Iceberg needed), same coverage philosophy as
-test_source_to_bronze_power_usage_hokuriku.py -- the Iceberg append path
+test_raw_to_bronze_power_usage_hokuriku.py -- the Iceberg append path
 itself has no equivalent coverage for JEPX/OCCTO/power_usage_hokuriku
 either. Correctness against real live data (2026-08-14) was additionally
 verified manually during development.
@@ -17,8 +17,8 @@ import pytest
 from pyiceberg.catalog.sql import SqlCatalog
 
 from common.iceberg.catalog import provision_table
-from pipeline.bronze import source_to_bronze_supply_demand_actuals_chugoku as module
-from pipeline.bronze.source_to_bronze_supply_demand_actuals_chugoku import (
+from pipeline.bronze import raw_to_bronze_supply_demand_actuals_chugoku as module
+from pipeline.bronze.raw_to_bronze_supply_demand_actuals_chugoku import (
     extract_target_date_rows,
     parse_year_csv,
 )
@@ -97,7 +97,7 @@ def test_a_day_another_writer_ingested_meanwhile_is_not_appended_twice(
     monkeypatch.setattr(module, "target_date_exists", racing_check)
     monkeypatch.setattr("common.iceberg.commit_retry._BACKOFF_BASE_SECONDS", 0.0)
 
-    appended = module.run_source_to_bronze_supply_demand_actuals_chugoku(
+    appended = module.run_raw_to_bronze_supply_demand_actuals_chugoku(
         None,  # type: ignore[arg-type]
         "b",
         "k",

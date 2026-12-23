@@ -24,13 +24,13 @@ UNFILLED_PLACEHOLDER = re.compile(r"\$\{?[A-Za-z_]")
 
 EXPECTED_OUTPUTS = {
     f"src/pipeline/raw/source_to_raw_{DATASET}.py",
-    f"src/pipeline/bronze/source_to_bronze_{DATASET}.py",
+    f"src/pipeline/bronze/raw_to_bronze_{DATASET}.py",
     f"src/pipeline/silver/bronze_to_silver_{DATASET}.py",
     f"src/cli/commands/{DATASET}.py",
     f"configuration/iceberg/schema/bronze/{DATASET}/{DATASET}.csv",
     f"configuration/iceberg/schema/silver/{DATASET}/{DATASET}.csv",
     f"tests/pipeline/raw/test_source_to_raw_{DATASET}.py",
-    f"tests/pipeline/bronze/test_source_to_bronze_{DATASET}.py",
+    f"tests/pipeline/bronze/test_raw_to_bronze_{DATASET}.py",
     f"tests/pipeline/silver/test_bronze_to_silver_{DATASET}.py",
 }
 
@@ -92,8 +92,8 @@ def test_generated_entrypoints_follow_the_naming_convention(
         in rendered[f"src/pipeline/raw/source_to_raw_{DATASET}.py"]
     )
     assert (
-        f"def run_source_to_bronze_{DATASET}("
-        in rendered[f"src/pipeline/bronze/source_to_bronze_{DATASET}.py"]
+        f"def run_raw_to_bronze_{DATASET}("
+        in rendered[f"src/pipeline/bronze/raw_to_bronze_{DATASET}.py"]
     )
     assert (
         f"def run_bronze_to_silver_{DATASET}("
@@ -104,7 +104,7 @@ def test_generated_entrypoints_follow_the_naming_convention(
 def test_source_specific_settings_land_in_the_bronze_module() -> None:
     spec = scaffold.build_spec(DATASET, URL, encoding="utf-8", header_skip_rows=2)
 
-    bronze = scaffold.render(spec)[f"src/pipeline/bronze/source_to_bronze_{DATASET}.py"]
+    bronze = scaffold.render(spec)[f"src/pipeline/bronze/raw_to_bronze_{DATASET}.py"]
 
     assert 'ENCODING = "utf-8"' in bronze
     assert "HEADER_SKIP_ROWS = 2" in bronze
@@ -248,7 +248,7 @@ def test_generated_bronze_appends_only_new_or_changed_rows(
     spec: scaffold.ScaffoldSpec,
 ) -> None:
     rendered = scaffold.render(spec)
-    bronze = rendered[f"src/pipeline/bronze/source_to_bronze_{DATASET}.py"]
+    bronze = rendered[f"src/pipeline/bronze/raw_to_bronze_{DATASET}.py"]
 
     assert "rows_changed_since_latest" in bronze
     assert "def changed_rows(" in bronze
@@ -270,7 +270,7 @@ def test_generated_bronze_test_covers_the_row_comparison(
     spec: scaffold.ScaffoldSpec,
 ) -> None:
     text = scaffold.render(spec)[
-        f"tests/pipeline/bronze/test_source_to_bronze_{DATASET}.py"
+        f"tests/pipeline/bronze/test_raw_to_bronze_{DATASET}.py"
     ]
 
     assert "changed_rows" in text

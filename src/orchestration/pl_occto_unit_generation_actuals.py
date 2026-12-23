@@ -29,8 +29,8 @@ from orchestration.pipeline_result import (
     verify_silver_row_counts,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
-from pipeline.bronze.source_to_bronze_occto_unit_generation_actuals import (
-    run_source_to_bronze_occto_unit_generation_actuals,
+from pipeline.bronze.raw_to_bronze_occto_unit_generation_actuals import (
+    run_raw_to_bronze_occto_unit_generation_actuals,
 )
 from pipeline.raw.source_to_raw_occto_unit_generation_actuals import (
     OCCTOUnitGenerationScraper,
@@ -182,7 +182,7 @@ def run_occto_orchestrated_pipeline(
 
                 step, started_at = "raw_to_bronze", get_now_utc()
                 try:
-                    row_count = run_source_to_bronze_occto_unit_generation_actuals(
+                    row_count = run_raw_to_bronze_occto_unit_generation_actuals(
                         client=storage_client,
                         bucket_name=bucket_name,
                         object_key=None,

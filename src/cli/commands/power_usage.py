@@ -28,8 +28,8 @@ from common.storage_client import ObjectStorageClient
 from common.utils import resolve_default_target_date
 from orchestration.pipeline_result import has_failed_step
 from orchestration.pl_power_usage import run_power_usage_orchestrated_pipeline
-from pipeline.bronze.source_to_bronze_power_usage import (
-    run_source_to_bronze_power_usage,
+from pipeline.bronze.raw_to_bronze_power_usage import (
+    run_raw_to_bronze_power_usage,
 )
 from pipeline.power_usage_common import AREAS, PowerUsageArea
 from pipeline.raw.source_to_raw_power_usage import (
@@ -131,7 +131,7 @@ def _bronze_handler(config: PowerUsageArea) -> Handler:
     def handle(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         target_date = parse_iso_date(parser, args.target_date, "--target-date")
 
-        row_counts = run_source_to_bronze_power_usage(
+        row_counts = run_raw_to_bronze_power_usage(
             client=ObjectStorageClient(),
             bucket_name=args.bucket,
             object_key=args.object_key,

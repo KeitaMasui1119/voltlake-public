@@ -90,7 +90,7 @@ def layers(monkeypatch) -> dict[str, Any]:
     monkeypatch.setattr(jma_pipeline, "ObjectStorageClient", lambda: "storage-client")
     monkeypatch.setattr(jma_pipeline, "JMAForecastScraper", lambda: state["scraper"])
     monkeypatch.setattr(jma_pipeline, "run_source_to_raw_jma_forecast", raw)
-    monkeypatch.setattr(jma_pipeline, "run_source_to_bronze_jma_forecast", bronze)
+    monkeypatch.setattr(jma_pipeline, "run_raw_to_bronze_jma_forecast", bronze)
     monkeypatch.setattr(jma_pipeline, "run_bronze_to_silver_jma_forecast", silver)
     monkeypatch.setattr(
         jma_pipeline,

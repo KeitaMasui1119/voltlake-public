@@ -93,7 +93,7 @@ def _read_snapshot(
         raise ValueError(f"Cannot read s3://{bucket_name}/{key}: {error}") from error
 
 
-def run_source_to_bronze_hjks(
+def run_raw_to_bronze_hjks(
     client: ObjectStorageClient,
     bucket_name: str,
     catalog_name: str,
@@ -170,7 +170,7 @@ def run_source_to_bronze_hjks(
     return appended
 
 
-def run_source_to_bronze_hjks_outages(
+def run_raw_to_bronze_hjks_outages(
     client: ObjectStorageClient,
     bucket_name: str,
     catalog_name: str,
@@ -179,7 +179,7 @@ def run_source_to_bronze_hjks_outages(
     schema_path: str = DEFAULT_SCHEMA_PATH,
 ) -> int:
     """Load pending outage-list snapshots into ``bronze.hjks_outages``."""
-    return run_source_to_bronze_hjks(
+    return run_raw_to_bronze_hjks(
         client,
         bucket_name,
         catalog_name,

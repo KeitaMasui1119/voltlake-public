@@ -101,7 +101,7 @@ def existing_rows(table, new: pl.DataFrame, target_date: date) -> pl.DataFrame:
     return pl.from_arrow(scanned)  # pyright: ignore[reportReturnType]
 
 
-def run_source_to_bronze_$dataset(
+def run_raw_to_bronze_$dataset(
     client: ObjectStorageClient,
     bucket_name: str,
     object_key: str,

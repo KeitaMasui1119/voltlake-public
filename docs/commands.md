@@ -344,7 +344,7 @@ raw scraper downloads the whole current year and bronze ingestion filters
 it down to one `target_date`'s rows. Raw, bronze, and silver are each one
 independent module per company
 (`source_to_raw_supply_demand_actuals_{tohoku,chugoku,shikoku}.py`,
-`source_to_bronze_supply_demand_actuals_{tohoku,chugoku,shikoku}.py`,
+`raw_to_bronze_supply_demand_actuals_{tohoku,chugoku,shikoku}.py`,
 `bronze_to_silver_supply_demand_actuals_{tohoku,chugoku,shikoku}.py`),
 same "one company, one file" convention as Hokuriku:
 

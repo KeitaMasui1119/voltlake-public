@@ -16,8 +16,8 @@ from cli.defaults import default_bucket
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
 from common.utils import get_now_utc
-from pipeline.bronze.source_to_bronze_occto_area_demand_actuals import (
-    run_source_to_bronze_occto_area_demand_actuals,
+from pipeline.bronze.raw_to_bronze_occto_area_demand_actuals import (
+    run_raw_to_bronze_occto_area_demand_actuals,
 )
 from pipeline.raw.source_to_raw_occto_area_demand_actuals import (
     MAX_DAYS_PER_REQUEST,
@@ -101,7 +101,7 @@ def _configure_bronze(parser: argparse.ArgumentParser) -> None:
 
 
 def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    rows = run_source_to_bronze_occto_area_demand_actuals(
+    rows = run_raw_to_bronze_occto_area_demand_actuals(
         client=ObjectStorageClient(),
         bucket_name=args.bucket,
         catalog_name=args.catalog,

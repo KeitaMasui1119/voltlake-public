@@ -29,10 +29,10 @@ from pipeline.area_supply_demand_common import (
     VALUE_COLUMN_NAMES,
     decode_csv,
 )
-from pipeline.bronze.source_to_bronze_area_supply_demand import (
+from pipeline.bronze.raw_to_bronze_area_supply_demand import (
     changed_rows,
     parse_month_csv,
-    run_source_to_bronze_area_supply_demand,
+    run_raw_to_bronze_area_supply_demand,
 )
 
 BUCKET = "test-bucket"
@@ -345,10 +345,10 @@ def _line(date: str, time: str, demand: int) -> str:
 
 def _run(storage: FakeStorage, table: FakeTable, **kwargs) -> int:
     with patch(
-        "pipeline.bronze.source_to_bronze_area_supply_demand.get_catalog"
+        "pipeline.bronze.raw_to_bronze_area_supply_demand.get_catalog"
     ) as get_catalog:
         get_catalog.return_value.load_table.return_value = table
-        return run_source_to_bronze_area_supply_demand(
+        return run_raw_to_bronze_area_supply_demand(
             storage,  # type: ignore[arg-type]
             BUCKET,
             "tokyo",

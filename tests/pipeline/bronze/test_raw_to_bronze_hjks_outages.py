@@ -11,10 +11,10 @@ from unittest.mock import MagicMock, patch
 
 import polars as pl
 
-from pipeline.bronze.source_to_bronze_hjks_outages import (
+from pipeline.bronze.raw_to_bronze_hjks_outages import (
     DEFAULT_SCHEMA_PATH,
     TABLE_IDENTIFIER,
-    run_source_to_bronze_hjks_outages,
+    run_raw_to_bronze_hjks_outages,
     unseen_rows,
 )
 
@@ -46,14 +46,12 @@ def test_a_run_with_no_pending_snapshot_touches_nothing() -> None:
     client = MagicMock()
     with (
         patch(
-            "pipeline.bronze.source_to_bronze_hjks_outages.list_unprocessed_raw_objects",
+            "pipeline.bronze.raw_to_bronze_hjks_outages.list_unprocessed_raw_objects",
             return_value=[],
         ),
-        patch(
-            "pipeline.bronze.source_to_bronze_hjks_outages.get_catalog"
-        ) as get_catalog,
+        patch("pipeline.bronze.raw_to_bronze_hjks_outages.get_catalog") as get_catalog,
     ):
-        appended = run_source_to_bronze_hjks_outages(client, "bucket", "catalog")
+        appended = run_raw_to_bronze_hjks_outages(client, "bucket", "catalog")
 
     assert appended == 0
     get_catalog.assert_not_called()

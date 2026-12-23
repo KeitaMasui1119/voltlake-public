@@ -259,7 +259,7 @@ def _build_frame(
     return pl.DataFrame(rows, schema=schema).with_columns(pl.lit("new").alias("status"))
 
 
-def run_source_to_bronze_jma_forecast(
+def run_raw_to_bronze_jma_forecast(
     client: ObjectStorageClient,
     bucket_name: str,
     catalog_name: str | None = None,

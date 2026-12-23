@@ -32,8 +32,8 @@ from orchestration.pipeline_result import (
     stamp_step_timing,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
-from pipeline.bronze.source_to_bronze_jma_forecast import (
-    run_source_to_bronze_jma_forecast,
+from pipeline.bronze.raw_to_bronze_jma_forecast import (
+    run_raw_to_bronze_jma_forecast,
 )
 from pipeline.raw.source_to_raw_jma_forecast import (
     JMA_OFFICES,
@@ -138,7 +138,7 @@ def _run_bronze_step(
 ) -> tuple[PipelineStepResult, int]:
     """Load pending snapshots; returns the step and the rows it appended."""
     try:
-        row_count = run_source_to_bronze_jma_forecast(
+        row_count = run_raw_to_bronze_jma_forecast(
             client=storage_client,
             bucket_name=bucket_name,
             catalog_name=catalog_name,

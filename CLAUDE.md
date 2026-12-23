@@ -73,9 +73,9 @@ Datasets through Raw → Bronze → Silver: JEPX spot price, OCCTO unit generati
 
 ### Key design patterns
 
-**Deduplication**: `run_source_to_bronze_jepx_spot_price` and `run_source_to_bronze_occto_unit_generation_actuals` check `source_data` column before appending. Pass `--allow-duplicate-source` to override.
+**Deduplication**: `run_raw_to_bronze_jepx_spot_price` and `run_raw_to_bronze_occto_unit_generation_actuals` check `source_data` column before appending. Pass `--allow-duplicate-source` to override.
 
-**Pipeline entrypoint naming**: every layer module's main entrypoint is `run_<filename>` — `run_source_to_raw_<dataset>`, `run_source_to_bronze_<dataset>`, `run_bronze_to_silver_<dataset>`, `run_silver_to_gold_<dataset>`. The one exception is `scrape_jepx_to_object_storage`, a separate backfill entrypoint that uploads without the snapshot/manifest logic.
+**Pipeline entrypoint naming**: every layer module's main entrypoint is `run_<filename>` — `run_source_to_raw_<dataset>`, `run_raw_to_bronze_<dataset>`, `run_bronze_to_silver_<dataset>`, `run_silver_to_gold_<dataset>`. The one exception is `scrape_jepx_to_object_storage`, a separate backfill entrypoint that uploads without the snapshot/manifest logic.
 
 **New dataset**: for a source that publishes one CSV per calendar year (the shape the Tohoku / Chugoku / Shikoku `supply_demand_actuals` share), start from the scaffold -- `uv run python tools/scaffold/new_dataset.py --dataset <snake_case_name> --url-template '<url with {year}>'` -- instead of copying a sibling by hand; it prints the steps it leaves to you (design: `docs/design/dataset-scaffold.md`). It writes raw, bronze, silver, a `cli/commands/<dataset>.py`, both schema CSVs and three test files, never overwrites, and the output names no bucket or catalog: `bucket_name` / `catalog_name` are required arguments and a silver module derives its bronze location with `common/iceberg/catalog.table_location()`. A source keyed by date, or not CSV, is not covered. `tests/test_no_hardcoded_environment_names.py` is a ratchet over the `jp-power-grid` / `dlh_dev` literals already in `src/` (listed per file): a new literal fails it, and so does removing one without lowering its entry. Read the names from `cli.defaults` or derive them from the catalog instead.
 

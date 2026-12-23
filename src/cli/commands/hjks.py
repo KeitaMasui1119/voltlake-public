@@ -14,10 +14,10 @@ from cli.args import add_catalog_arg
 from cli.defaults import default_bucket
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze.source_to_bronze_hjks_outages import (
-    run_source_to_bronze_hjks_outages,
+from pipeline.bronze.raw_to_bronze_hjks_outages import (
+    run_raw_to_bronze_hjks_outages,
 )
-from pipeline.bronze.source_to_bronze_hjks_units import run_source_to_bronze_hjks_units
+from pipeline.bronze.raw_to_bronze_hjks_units import run_raw_to_bronze_hjks_units
 from pipeline.raw.source_to_raw_hjks_outages import (
     HjksOutagesScraper,
     run_source_to_raw_hjks_outages,
@@ -76,7 +76,7 @@ def _configure_bronze(parser: argparse.ArgumentParser) -> None:
 
 
 def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    row_count = run_source_to_bronze_hjks_outages(
+    row_count = run_raw_to_bronze_hjks_outages(
         client=ObjectStorageClient(),
         bucket_name=args.bucket,
         catalog_name=args.catalog,
@@ -132,7 +132,7 @@ def _configure_bronze_units(parser: argparse.ArgumentParser) -> None:
 def _handle_bronze_units(
     args: argparse.Namespace, parser: argparse.ArgumentParser
 ) -> None:
-    row_count = run_source_to_bronze_hjks_units(
+    row_count = run_raw_to_bronze_hjks_units(
         client=ObjectStorageClient(),
         bucket_name=args.bucket,
         catalog_name=args.catalog,

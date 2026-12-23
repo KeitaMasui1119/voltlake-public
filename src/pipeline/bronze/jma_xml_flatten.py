@@ -1,7 +1,7 @@
 """Flatten JMA disaster-prevention XML (VPFD51 / VPFW50) into bronze rows.
 
 Produces the same row shape as ``flatten_forecast()`` (the JSON flattener in
-``source_to_bronze_jma_forecast.py``) so ``bronze.jma_forecast`` and the silver
+``raw_to_bronze_jma_forecast.py``) so ``bronze.jma_forecast`` and the silver
 pivots stay as they are: block 0 is the short-term report (VPFD51), block 1 the
 weekly report (VPFW50), and each value becomes one row keyed by
 ``(block, series, area, element, time step)`` with every column a string.

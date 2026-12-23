@@ -18,8 +18,8 @@ from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
 from common.utils import get_now_utc
 from pipeline.area_supply_demand_common import AREAS, validate_month
-from pipeline.bronze.source_to_bronze_area_supply_demand import (
-    run_source_to_bronze_area_supply_demand,
+from pipeline.bronze.raw_to_bronze_area_supply_demand import (
+    run_raw_to_bronze_area_supply_demand,
 )
 from pipeline.raw.source_to_raw_area_supply_demand import (
     AreaSupplyDemandScraper,
@@ -138,7 +138,7 @@ def _configure_bronze(parser: argparse.ArgumentParser) -> None:
 
 
 def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    row_count = run_source_to_bronze_area_supply_demand(
+    row_count = run_raw_to_bronze_area_supply_demand(
         client=ObjectStorageClient(),
         bucket_name=args.bucket,
         area=args.area,

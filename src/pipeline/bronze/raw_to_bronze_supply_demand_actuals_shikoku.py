@@ -1,8 +1,8 @@
-"""Chugoku supply_demand_actuals raw-to-bronze ingestion.
+"""Shikoku supply_demand_actuals raw-to-bronze ingestion.
 
-The source is a flat DATE,TIME,実績(万kW) CSV -- build_schema_exprs() can
-cast it directly (unlike power_usage_hokuriku's multi-section report,
-which needs a custom parser).
+The source is a flat DATE,TIME,実績(万kW),供給力想定値(万kW) CSV --
+build_schema_exprs() can cast it directly (unlike power_usage_hokuriku's
+multi-section report, which needs a custom parser).
 
 The raw object is a whole calendar year, growing by one day daily, so
 ingestion filters to exactly one target_date's rows (default: yesterday)
@@ -32,14 +32,14 @@ from common.target_env import target_catalog
 
 logger = logging.getLogger(__name__)
 
-TABLE_IDENTIFIER = "bronze.supply_demand_actuals_chugoku"
+TABLE_IDENTIFIER = "bronze.supply_demand_actuals_shikoku"
 SCHEMA_PATH = str(
     ICEBERG_SCHEMA_ROOT
     / "bronze"
     / "supply_demand_actuals"
-    / "supply_demand_actuals_chugoku.csv"
+    / "supply_demand_actuals_shikoku.csv"
 )
-HEADER_SKIP_ROWS = 2  # "<UPDATE line>\n\nDATE,TIME,..."
+HEADER_SKIP_ROWS = 2  # "<UPDATE line>\n\nDATE,TIME,...,供給力想定値(万kW)"
 
 
 def parse_year_csv(text: str, header_skip_rows: int = HEADER_SKIP_ROWS) -> pl.DataFrame:
@@ -52,7 +52,7 @@ def parse_year_csv(text: str, header_skip_rows: int = HEADER_SKIP_ROWS) -> pl.Da
 def extract_target_date_rows(df: pl.DataFrame, target_date: date) -> pl.DataFrame:
     """Filter to one target_date's rows and normalize DATE/TIME formatting.
 
-    Source DATE is '2026/4/1' (unpadded); TIME is unpadded ('0:00'..
+    Source DATE is '2026/01/01' (zero-padded); TIME is unpadded ('0:00'..
     '23:00'). Both are normalized (ISO date, zero-padded HH:MM) so
     bronze's target_date/target_time match power_usage_hokuriku's
     convention.
@@ -82,7 +82,7 @@ def target_date_exists(table, target_date: date) -> bool:
     return existing.num_rows > 0
 
 
-def run_source_to_bronze_supply_demand_actuals_chugoku(
+def run_raw_to_bronze_supply_demand_actuals_shikoku(
     client: ObjectStorageClient,
     bucket_name: str,
     object_key: str,
@@ -92,11 +92,11 @@ def run_source_to_bronze_supply_demand_actuals_chugoku(
     skip_if_exists: bool = True,
     execution_id: str | None = None,
 ) -> int:
-    """Ingest one target_date's rows from Chugoku's year-CSV raw snapshot."""
+    """Ingest one target_date's rows from Shikoku's year-CSV raw snapshot."""
     source_file_name = source_file_name or object_key
 
     logger.info(
-        "Starting raw-to-bronze ingestion: company=chugoku, target_date=%s, s3://%s/%s",
+        "Starting raw-to-bronze ingestion: company=shikoku, target_date=%s, s3://%s/%s",
         target_date,
         bucket_name,
         object_key,
@@ -122,14 +122,14 @@ def run_source_to_bronze_supply_demand_actuals_chugoku(
         if skip_if_exists and target_date_exists(table, target_date):
             logger.info(
                 "Skipped ingestion because target_date already exists: "
-                "company=chugoku, target_date=%s",
+                "company=shikoku, target_date=%s",
                 target_date,
             )
             return 0
         rows = prepare()
         if rows.is_empty():
             logger.warning(
-                "No rows found for target_date=%s in company=chugoku snapshot; "
+                "No rows found for target_date=%s in company=shikoku snapshot; "
                 "nothing to ingest",
                 target_date,
             )

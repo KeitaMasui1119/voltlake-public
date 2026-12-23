@@ -2,7 +2,7 @@
 
 parse_year_csv() / extract_target_date_rows() are pure functions exercised
 directly (no object storage/Iceberg needed), same coverage philosophy as
-test_source_to_bronze_power_usage_hokuriku.py -- the Iceberg append path
+test_raw_to_bronze_power_usage_hokuriku.py -- the Iceberg append path
 itself has no equivalent coverage for JEPX/OCCTO/power_usage_hokuriku
 either. Correctness against real live data (2026-08-14) was additionally
 verified manually during development.
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from pipeline.bronze.source_to_bronze_supply_demand_actuals_shikoku import (
+from pipeline.bronze.raw_to_bronze_supply_demand_actuals_shikoku import (
     extract_target_date_rows,
     parse_year_csv,
 )

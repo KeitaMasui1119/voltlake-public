@@ -108,7 +108,7 @@ appearing in `src/`. A source keyed by date, or not CSV, is not covered. Design:
 	`scraping.py` hold the remaining cross-command helpers extracted the same way
 - `src/orchestration/`: end-to-end pipeline orchestrators, one per dataset that has one (`pl_<pipeline>.py`), and the run log
 - `src/pipeline/raw/`: HTTP scraping and raw-layer upload (`source_to_raw_<pipeline>.py`)
-- `src/pipeline/bronze/`: raw-to-bronze ingestion (`source_to_bronze_<pipeline>.py`)
+- `src/pipeline/bronze/`: raw-to-bronze ingestion (`raw_to_bronze_<pipeline>.py`)
 - `src/pipeline/silver/`: bronze-to-silver DuckDB transforms (`bronze_to_silver_<pipeline>.py`)
 - `src/pipeline/gold/`: silver-to-gold aggregation (`silver_to_gold_<pipeline>.py`)
 - `src/pipeline/jepx_common.py`: JEPX-specific shared helpers (fiscal-year resolution, etc.)

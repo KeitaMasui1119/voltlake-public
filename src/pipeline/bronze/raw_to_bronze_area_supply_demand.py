@@ -136,7 +136,7 @@ def _existing_rows(table, new: pl.DataFrame) -> pl.DataFrame:
     return pl.from_arrow(scanned)  # pyright: ignore[reportReturnType]
 
 
-def run_source_to_bronze_area_supply_demand(
+def run_raw_to_bronze_area_supply_demand(
     client: ObjectStorageClient,
     bucket_name: str,
     area: str,

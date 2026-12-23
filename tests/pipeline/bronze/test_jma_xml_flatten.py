@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from pipeline.bronze.jma_xml_flatten import flatten_xml_report
-from pipeline.bronze.source_to_bronze_jma_forecast import BRONZE_COLUMNS
+from pipeline.bronze.raw_to_bronze_jma_forecast import BRONZE_COLUMNS
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "jma_forecast_xml"
 TOKYO = "130000"

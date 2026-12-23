@@ -19,9 +19,9 @@ from pyiceberg.catalog import Catalog
 
 from common.raw_ingestion_log import load_ingestion_log
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze.source_to_bronze_jma_forecast import (
+from pipeline.bronze.raw_to_bronze_jma_forecast import (
     DEFAULT_TABLE,
-    run_source_to_bronze_jma_forecast,
+    run_raw_to_bronze_jma_forecast,
 )
 from pipeline.raw.source_to_raw_jma_xml import run_source_to_raw_jma_xml
 from pipeline.silver.bronze_to_silver_jma_forecast import (
@@ -90,7 +90,7 @@ def test_bronze_loads_the_xml_reports_and_marks_them_processed(
 ) -> None:
     client = ObjectStorageClient()
 
-    rows = run_source_to_bronze_jma_forecast(client, bucket_name)
+    rows = run_raw_to_bronze_jma_forecast(client, bucket_name)
 
     bronze = _table(jma_catalog, DEFAULT_TABLE)
     assert bronze.height == rows > 0
@@ -104,9 +104,9 @@ def test_a_second_bronze_run_loads_nothing(
     raw_xml: list[str], jma_catalog: Catalog, bucket_name: str
 ) -> None:
     client = ObjectStorageClient()
-    first = run_source_to_bronze_jma_forecast(client, bucket_name)
+    first = run_raw_to_bronze_jma_forecast(client, bucket_name)
 
-    second = run_source_to_bronze_jma_forecast(client, bucket_name)
+    second = run_raw_to_bronze_jma_forecast(client, bucket_name)
 
     assert second == 0
     assert _table(jma_catalog, DEFAULT_TABLE).height == first
@@ -116,7 +116,7 @@ def test_a_second_bronze_run_loads_nothing(
 def silver(
     raw_xml: list[str], jma_catalog: Catalog, bucket_name: str, catalog_name: str
 ) -> Catalog:
-    run_source_to_bronze_jma_forecast(ObjectStorageClient(), bucket_name)
+    run_raw_to_bronze_jma_forecast(ObjectStorageClient(), bucket_name)
     run_bronze_to_silver_jma_forecast(
         catalog_name=catalog_name,
         bronze_location=f"s3://{bucket_name}/bronze/jma_forecast",
@@ -214,7 +214,7 @@ def test_a_correction_loaded_with_its_original_wins_in_silver(
         sleep=lambda _s: None,
         clock=lambda: RUN_AT,
     )
-    run_source_to_bronze_jma_forecast(ObjectStorageClient(), bucket_name)
+    run_raw_to_bronze_jma_forecast(ObjectStorageClient(), bucket_name)
 
     run_bronze_to_silver_jma_forecast(
         catalog_name=catalog_name,

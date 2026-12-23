@@ -15,9 +15,9 @@ from pyiceberg.catalog import Catalog
 
 from common.raw_ingestion_log import load_ingestion_log
 from common.storage_client import ObjectStorageClient
-from pipeline.bronze.source_to_bronze_jma_forecast import (
+from pipeline.bronze.raw_to_bronze_jma_forecast import (
     DEFAULT_TABLE,
-    run_source_to_bronze_jma_forecast,
+    run_raw_to_bronze_jma_forecast,
 )
 
 ROWS_PER_SNAPSHOT = 277  # either Tokyo fixture (see the bronze unit tests)
@@ -33,7 +33,7 @@ def test_pending_snapshots_are_loaded_and_marked_processed(
 ) -> None:
     client = ObjectStorageClient()
 
-    rows = run_source_to_bronze_jma_forecast(client, bucket_name)
+    rows = run_raw_to_bronze_jma_forecast(client, bucket_name)
 
     assert rows == ROWS_PER_SNAPSHOT * len(raw_snapshots)
     bronze = _bronze(jma_catalog)
@@ -57,9 +57,9 @@ def test_a_second_run_loads_nothing(
     raw_snapshots: list[str], jma_catalog: Catalog, bucket_name: str
 ) -> None:
     client = ObjectStorageClient()
-    run_source_to_bronze_jma_forecast(client, bucket_name)
+    run_raw_to_bronze_jma_forecast(client, bucket_name)
 
-    assert run_source_to_bronze_jma_forecast(client, bucket_name) == 0
+    assert run_raw_to_bronze_jma_forecast(client, bucket_name) == 0
     assert _bronze(jma_catalog).height == ROWS_PER_SNAPSHOT * len(raw_snapshots)
 
 
@@ -68,13 +68,13 @@ def test_already_loaded_snapshot_is_skipped_and_marked(
 ) -> None:
     # The append succeeded but the log was not updated (a failed mark)
     client = ObjectStorageClient()
-    run_source_to_bronze_jma_forecast(client, bucket_name, object_key=raw_snapshots[0])
+    run_raw_to_bronze_jma_forecast(client, bucket_name, object_key=raw_snapshots[0])
     assert set(load_ingestion_log(client, bucket_name)["bronze_status"]) == {
         "processed",
         "pending",
     }
 
-    rows = run_source_to_bronze_jma_forecast(client, bucket_name)
+    rows = run_raw_to_bronze_jma_forecast(client, bucket_name)
 
     assert rows == ROWS_PER_SNAPSHOT
     assert _bronze(jma_catalog).height == ROWS_PER_SNAPSHOT * len(raw_snapshots)
@@ -87,9 +87,9 @@ def test_allow_duplicate_source_reloads_one_object(
     raw_snapshots: list[str], jma_catalog: Catalog, bucket_name: str
 ) -> None:
     client = ObjectStorageClient()
-    run_source_to_bronze_jma_forecast(client, bucket_name)
+    run_raw_to_bronze_jma_forecast(client, bucket_name)
 
-    rows = run_source_to_bronze_jma_forecast(
+    rows = run_raw_to_bronze_jma_forecast(
         client, bucket_name, object_key=raw_snapshots[1], skip_if_exists=False
     )
 

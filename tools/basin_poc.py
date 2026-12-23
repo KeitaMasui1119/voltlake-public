@@ -42,9 +42,9 @@ from common.iceberg.catalog import (
 )
 from common.storage_client import ObjectStorageClient, ObjectStorageConfig
 from common.target_env import STAGE1_DEFAULT_CATALOG
-from pipeline.bronze.source_to_bronze_power_usage import (
+from pipeline.bronze.raw_to_bronze_power_usage import (
     bronze_tables,
-    run_source_to_bronze_power_usage,
+    run_raw_to_bronze_power_usage,
 )
 from pipeline.power_usage_common import AREAS
 
@@ -243,7 +243,7 @@ def cmd_ingest(args: argparse.Namespace) -> None:
             logger.warning("No raw snapshot for %s", day)
     for day, key in snapshots.items():
         started = time.monotonic()
-        counts = run_source_to_bronze_power_usage(
+        counts = run_raw_to_bronze_power_usage(
             client=client,
             bucket_name=bucket,
             object_key=key,

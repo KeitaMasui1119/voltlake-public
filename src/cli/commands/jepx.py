@@ -18,9 +18,9 @@ from orchestration.pl_jepx_spot_price import (
     run_jepx_backfill_pipeline,
     run_jepx_orchestrated_pipeline,
 )
-from pipeline.bronze.source_to_bronze_jepx_spot_price import (
+from pipeline.bronze.raw_to_bronze_jepx_spot_price import (
     resolve_default_raw_object,
-    run_source_to_bronze_jepx_spot_price,
+    run_raw_to_bronze_jepx_spot_price,
 )
 from pipeline.gold.quality_jepx_spot_price import (
     DEFAULT_MAX_AGE_DAYS,
@@ -160,7 +160,7 @@ def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         source_file_name = None
 
     storage_client = ObjectStorageClient()
-    row_count = run_source_to_bronze_jepx_spot_price(
+    row_count = run_raw_to_bronze_jepx_spot_price(
         client=storage_client,
         bucket_name=args.bucket,
         object_key=object_key,
@@ -228,7 +228,7 @@ def _handle_raw_pipeline(
     finally:
         scraper.close()
 
-    row_count = run_source_to_bronze_jepx_spot_price(
+    row_count = run_raw_to_bronze_jepx_spot_price(
         client=storage_client,
         bucket_name=args.bucket,
         object_key=scrape_result.object_key,

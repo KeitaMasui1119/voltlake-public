@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.bronze.source_to_bronze_jma_forecast import (
+from pipeline.bronze.raw_to_bronze_jma_forecast import (
     BRONZE_COLUMNS,
     flatten_forecast,
     office_code_from_key,
