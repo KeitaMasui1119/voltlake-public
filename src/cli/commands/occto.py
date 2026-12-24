@@ -23,16 +23,16 @@ from orchestration.pipeline_result import has_failed_step
 from orchestration.pl_occto_unit_generation_actuals import (
     run_occto_orchestrated_pipeline,
 )
-from pipeline.bronze.raw_to_bronze_occto_unit_generation_actuals import (
-    run_raw_to_bronze_occto_unit_generation_actuals,
-)
-from pipeline.raw.source_to_raw_occto_unit_generation_actuals import (
-    OCCTOUnitGenerationScraper,
-    run_source_to_raw_occto_unit_generation_actuals,
-)
-from pipeline.silver.bronze_to_silver_occto_unit_generation_actuals import (
+from pipeline.occto.bronze_to_silver_occto_unit_generation_actuals import (
     DEFAULT_SILVER_SCHEMA_DIR,
     run_bronze_to_silver_occto_unit_generation_actuals,
+)
+from pipeline.occto.raw_to_bronze_occto_unit_generation_actuals import (
+    run_raw_to_bronze_occto_unit_generation_actuals,
+)
+from pipeline.occto.source_to_raw_occto_unit_generation_actuals import (
+    OCCTOUnitGenerationScraper,
+    run_source_to_raw_occto_unit_generation_actuals,
 )
 
 logger = logging.getLogger(__name__)

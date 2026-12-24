@@ -73,7 +73,7 @@ silver は縦持ちへの変換・型付け・10 エリア計の除外という�
 
 ### Raw
 
-`src/pipeline/raw/source_to_raw_occto_area_demand_actuals.py`。`BaseHttpScraper` を継承し、`scrape(from_date, to_date)`
+`src/pipeline/occto/source_to_raw_occto_area_demand_actuals.py`。`BaseHttpScraper` を継承し、`scrape(from_date, to_date)`
 が上の 5 リクエストを順に送る。
 
 - リクエストの間に間隔を置く(既定 2 秒、`request_interval_seconds`)。連続で叩かない。テストでは 0。

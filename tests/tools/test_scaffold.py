@@ -23,15 +23,15 @@ ENVIRONMENT_NAME = re.compile(r"jp-power-grid|dlh_dev")
 UNFILLED_PLACEHOLDER = re.compile(r"\$\{?[A-Za-z_]")
 
 EXPECTED_OUTPUTS = {
-    f"src/pipeline/raw/source_to_raw_{DATASET}.py",
-    f"src/pipeline/bronze/raw_to_bronze_{DATASET}.py",
-    f"src/pipeline/silver/bronze_to_silver_{DATASET}.py",
+    f"src/pipeline/{DATASET}/source_to_raw_{DATASET}.py",
+    f"src/pipeline/{DATASET}/raw_to_bronze_{DATASET}.py",
+    f"src/pipeline/{DATASET}/bronze_to_silver_{DATASET}.py",
     f"src/cli/commands/{DATASET}.py",
     f"configuration/iceberg/schema/bronze/{DATASET}/{DATASET}.csv",
     f"configuration/iceberg/schema/silver/{DATASET}/{DATASET}.csv",
-    f"tests/pipeline/raw/test_source_to_raw_{DATASET}.py",
-    f"tests/pipeline/bronze/test_raw_to_bronze_{DATASET}.py",
-    f"tests/pipeline/silver/test_bronze_to_silver_{DATASET}.py",
+    f"tests/pipeline/{DATASET}/test_source_to_raw_{DATASET}.py",
+    f"tests/pipeline/{DATASET}/test_raw_to_bronze_{DATASET}.py",
+    f"tests/pipeline/{DATASET}/test_bronze_to_silver_{DATASET}.py",
 }
 
 
@@ -89,22 +89,22 @@ def test_generated_entrypoints_follow_the_naming_convention(
 
     assert (
         f"def run_source_to_raw_{DATASET}("
-        in rendered[f"src/pipeline/raw/source_to_raw_{DATASET}.py"]
+        in rendered[f"src/pipeline/{DATASET}/source_to_raw_{DATASET}.py"]
     )
     assert (
         f"def run_raw_to_bronze_{DATASET}("
-        in rendered[f"src/pipeline/bronze/raw_to_bronze_{DATASET}.py"]
+        in rendered[f"src/pipeline/{DATASET}/raw_to_bronze_{DATASET}.py"]
     )
     assert (
         f"def run_bronze_to_silver_{DATASET}("
-        in rendered[f"src/pipeline/silver/bronze_to_silver_{DATASET}.py"]
+        in rendered[f"src/pipeline/{DATASET}/bronze_to_silver_{DATASET}.py"]
     )
 
 
 def test_source_specific_settings_land_in_the_bronze_module() -> None:
     spec = scaffold.build_spec(DATASET, URL, encoding="utf-8", header_skip_rows=2)
 
-    bronze = scaffold.render(spec)[f"src/pipeline/bronze/raw_to_bronze_{DATASET}.py"]
+    bronze = scaffold.render(spec)[f"src/pipeline/{DATASET}/raw_to_bronze_{DATASET}.py"]
 
     assert 'ENCODING = "utf-8"' in bronze
     assert "HEADER_SKIP_ROWS = 2" in bronze
@@ -248,7 +248,7 @@ def test_generated_bronze_appends_only_new_or_changed_rows(
     spec: scaffold.ScaffoldSpec,
 ) -> None:
     rendered = scaffold.render(spec)
-    bronze = rendered[f"src/pipeline/bronze/raw_to_bronze_{DATASET}.py"]
+    bronze = rendered[f"src/pipeline/{DATASET}/raw_to_bronze_{DATASET}.py"]
 
     assert "rows_changed_since_latest" in bronze
     assert "def changed_rows(" in bronze
@@ -270,7 +270,7 @@ def test_generated_bronze_test_covers_the_row_comparison(
     spec: scaffold.ScaffoldSpec,
 ) -> None:
     text = scaffold.render(spec)[
-        f"tests/pipeline/bronze/test_raw_to_bronze_{DATASET}.py"
+        f"tests/pipeline/{DATASET}/test_raw_to_bronze_{DATASET}.py"
     ]
 
     assert "changed_rows" in text
@@ -288,6 +288,8 @@ def test_generated_cli_uses_the_bucket_default_function_not_a_removed_constant(
 def test_generated_raw_test_routes_the_conditional_log_io(
     spec: scaffold.ScaffoldSpec,
 ) -> None:
-    text = scaffold.render(spec)[f"tests/pipeline/raw/test_source_to_raw_{DATASET}.py"]
+    text = scaffold.render(spec)[
+        f"tests/pipeline/{DATASET}/test_source_to_raw_{DATASET}.py"
+    ]
 
     assert "route_conditional_io" in text

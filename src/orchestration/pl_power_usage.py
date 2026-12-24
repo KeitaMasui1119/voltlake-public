@@ -5,7 +5,7 @@ once per calendar day in the requested range. Bronze and silver then run once
 over the whole range, so all its days share one commit per table; a commit per
 day made the tables slower with every day kept
 (docs/design/power-usage-bronze-range-commit.md). The area is a parameter: one
-implementation serves every row of ``pipeline.power_usage_common.AREAS``.
+implementation serves every row of ``pipeline.power_usage.power_usage_common.AREAS``.
 """
 
 from __future__ import annotations
@@ -27,17 +27,17 @@ from orchestration.pipeline_result import (
     stamp_step_timing,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
-from pipeline.bronze.raw_to_bronze_power_usage import (
+from pipeline.power_usage.bronze_to_silver_power_usage import (
+    run_bronze_to_silver_power_usage,
+)
+from pipeline.power_usage.power_usage_common import AREAS, PowerUsageArea
+from pipeline.power_usage.raw_to_bronze_power_usage import (
     PowerUsageRangeResult,
     run_raw_to_bronze_power_usage_range,
 )
-from pipeline.power_usage_common import AREAS, PowerUsageArea
-from pipeline.raw.source_to_raw_power_usage import (
+from pipeline.power_usage.source_to_raw_power_usage import (
     PowerUsageScraper,
     run_source_to_raw_power_usage,
-)
-from pipeline.silver.bronze_to_silver_power_usage import (
-    run_bronze_to_silver_power_usage,
 )
 
 logger = logging.getLogger(__name__)

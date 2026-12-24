@@ -13,7 +13,7 @@ Bronze / Silver より先に作り、Raw の取得はカタログ DB に依存�
 ## 対象の官署
 
 電力エリアごとに代表官署を 1 つ選び、各エリアの需要の集中点を採る。一覧の正本は
-`pipeline/raw/source_to_raw_jma_forecast.py` の `JMA_OFFICES`。
+`pipeline/jma/source_to_raw_jma_forecast.py` の `JMA_OFFICES`。
 
 - 気象庁の地方区分(center)は使わない。電力エリアと一致しないため(中国地方は山口県を除く、北陸地方は
   新潟県を含む、関東甲信は長野県を含む、など)。

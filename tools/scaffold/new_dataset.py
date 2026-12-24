@@ -1,14 +1,15 @@
 """Generate the files for a new calendar-year CSV dataset.
 
     uv run python tools/scaffold/new_dataset.py \\
-        --dataset supply_demand_actuals_tokyo \\
+        --dataset example_area_demand \\
         --url-template 'https://example.invalid/demand/juyo_{year}.csv'
 
 The shape is the one the Tohoku / Chugoku / Shikoku supply_demand_actuals
 datasets share: the source publishes one file per calendar year that grows as
 the year goes on, so raw snapshots are keyed by year and bronze ingests one
 target_date at a time. A source that is keyed by date, or is not CSV, is not
-covered; copy the nearest existing dataset instead.
+covered; copy the nearest existing dataset instead. A further company of a source
+that already has a company table is a row in that table, not a new dataset.
 
 What it writes is a starting point, not a finished dataset: the column mapping
 and the file's quirks (the lines above the header, how DATE is written) start
@@ -39,9 +40,9 @@ TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 
 # Template file -> where its output goes, relative to the repo root.
 OUTPUTS: dict[str, str] = {
-    "raw.py.tmpl": "src/pipeline/raw/source_to_raw_{dataset}.py",
-    "bronze.py.tmpl": "src/pipeline/bronze/raw_to_bronze_{dataset}.py",
-    "silver.py.tmpl": "src/pipeline/silver/bronze_to_silver_{dataset}.py",
+    "raw.py.tmpl": "src/pipeline/{dataset}/source_to_raw_{dataset}.py",
+    "bronze.py.tmpl": "src/pipeline/{dataset}/raw_to_bronze_{dataset}.py",
+    "silver.py.tmpl": "src/pipeline/{dataset}/bronze_to_silver_{dataset}.py",
     "cli.py.tmpl": "src/cli/commands/{dataset}.py",
     "schema_bronze.csv.tmpl": (
         "configuration/iceberg/schema/bronze/{dataset}/{dataset}.csv"
@@ -49,9 +50,11 @@ OUTPUTS: dict[str, str] = {
     "schema_silver.csv.tmpl": (
         "configuration/iceberg/schema/silver/{dataset}/{dataset}.csv"
     ),
-    "test_raw.py.tmpl": "tests/pipeline/raw/test_source_to_raw_{dataset}.py",
-    "test_bronze.py.tmpl": "tests/pipeline/bronze/test_raw_to_bronze_{dataset}.py",
-    "test_silver.py.tmpl": "tests/pipeline/silver/test_bronze_to_silver_{dataset}.py",
+    "test_raw.py.tmpl": "tests/pipeline/{dataset}/test_source_to_raw_{dataset}.py",
+    "test_bronze.py.tmpl": "tests/pipeline/{dataset}/test_raw_to_bronze_{dataset}.py",
+    "test_silver.py.tmpl": (
+        "tests/pipeline/{dataset}/test_bronze_to_silver_{dataset}.py"
+    ),
 }
 
 _DATASET_NAME = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
@@ -174,7 +177,7 @@ Next steps for {ds}:
  1. Resolve the TODOs. The column mapping starts from supply_demand_actuals:
     the two schema CSVs (names, and source_name must match the file's header
     exactly), ENCODING / HEADER_SKIP_ROWS / DATE_FORMAT in
-    src/pipeline/bronze/raw_to_bronze_{ds}.py, and the docstrings.
+    src/pipeline/{ds}/raw_to_bronze_{ds}.py, and the docstrings.
  2. Register the commands in src/cli/commands/__init__.py: add {ds} to the
     import list and *{ds}.COMMANDS to ALL_COMMANDS.
  3. Add the three commands to the expectations in tests/test_main_cli.py:

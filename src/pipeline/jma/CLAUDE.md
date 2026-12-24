@@ -1,0 +1,9 @@
+# src/pipeline/jma
+
+The JMA forecast, the one JSON / XML source. Layer-wide rules are in `../CLAUDE.md`.
+
+**The Cloudflare Worker reads this folder**: its test (`infra/cloudflare/jma-dispatch/test/scrape.test.js`) opens `source_to_raw_jma_forecast.py` by path to compare the office list with `JMA_OFFICES`. Moving or renaming that file means editing the test, and a change under `infra/cloudflare/jma-dispatch/` deploys the Worker when it reaches `main`.
+
+**Bronze**: `raw_to_bronze_jma_forecast.py` flattens each JSON snapshot (and `jma_xml_flatten.py` each disaster-prevention XML report, VPFD51 as block 0 and VPFW50 as block 1, into the same rows) in Python into one row per value (block × series × area × element × time step), all strings, and does **not** go through `build_schema_exprs()`. Time-step counts are read from the data (they change with the issuance time), and `report_datetime` is taken per block, since a 05:00 snapshot's weekly block is the previous day's 17:00 issuance. It loads every snapshot and report the ingestion log lists as pending (datasets `jma_forecast` and `jma_forecast_xml`) via `list_unprocessed_raw_objects()`, ignoring `is_latest` (three issuances a day supersede each other), in one Iceberg append and one `mark_raw_objects_processed()` log rewrite per run.
+
+**Silver**: the pivots keep only each power area's representative forecast area / AMeDAS station (the codes live in `JMA_OFFICES`, whose `area_name` is lowercase to match JEPX's), keep every issuance (`report_datetime` is in each key; a 訂正 shares its 発表's `report_datetime`, so ties on `ingestion_time` are broken by XML over JSON (observed: the JSON API lagged the XML feed in 1 of 30,262 comparisons over a week, and was never ahead; not a guarantee), then the later time in the key, then `source_data`; `docs/design/jma-xml-feed.md`), and read the short-term temperatures by their 00:00 / 09:00 hour rather than their position.

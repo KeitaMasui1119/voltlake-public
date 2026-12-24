@@ -26,11 +26,11 @@ from pyiceberg.table import Table
 from common.iceberg.catalog import provision_table
 from common.iceberg_window_write import column_bound
 from common.polars_utils import add_metadata
-from pipeline.power_usage_common import AREAS, TABLE_NAMES
-from pipeline.silver.bronze_to_silver_power_usage import (
+from pipeline.power_usage.bronze_to_silver_power_usage import (
     build_bronze_row_filter,
     run_bronze_to_silver_power_usage,
 )
+from pipeline.power_usage.power_usage_common import AREAS, TABLE_NAMES
 
 AREA = AREAS["hokuriku"]
 VALUE_COLUMNS = {

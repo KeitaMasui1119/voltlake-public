@@ -25,16 +25,16 @@ from cli.defaults import default_bucket
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
 from common.utils import resolve_default_target_date
-from pipeline.bronze.raw_to_bronze_$dataset import (
+from pipeline.$dataset.bronze_to_silver_$dataset import (
+    run_bronze_to_silver_$dataset,
+)
+from pipeline.$dataset.raw_to_bronze_$dataset import (
     run_raw_to_bronze_$dataset,
 )
-from pipeline.raw.source_to_raw_$dataset import (
+from pipeline.$dataset.source_to_raw_$dataset import (
     DATASET_NAME,
     ${class_prefix}Scraper,
     run_source_to_raw_$dataset,
-)
-from pipeline.silver.bronze_to_silver_$dataset import (
-    run_bronze_to_silver_$dataset,
 )
 
 logger = logging.getLogger(__name__)

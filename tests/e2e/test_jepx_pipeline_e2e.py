@@ -24,7 +24,7 @@ from pyiceberg.catalog import Catalog
 from common.duckdb_utils import create_duckdb_connection
 from common.repo_paths import ICEBERG_SCHEMA_ROOT
 from orchestration import pl_jepx_spot_price as jepx_pipeline
-from pipeline.raw.source_to_raw_jepx_spot_price import JEPXSpotSummaryScraper
+from pipeline.jepx.source_to_raw_jepx_spot_price import JEPXSpotSummaryScraper
 
 BRONZE_SCHEMA = (
     ICEBERG_SCHEMA_ROOT / "bronze" / "jepx_spot_price" / "jepx_spot_price.csv"

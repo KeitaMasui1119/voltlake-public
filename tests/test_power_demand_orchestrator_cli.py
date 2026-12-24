@@ -11,8 +11,8 @@ import pytest
 from cli.commands import power_usage, supply_demand
 from cli.dates import parse_silver_window
 from orchestration.pipeline_result import PipelineStepResult
-from pipeline.power_usage_common import AREAS
-from pipeline.supply_demand_actuals_common import SDA_COMPANIES
+from pipeline.power_usage.power_usage_common import AREAS
+from pipeline.supply_demand_actuals.supply_demand_actuals_common import SDA_COMPANIES
 
 
 def _parser(configure) -> argparse.ArgumentParser:

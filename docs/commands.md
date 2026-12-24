@@ -311,7 +311,7 @@ multi-section report (today/next-day peak-summary blocks, an hourly table, a
 tables instead of one wide table, and silver mirrors that 1:1 (unpivoting the
 hourly/interval5 tables, casting the rest). These companies publish the same
 report, so one implementation serves them all: the company table is
-`pipeline/power_usage_common.py`, and each company gets the same three commands
+`pipeline/power_usage/power_usage_common.py`, and each company gets the same three commands
 (`scrape-power-usage-<area>`, `ingest-power-usage-<area>-raw-to-bronze`,
 `ingest-power-usage-<area>-bronze-to-silver`). Chubu's daily files start on
 2024-09-23; older days (from 2019-04) come out of its monthly ZIPs
@@ -446,7 +446,7 @@ interconnection), in 30-minute slots, in MW. Unlike the Tohoku / Chugoku /
 Shikoku files above (hourly, demand only, 10,000 kW) they are richer, and the
 tables are separate: `bronze.area_supply_demand_<area>` and
 `silver.area_supply_demand_<area>`. One implementation serves every company
-(`--area` picks it from `pipeline/area_supply_demand_common.py`), so adding a
+(`--area` picks it from `pipeline/area_supply_demand/area_supply_demand_common.py`), so adding a
 company is a row in that table, not a new module. Design:
 `docs/design/area-supply-demand.md`.
 

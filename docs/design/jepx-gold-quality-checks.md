@@ -12,7 +12,7 @@ Silver に quarantine が無いため、Bronze/Silver を通った不正な行�
 
 ## 設計
 
-- 新モジュール `src/pipeline/gold/quality_jepx_spot_price.py`。Gold の3テーブルを読むだけで書き込まない。
+- 新モジュール `src/pipeline/jepx/quality_jepx_spot_price.py`。Gold の3テーブルを読むだけで書き込まない。
 - 各チェックは `QualityCheckResult(name, status, detail, expected, actual)` を返し、例外にしない
   （1回の実行で全問題を報告するため）。status は `pass` / `warn` / `fail`。
 - DuckDB は `create_duckdb_connection` と `iceberg_scan_relation` 経由で読む（手書きの `iceberg_scan` 禁止）。
@@ -33,7 +33,7 @@ Silver に quarantine が無いため、Bronze/Silver を通った不正な行�
 
 - [x] チェック関数と `run_gold_quality_checks`、`run_jepx_gold_quality_check`
 - [x] `check-jepx-gold` の CLI 登録とハンドラ
-- [x] 単体テスト（`tests/pipeline/gold/test_quality_jepx_spot_price.py`）と CLI テスト（`tests/test_main_cli.py`）
+- [x] 単体テスト（`tests/pipeline/jepx/test_quality_jepx_spot_price.py`）と CLI テスト（`tests/test_main_cli.py`）
 - [x] `tasks.md` と `CLAUDE.md`（コマンド数 35→36）の更新
 
 ## 受け入れ条件

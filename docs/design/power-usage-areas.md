@@ -20,7 +20,7 @@ Status: approved
 **既存を会社の設定で回す**(ユーザー確認済み)。重複コードを作らない。**北陸のテーブル名・raw のキー・データセット名・
 コマンド名は変えない**(保存済みのデータと手順がそのまま使える)。
 
-### 会社の設定(`src/pipeline/power_usage_common.py`)
+### 会社の設定(`src/pipeline/power_usage/power_usage_common.py`)
 
 | area | NN | 日別の URL | 最古の日 | 過去分 |
 |---|---|---|---|---|

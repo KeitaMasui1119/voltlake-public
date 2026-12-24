@@ -27,20 +27,20 @@ from orchestration.pipeline_result import (
     verify_silver_row_counts,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
-from pipeline.bronze.raw_to_bronze_jepx_spot_price import (
+from pipeline.jepx.bronze_to_silver_jepx_spot_price import (
+    run_bronze_to_silver_jepx_spot_price,
+)
+from pipeline.jepx.jepx_common import resolve_fiscal_year_start
+from pipeline.jepx.raw_to_bronze_jepx_spot_price import (
     run_raw_to_bronze_jepx_spot_price,
 )
-from pipeline.gold.silver_to_gold_jepx_spot_price import (
+from pipeline.jepx.silver_to_gold_jepx_spot_price import (
     DEFAULT_GOLD_SCHEMA_DIR,
     run_silver_to_gold_jepx_spot_price,
 )
-from pipeline.jepx_common import resolve_fiscal_year_start
-from pipeline.raw.source_to_raw_jepx_spot_price import (
+from pipeline.jepx.source_to_raw_jepx_spot_price import (
     JEPXSpotSummaryScraper,
     run_source_to_raw_jepx_spot_price,
-)
-from pipeline.silver.bronze_to_silver_jepx_spot_price import (
-    run_bronze_to_silver_jepx_spot_price,
 )
 
 logger = logging.getLogger(__name__)

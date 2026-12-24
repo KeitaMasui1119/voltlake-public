@@ -1,7 +1,7 @@
 """power_usage (でんき予報 daily snapshot) CLI commands, per company.
 
 Table-driven, like cli/commands/supply_demand.py: every company in
-``pipeline.power_usage_common.AREAS`` gets the same three commands
+``pipeline.power_usage.power_usage_common.AREAS`` gets the same three commands
 (``scrape-power-usage-<area>``, ``ingest-power-usage-<area>-raw-to-bronze``,
 ``ingest-power-usage-<area>-bronze-to-silver``), generated from one row each.
 Hokuriku's commands keep the names and arguments they had before the table.
@@ -28,16 +28,16 @@ from common.storage_client import ObjectStorageClient
 from common.utils import resolve_default_target_date
 from orchestration.pipeline_result import has_failed_step
 from orchestration.pl_power_usage import run_power_usage_orchestrated_pipeline
-from pipeline.bronze.raw_to_bronze_power_usage import (
+from pipeline.power_usage.bronze_to_silver_power_usage import (
+    run_bronze_to_silver_power_usage,
+)
+from pipeline.power_usage.power_usage_common import AREAS, PowerUsageArea
+from pipeline.power_usage.raw_to_bronze_power_usage import (
     run_raw_to_bronze_power_usage,
 )
-from pipeline.power_usage_common import AREAS, PowerUsageArea
-from pipeline.raw.source_to_raw_power_usage import (
+from pipeline.power_usage.source_to_raw_power_usage import (
     PowerUsageScraper,
     run_source_to_raw_power_usage,
-)
-from pipeline.silver.bronze_to_silver_power_usage import (
-    run_bronze_to_silver_power_usage,
 )
 
 logger = logging.getLogger(__name__)

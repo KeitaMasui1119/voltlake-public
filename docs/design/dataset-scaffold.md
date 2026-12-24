@@ -45,12 +45,12 @@ dev / prd の分離の障害になっている（設計メモ参照）。**雛�
 
 | 種類 | パス |
 | --- | --- |
-| raw | `src/pipeline/raw/source_to_raw_<dataset>.py` |
-| bronze | `src/pipeline/bronze/raw_to_bronze_<dataset>.py` |
-| silver | `src/pipeline/silver/bronze_to_silver_<dataset>.py` |
+| raw | `src/pipeline/<dataset>/source_to_raw_<dataset>.py` |
+| bronze | `src/pipeline/<dataset>/raw_to_bronze_<dataset>.py` |
+| silver | `src/pipeline/<dataset>/bronze_to_silver_<dataset>.py` |
 | スキーマ CSV | `configuration/iceberg/schema/{bronze,silver}/<dataset>/<dataset>.csv`（データセットごとに 1 フォルダ。JEPX や OCCTO と同じ） |
 | CLI | `src/cli/commands/<dataset>.py`（`CommandSpec` 3 本: scrape / raw-to-bronze / bronze-to-silver） |
-| テスト | `tests/pipeline/{raw,bronze,silver}/test_*_<dataset>.py` |
+| テスト | `tests/pipeline/<dataset>/test_*_<dataset>.py` |
 
 生成後に、手で足す箇所を標準出力にチェックリストとして出す（`commands/__init__.py` の import、
 `tests/test_main_cli.py` の期待値、README、`data_model.md`、`infrastructures.md`、`tasks.md`、CLAUDE.md）。

@@ -32,21 +32,21 @@ from orchestration.pipeline_result import (
     stamp_step_timing,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
-from pipeline.bronze.raw_to_bronze_jma_forecast import (
-    run_raw_to_bronze_jma_forecast,
-)
-from pipeline.raw.source_to_raw_jma_forecast import (
-    JMA_OFFICES,
-    JMAForecastScraper,
-    JMAOfficeResult,
-    run_source_to_raw_jma_forecast,
-)
-from pipeline.silver.bronze_to_silver_jma_forecast import (
+from pipeline.jma.bronze_to_silver_jma_forecast import (
     AREA_MAPPING_TABLE,
     DAILY_TABLE,
     POP_TABLE,
     TEMP_TABLE,
     run_bronze_to_silver_jma_forecast,
+)
+from pipeline.jma.raw_to_bronze_jma_forecast import (
+    run_raw_to_bronze_jma_forecast,
+)
+from pipeline.jma.source_to_raw_jma_forecast import (
+    JMA_OFFICES,
+    JMAForecastScraper,
+    JMAOfficeResult,
+    run_source_to_raw_jma_forecast,
 )
 
 logger = logging.getLogger(__name__)

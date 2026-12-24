@@ -3,7 +3,7 @@
 The scheduled workflow runs this command and nothing else watches it, so the
 exit code is the only way a failed office reaches a human: one office failing
 has to fail the run, while the other offices are still saved (that part is
-covered in tests/pipeline/raw/test_source_to_raw_jma_forecast.py).
+covered in tests/pipeline/jma/test_source_to_raw_jma_forecast.py).
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ import main as main_module
 from cli.commands import ALL_COMMANDS
 from cli.commands import jma as jma_commands
 from orchestration.pipeline_result import PipelineStepResult
-from pipeline.raw.source_to_raw_jma_forecast import JMAOfficeResult
-from pipeline.raw.source_to_raw_jma_xml import JMAXmlResult
+from pipeline.jma.source_to_raw_jma_forecast import JMAOfficeResult
+from pipeline.jma.source_to_raw_jma_xml import JMAXmlResult
 
 ARGV = ["main.py", "scrape-jma-forecast"]
 

@@ -163,7 +163,7 @@ The standalone command (what the scheduled workflow runs, as its own step):
 uv run python src/main.py ingest-jepx-silver-to-gold
 ```
 
-which runs `src/pipeline/gold/silver_to_gold_jepx_spot_price.py`
+which runs `src/pipeline/jepx/silver_to_gold_jepx_spot_price.py`
 (DuckDB aggregate + PyIceberg window replace) and produces
 the gold tables (daily, period profile, area spread, monthly, events).
 

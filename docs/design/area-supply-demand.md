@@ -49,7 +49,7 @@ Status: approved
 
 ### raw
 
-`src/pipeline/raw/source_to_raw_area_supply_demand.py`。`BaseHttpScraper` を継承し、`scrape(area, ym)` で 1 か月分を取得する。
+`src/pipeline/area_supply_demand/source_to_raw_area_supply_demand.py`。`BaseHttpScraper` を継承し、`scrape(area, ym)` で 1 か月分を取得する。
 
 - 毎回「当月」と「前月」を取得する(前月は、翌月中の修正を拾うため)。`--from-month` / `--to-month` でバックフィル。
 - キー: `raw/area_supply_demand/<area>/month=YYYYMM/ingested_at=<UTC>/eria_jukyu_YYYYMM_NN.csv`、
@@ -63,7 +63,7 @@ Status: approved
 
 ### bronze
 
-`src/pipeline/bronze/raw_to_bronze_area_supply_demand.py`。
+`src/pipeline/area_supply_demand/raw_to_bronze_area_supply_demand.py`。
 
 - 文字コードは UTF-8(BOM 付きを含む)→ CP932 の順に試す。
 - 単位行を飛ばし、列名を正規化(全角括弧を半角に)して、**列名で**読む。位置では読まない(20 列と 22 列の両方を読むため)。
@@ -76,7 +76,7 @@ Status: approved
 
 ### silver
 
-`src/pipeline/silver/bronze_to_silver_area_supply_demand.py`。
+`src/pipeline/area_supply_demand/bronze_to_silver_area_supply_demand.py`。
 
 - DuckDB で型付け(`TRY_CAST(... AS BIGINT)`、MW)、`(target_date, slot_of_day)` ごとに `ingestion_time` 最新の 1 行を採用。
   `slot_of_day` は 0〜47(30 分スロット)、`delivery_datetime` はスロットの開始時刻(JST)。

@@ -79,10 +79,13 @@ instead of copying a sibling by hand:
 
 ```bash
 uv run python tools/scaffold/new_dataset.py \
-	--dataset supply_demand_actuals_tokyo \
+	--dataset example_area_demand \
 	--url-template 'https://example.invalid/demand/juyo_{year}.csv' \
 	[--encoding cp932] [--header-skip-rows 1]
 ```
+
+A further company of a source that already has a company table (such as
+`supply_demand_actuals`) is a row in that table, not a new dataset.
 
 It writes nine files (raw, bronze and silver modules, a `cli/commands/` module,
 both schema CSVs, three test files), refuses to overwrite any of them, and
@@ -107,11 +110,17 @@ appearing in `src/`. A source keyed by date, or not CSV, is not covered. Design:
 	helpers shared across commands; `dates.py` / `defaults.py` /
 	`scraping.py` hold the remaining cross-command helpers extracted the same way
 - `src/orchestration/`: end-to-end pipeline orchestrators, one per dataset that has one (`pl_<pipeline>.py`), and the run log
-- `src/pipeline/raw/`: HTTP scraping and raw-layer upload (`source_to_raw_<pipeline>.py`)
-- `src/pipeline/bronze/`: raw-to-bronze ingestion (`raw_to_bronze_<pipeline>.py`)
-- `src/pipeline/silver/`: bronze-to-silver DuckDB transforms (`bronze_to_silver_<pipeline>.py`)
-- `src/pipeline/gold/`: silver-to-gold aggregation (`silver_to_gold_<pipeline>.py`)
-- `src/pipeline/jepx_common.py`: JEPX-specific shared helpers (fiscal-year resolution, etc.)
+- `src/pipeline/<source>/`: one folder per data source, named after the first segment
+	of its raw keys (`raw/<source>/...`): `jepx`, `occto`, `area_supply_demand`,
+	`supply_demand_actuals`, `power_usage`, `hjks`, `jma`. The file name says the layer:
+	- `source_to_raw_<dataset>.py`: HTTP scraping and raw-layer upload
+	- `raw_to_bronze_<dataset>.py`: raw-to-bronze ingestion
+	- `bronze_to_silver_<dataset>.py`: bronze-to-silver DuckDB transforms
+	- `silver_to_gold_<dataset>.py`: silver-to-gold aggregation (JEPX only)
+	- `*_common.py`: what the source's layers share (company table, fiscal year, ...)
+
+	A source never imports from another source's folder
+	(`tests/test_pipeline_layout.py`); what two of them need goes in `src/common/`
 - `src/common/`: dataset-agnostic shared primitives (`BaseHttpScraper`, `ObjectStorageClient`,
 	Polars/DuckDB utilities, the window-replace silver write path, `common/iceberg/`
 	catalog+schema+maintenance helpers) -- anything dataset-specific belongs under `src/pipeline/` instead

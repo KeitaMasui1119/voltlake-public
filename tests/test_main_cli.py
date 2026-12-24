@@ -690,7 +690,7 @@ def _run_check_jepx_gold(
     monkeypatch: pytest.MonkeyPatch, parser: argparse.ArgumentParser, status: str
 ) -> None:
     from cli.commands import jepx
-    from pipeline.gold.quality_jepx_spot_price import QualityCheckResult
+    from pipeline.jepx.quality_jepx_spot_price import QualityCheckResult
 
     monkeypatch.setattr(
         jepx,

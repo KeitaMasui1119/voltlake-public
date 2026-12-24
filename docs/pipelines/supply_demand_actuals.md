@@ -37,7 +37,7 @@ flowchart LR
 | Bronze | Raw の年次 CSV | `bronze.supply_demand_actuals_<company>`(全列 string:`target_date`、`target_time`、`actual_demand_10k_kw`) | 1 日 24 行(1 時間ごと)。年次 CSV から `target_date`(既定は前日)の行だけを抜き出して append する。日付は ISO、時刻は 0 埋めの `HH:MM` に正規化 | 実行のたびに Raw のキーが新しくなるので、`source_data` では重複を判定できない。代わりに、Bronze にその `target_date` の行がすでにあるかを見る | `ingest-supply-demand-actuals-raw-to-bronze-<company>` |
 | Silver | Bronze | `silver.supply_demand_actuals_<company>`(`target_date`、`hour_of_day`、`delivery_datetime`(JST の開始時刻、timestamptz)、`actual_demand_10k_kw`(long)) | `target_date` × `hour_of_day`。`target_date` の年でパーティション | 対象日の範囲を物理的に置き換える。同じキーの版が複数あれば `ingestion_time` が最新の 1 行を採る | `ingest-supply-demand-actuals-bronze-to-silver-<company>` |
 
-- **会社ごとの違い**: Raw・Bronze・Silver は各 1 実装で(`source_to_raw_supply_demand_actuals.py` など)、会社は引数で指定する。URL・ファイル名・ヘッダー行数・追加の列といった違いは、`src/pipeline/supply_demand_actuals_common.py` の会社の表(`SDA_COMPANIES`)に持つ。コマンドは会社ごとに分かれている。スキーマ CSV は会社ごとに 1 本
+- **会社ごとの違い**: Raw・Bronze・Silver は各 1 実装で(`source_to_raw_supply_demand_actuals.py` など)、会社は引数で指定する。URL・ファイル名・ヘッダー行数・追加の列といった違いは、`src/pipeline/supply_demand_actuals/supply_demand_actuals_common.py` の会社の表(`SDA_COMPANIES`)に持つ。コマンドは会社ごとに分かれている。スキーマ CSV は会社ごとに 1 本
 - **単位**: 万kW のまま持つ(列名は `actual_demand_10k_kw`)。`area_supply_demand` の MW とは 10 倍違う。比べるときは換算が要る
 - **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/supply_demand_actuals/supply_demand_actuals_<company>.csv`
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に、`supply_demand_actuals_<company>` として取得したファイルを記録する。Bronze は、その年の最新のスナップショットを取り込みログから解決する。書き込みは条件付き書き込みの再試行ループを通る

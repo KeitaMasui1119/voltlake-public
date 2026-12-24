@@ -14,7 +14,7 @@ from datetime import date
 
 import polars as pl
 
-from pipeline.bronze.raw_to_bronze_$dataset import (
+from pipeline.$dataset.raw_to_bronze_$dataset import (
     HEADER_SKIP_ROWS,
     changed_rows,
     extract_target_date_rows,

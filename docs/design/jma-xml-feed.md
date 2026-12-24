@@ -25,7 +25,7 @@ Status: approved
 
 ## 設計
 
-### Raw: `src/pipeline/raw/source_to_raw_jma_xml.py`
+### Raw: `src/pipeline/jma/source_to_raw_jma_xml.py`
 
 - フィードの `<id>` のファイル名 `{YYYYMMDDHHMMSS}_{n}_{データ種別}_{官署コード6桁}.xml` から、データ種別が `VPFD51` /
   `VPFW50` で、官署が `JMA_OFFICES` にあるものだけを選ぶ。ファイルの URL は**フィードの href ではなくファイル名から組み立てる**
@@ -38,7 +38,7 @@ Status: approved
   1 件の失敗は続行し、結果に `failed` を残す。**フィードそのものが取れない場合は例外**（空の結果は「新着なし」と読めてしまう）。
 - 取得間隔は 1 秒。初回の追いつきは約 370 ファイル（約 35 KB / 件）。1 日あたり数十 MB で、IP 遮断の 10 GB/日には遠い。
 
-### Bronze: `src/pipeline/bronze/jma_xml_flatten.py`
+### Bronze: `src/pipeline/jma/jma_xml_flatten.py`
 
 `flatten_xml_report(xml_text, office_code)` が、JSON の `flatten_forecast()` と同じ行（`BRONZE_COLUMNS`）を返す。
 `Head/InfoKind` が `府県天気予報` なら block `0`、`府県週間天気予報` なら block `1`、それ以外は `ValueError`。
@@ -120,7 +120,7 @@ Status: approved
 
 ## 確認
 
-- 単体・e2e: `tests/pipeline/raw/test_source_to_raw_jma_xml.py`、`tests/pipeline/bronze/test_jma_xml_flatten.py`、
+- 単体・e2e: `tests/pipeline/jma/test_source_to_raw_jma_xml.py`、`tests/pipeline/jma/test_jma_xml_flatten.py`、
   `tests/e2e/test_jma_xml_e2e.py`、`tests/cli/commands/test_jma.py`。
 - 実データ（2026-12-05 実施）: `scrape-jma-xml`（372 件、2 回目は 0 件保存・372 件スキップで冪等）→ bronze（88,881 行）→ silver。
   Bronze で、JSON 由来と XML 由来の**同じ発表**（355 報）を、同じキーで比べた:

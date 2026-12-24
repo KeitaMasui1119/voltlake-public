@@ -69,9 +69,9 @@ JEPX の Gold には `daily`・`period_profile`・`area_spread` の 3 テーブ�
 ### コード
 
 - `silver_to_gold_jepx_spot_price.py` はすでに 639 行で、2 つの集計を足すと上限(800 行)に近づく。
-  新しい 2 つの集計は `src/pipeline/gold/jepx_gold_monthly_events.py` に置く。
+  新しい 2 つの集計は `src/pipeline/jepx/jepx_gold_monthly_events.py` に置く。
 - 両方のモジュールが使う SQL の断片(JOIN、価格統計、件数、閾値、`PRICE_TYPE`)は
-  `src/pipeline/gold/jepx_gold_sql.py` に移す。循環 import を避けるため。名前は変えず、
+  `src/pipeline/jepx/jepx_gold_sql.py` に移す。循環 import を避けるため。名前は変えず、
   `silver_to_gold_jepx_spot_price.py` からも同じ名前で使える。
 - `run_silver_to_gold_jepx_spot_price()` は今の場所に置いたまま、5 つのテーブルを書く。
   `build_profile_month_window()` は列名を引数にして、月次でも使う。

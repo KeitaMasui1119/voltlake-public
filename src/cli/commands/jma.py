@@ -12,22 +12,22 @@ from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
 from orchestration.pipeline_result import has_failed_step
 from orchestration.pl_jma_weather_forecast import run_jma_orchestrated_pipeline
-from pipeline.bronze.raw_to_bronze_jma_forecast import (
+from pipeline.jma.bronze_to_silver_jma_forecast import (
+    DEFAULT_SCHEMA_DIR,
+    run_bronze_to_silver_jma_forecast,
+)
+from pipeline.jma.jma_raw_reconcile import reconcile_jma_raw_log
+from pipeline.jma.raw_to_bronze_jma_forecast import (
     run_raw_to_bronze_jma_forecast,
 )
-from pipeline.raw.jma_raw_reconcile import reconcile_jma_raw_log
-from pipeline.raw.source_to_raw_jma_forecast import (
+from pipeline.jma.source_to_raw_jma_forecast import (
     JMAForecastScraper,
     run_source_to_raw_jma_forecast,
 )
-from pipeline.raw.source_to_raw_jma_xml import (
+from pipeline.jma.source_to_raw_jma_xml import (
     FEED_URLS,
     JMAXmlScraper,
     run_source_to_raw_jma_xml,
-)
-from pipeline.silver.bronze_to_silver_jma_forecast import (
-    DEFAULT_SCHEMA_DIR,
-    run_bronze_to_silver_jma_forecast,
 )
 
 logger = logging.getLogger(__name__)

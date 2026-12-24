@@ -33,7 +33,7 @@ from common.raw_ingestion_log import (
     update_ingestion_log,
 )
 from common.storage_client import ObjectStorageClient, ObjectStorageConfig
-from pipeline.raw.jma_raw_reconcile import reconcile_jma_raw_log
+from pipeline.jma.jma_raw_reconcile import reconcile_jma_raw_log
 
 BUCKET = "ingestion-log-bucket"
 INGESTED_AT = datetime(2026, 11, 29, 3, 0, 0, tzinfo=UTC)

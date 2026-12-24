@@ -24,7 +24,7 @@ from pyiceberg.expressions import (
 
 from common.duckdb_utils import create_duckdb_connection
 from common.iceberg_window_write import column_bound, date_window
-from pipeline.silver.bronze_to_silver_$dataset import (
+from pipeline.$dataset.bronze_to_silver_$dataset import (
     TARGET_DATE_COLUMN,
     extract_${dataset}_frame,
     run_bronze_to_silver_$dataset,
