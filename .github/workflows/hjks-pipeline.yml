@@ -1,9 +1,10 @@
 name: HJKS pipeline
 
 # Collects the HJKS outage list (発電情報公開システム 停止情報) once a day, raw to
-# silver. The CSV is the whole history on every download and only ever gains
-# rows, so a missed run loses nothing: the next download carries everything the
-# missed one would have. Raw saves a snapshot only when the file changed.
+# silver. The CSV is the whole history on every download, but the publisher
+# rewrites rows in place: after a missed run the next download catches up with
+# the current state, and the versions rewritten in between are lost. Raw saves a
+# snapshot only when the file changed.
 # Design: docs/design/hjks-outages.md (issue #205).
 #
 # Runs against the dev bucket with the DEV_R2_* secrets, like the OCCTO job. The

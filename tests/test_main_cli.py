@@ -325,7 +325,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
     ),
     "ingest-hjks-outages-bronze-to-silver": (
         [],
-        {"catalog": "dlh_dev"},
+        {"bucket": "jp-power-grid-dev", "catalog": "dlh_dev"},
     ),
     "scrape-hjks-units": (
         [],

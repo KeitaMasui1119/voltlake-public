@@ -1,4 +1,4 @@
-"""What the HJKS raw scrapers share: the session flow, the TLS quirk, the snapshot.
+"""What the HJKS raw layer shares: the session flow, the TLS quirk, the snapshot.
 
 HJKS (発電情報公開システム) is a session web app with CSRF protection. Each CSV
 is what a page posts back when its hidden ``csv`` field is ``csv``:
@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urljoin
 
+import polars as pl
 import requests
 from requests.adapters import HTTPAdapter
 
@@ -171,6 +172,17 @@ class HjksSnapshotResult:
 def _gzip_deterministic(body: bytes) -> bytes:
     """Gzip with no timestamp, so equal content gives equal bytes."""
     return gzip.compress(body, compresslevel=9, mtime=0)
+
+
+def read_raw_snapshot(
+    client: ObjectStorageClient, bucket_name: str, key: str, layout: CsvLayout
+) -> pl.DataFrame:
+    """Read one saved snapshot into the layout's columns plus ``row_hash``."""
+    payload = client.get_object(bucket_name=bucket_name, object_name=key)
+    try:
+        return parse_csv(decode_csv(gzip.decompress(payload)), layout)
+    except (ValueError, OSError) as error:
+        raise ValueError(f"Cannot read s3://{bucket_name}/{key}: {error}") from error
 
 
 def run_snapshot(

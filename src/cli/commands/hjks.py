@@ -86,11 +86,19 @@ def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
 
 
 def _configure_silver(parser: argparse.ArgumentParser) -> None:
+    # The bucket is for the newest raw CSV, which says what is still listed.
+    _add_bucket_arg(parser)
+    add_catalog_arg(parser)
+
+
+def _configure_silver_units(parser: argparse.ArgumentParser) -> None:
     add_catalog_arg(parser)
 
 
 def _handle_silver(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    result = run_bronze_to_silver_hjks_outages(catalog_name=args.catalog)
+    result = run_bronze_to_silver_hjks_outages(
+        ObjectStorageClient(), args.bucket, catalog_name=args.catalog
+    )
     logger.info(
         "HJKS outages bronze-to-silver completed: execution_id=%s, rows=%d",
         result.execution_id,
@@ -186,7 +194,7 @@ COMMANDS: list[CommandSpec] = [
     CommandSpec(
         name="ingest-hjks-units-bronze-to-silver",
         help="Rebuild silver HJKS units from bronze, keeping every version",
-        configure=_configure_silver,
+        configure=_configure_silver_units,
         handler=_handle_silver_units,
     ),
 ]

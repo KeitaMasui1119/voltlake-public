@@ -62,8 +62,14 @@ def _bronze(*rows: dict[str, object]) -> pl.DataFrame:
     return pl.from_dicts(list(rows))
 
 
+def _silver(bronze: pl.DataFrame, *, listed: set[str] | None = None) -> pl.DataFrame:
+    """Silver from ``bronze``, with every row still in the newest CSV by default."""
+    hashes = set(bronze["row_hash"]) if listed is None else listed
+    return build_silver_frame(bronze, latest_snapshot_hashes=hashes)
+
+
 def test_silver_types_and_converts_the_published_values() -> None:
-    frame = build_silver_frame(_bronze(_bronze_row()))
+    frame = _silver(_bronze(_bronze_row()))
 
     record = frame.row(0, named=True)
     assert record["area_name"] == "tokyo"
@@ -77,7 +83,7 @@ def test_silver_types_and_converts_the_published_values() -> None:
 
 
 def test_blank_cells_become_null_and_text_is_trimmed() -> None:
-    frame = build_silver_frame(
+    frame = _silver(
         _bronze(
             _bronze_row(
                 plant_type="",
@@ -100,7 +106,7 @@ def test_blank_cells_become_null_and_text_is_trimmed() -> None:
 
 
 def test_the_same_outage_gets_versions_in_update_order() -> None:
-    frame = build_silver_frame(
+    frame = _silver(
         _bronze(
             _bronze_row(
                 row_hash="late", source_updated_at="2026/12/14 09:00", cause="延長"
@@ -130,7 +136,7 @@ def test_the_same_outage_gets_versions_in_update_order() -> None:
 
 
 def test_a_different_start_time_is_a_different_outage() -> None:
-    frame = build_silver_frame(
+    frame = _silver(
         _bronze(
             _bronze_row(row_hash="a"),
             _bronze_row(row_hash="b", outage_start="2026/12/15 08:00"),
@@ -143,7 +149,7 @@ def test_a_different_start_time_is_a_different_outage() -> None:
 
 def test_two_plants_sharing_a_plant_code_are_different_outages() -> None:
     """Code 45002 is both 奥矢作第一 and 奥矢作第二; each has a 1号機."""
-    frame = build_silver_frame(
+    frame = _silver(
         _bronze(
             _bronze_row(row_hash="first-plant", plant_name="奥矢作第一発電所"),
             _bronze_row(row_hash="second-plant", plant_name="奥矢作第二発電所"),
@@ -157,7 +163,7 @@ def test_two_plants_sharing_a_plant_code_are_different_outages() -> None:
 def test_ties_on_the_update_time_are_broken_by_first_seen_then_hash() -> None:
     earlier = datetime(2026, 12, 12, 8, 0, tzinfo=UTC)
     later = datetime(2026, 12, 13, 8, 0, tzinfo=UTC)
-    frame = build_silver_frame(
+    frame = _silver(
         _bronze(
             _bronze_row(row_hash="z", ingestion_time=earlier),
             _bronze_row(row_hash="a", ingestion_time=later),
@@ -171,7 +177,7 @@ def test_ties_on_the_update_time_are_broken_by_first_seen_then_hash() -> None:
 
 
 def test_a_year_9999_start_is_kept_as_published() -> None:
-    frame = build_silver_frame(
+    frame = _silver(
         _bronze(
             _bronze_row(outage_start="9999/12/27 00:00", recovery_date="9999/12/27")
         )
@@ -200,7 +206,7 @@ def test_a_value_it_cannot_read_fails_the_run(
     overrides: dict[str, object], message: str | None
 ) -> None:
     with pytest.raises((ValueError, pl.exceptions.PolarsError), match=message):
-        build_silver_frame(_bronze(_bronze_row(**overrides)))
+        _silver(_bronze(_bronze_row(**overrides)))
 
 
 def test_no_row_is_dropped_and_the_key_is_unique() -> None:
@@ -209,7 +215,7 @@ def test_no_row_is_dropped_and_the_key_is_unique() -> None:
         for i in range(1, 6)
     ]
 
-    frame = build_silver_frame(_bronze(*rows))
+    frame = _silver(_bronze(*rows))
 
     assert frame.height == 5
     assert frame.select(SILVER_KEY_COLUMNS).n_unique() == 5
@@ -220,7 +226,7 @@ def test_the_silver_schema_lists_exactly_the_columns_the_transform_builds() -> N
     with path.open(encoding="utf-8", newline="") as handle:
         schema = list(csv.DictReader(handle))
     names = [row["name"] for row in schema]
-    frame = build_silver_frame(_bronze(_bronze_row()))
+    frame = _silver(_bronze(_bronze_row()))
 
     # source_data is an audit field: the schema CSV must not declare it, and
     # the transform must still carry it from bronze.
@@ -230,3 +236,38 @@ def test_the_silver_schema_lists_exactly_the_columns_the_transform_builds() -> N
     identifiers = {row["name"] for row in schema if row["is_identifier"] == "TRUE"}
     assert set(SILVER_KEY_COLUMNS) <= identifiers
     assert set(COLUMN_NAMES) - set(names)  # bronze names are renamed, not carried over
+
+
+def test_a_row_the_newest_csv_dropped_is_flagged_but_keeps_its_version() -> None:
+    """The publisher moved the start time: the old row left the CSV, not bronze."""
+    bronze = _bronze(
+        _bronze_row(row_hash="old-start", outage_start="2026/12/15 13:00"),
+        _bronze_row(row_hash="new-start", outage_start="2026/12/15 12:22"),
+    )
+
+    frame = _silver(bronze, listed={"new-start"})
+
+    rows = {row["row_hash"]: row for row in frame.to_dicts()}
+    assert rows["old-start"]["is_in_latest_snapshot"] is False
+    assert rows["new-start"]["is_in_latest_snapshot"] is True
+    # Two start times are still two outages, each with its own latest version.
+    assert [row["version_no"] for row in rows.values()] == [1, 1]
+    assert all(row["is_latest_version"] for row in rows.values())
+
+
+def test_an_older_version_can_still_be_in_the_newest_csv() -> None:
+    """Two works starting together are both published; only one is the latest."""
+    bronze = _bronze(
+        _bronze_row(row_hash="a", cause="作業A"),
+        _bronze_row(row_hash="b", cause="作業B", source_updated_at="2026/12/13 09:00"),
+    )
+
+    frame = _silver(bronze).sort("version_no")
+
+    assert frame["is_latest_version"].to_list() == [False, True]
+    assert frame["is_in_latest_snapshot"].to_list() == [True, True]
+
+
+def test_a_newest_csv_row_missing_from_bronze_fails_the_run() -> None:
+    with pytest.raises(ValueError, match="1 row"):
+        _silver(_bronze(_bronze_row(row_hash="a")), listed={"a", "not-in-bronze"})

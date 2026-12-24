@@ -378,6 +378,45 @@ def list_unprocessed_raw_objects(
     return pending.unique(maintain_order=True).to_list()
 
 
+def newest_processed_raw_object(
+    client: ObjectStorageClient,
+    bucket_name: str,
+    dataset: str,
+    log_key: str = DEFAULT_INGESTION_LOG_KEY,
+) -> str:
+    """Return the newest snapshot of a dataset that bronze has consumed.
+
+    For a dataset whose every snapshot is the whole source, this is the state
+    bronze is up to date with. A newer snapshot still pending is passed over
+    with a warning: it can hold rows bronze does not have yet. Raises
+    NoSnapshotFoundError when nothing has been processed.
+    """
+    ingestion_log = load_ingestion_log(client, bucket_name, log_key=log_key)
+    if ingestion_log.is_empty():
+        raise NoSnapshotFoundError(
+            f"Ingestion log not found or empty: s3://{bucket_name}/{log_key}, "
+            f"so no processed {dataset} snapshot is known"
+        )
+
+    snapshots = ingestion_log.filter(pl.col("dataset") == dataset).sort("ingested_at")
+    processed = snapshots.filter(pl.col("bronze_status").eq_missing("processed"))
+    if processed.is_empty():
+        raise NoSnapshotFoundError(
+            f"No processed {dataset} snapshot in the ingestion log"
+        )
+
+    object_key = processed.item(-1, "file_path")
+    if not isinstance(object_key, str) or not object_key:
+        raise ValueError("Invalid file_path in ingestion log")
+
+    newest_key = snapshots.item(-1, "file_path")
+    if newest_key != object_key:
+        logger.warning(
+            "%s: %s is not in bronze yet; using %s", dataset, newest_key, object_key
+        )
+    return object_key
+
+
 def mark_raw_objects_processed(
     client: ObjectStorageClient,
     bucket_name: str,

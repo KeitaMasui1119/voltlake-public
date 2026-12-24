@@ -4,9 +4,11 @@ HJKS (発電情報公開システム, https://hjks.jepx.or.jp/hjks/) publishes t
 outage list and the unit list. The outage list is every outage ever reported:
 planned and unplanned stops and output reductions, 2001 to now, about 60,000
 rows. A date filter does not narrow it, so each download is the whole history. A
-revision of an outage is a new row with a later 最終更新日時, never an edit of an
-old row, which is why bronze can append only the rows it has not seen and silver
-can keep every version. The unit list (about 520 rows) is read the same way.
+revision of an outage is a row with a later 最終更新日時, and it usually replaces
+the old row: between 2026-12-12 and 12-23 the file gained 481 rows and lost 217.
+Bronze appends the rows it has not seen and never drops one, so silver keeps
+every version a download caught; one rewritten between two downloads is lost.
+The unit list (about 520 rows) is read the same way.
 
 Design and the survey behind it: docs/design/hjks-outages.md (issue #205).
 """

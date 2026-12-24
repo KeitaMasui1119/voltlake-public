@@ -17,3 +17,4 @@ field_id,name,type,is_identifier,required,doc,partition_transform,source_name,co
 16,cause,string,FALSE,FALSE,"Cause, trimmed; may contain line breaks",,停止原因,Blank becomes null
 17,version_no,int,FALSE,TRUE,"1 for the first row of an outage, counted by source_updated_at",,,An outage is plant_code + plant_name + unit_name + outage_start
 18,is_latest_version,boolean,FALSE,TRUE,True for the newest row of an outage,,,"Recomputed on every run, so silver is rebuilt whole"
+19,is_in_latest_snapshot,boolean,FALSE,FALSE,True when the newest CSV loaded into bronze still lists this row,,,"Added 2026-12; optional, since a column added to an existing table cannot be required"
