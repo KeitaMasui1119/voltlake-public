@@ -482,13 +482,15 @@ uv run python src/main.py provision-silver-tables --catalog dlh_dev
 
 HJKS (`https://hjks.jepx.or.jp/hjks/`) publishes every outage and output
 reduction of the power plants, from 2001 on, as one CSV of about 60,000 rows.
-The CSV ignores any search condition, so each download is the whole history; a
-revision of an outage arrives as a new row with a later 最終更新日時 and nothing
-is ever edited or removed. Raw therefore saves a gzipped snapshot only when the
-file changed, bronze (`bronze.hjks_outages`) appends only rows whose content
-hash it has not seen, and silver (`silver.hjks_outages`) keeps **every version**
-of an outage with `version_no` and `is_latest_version`, rebuilt whole on each
-run. Source: 日本卸電力取引所 (JEPX); usage terms at `https://www.jepx.jp/disclaimer/`.
+The CSV ignores any search condition, so each download is the whole history. A
+revision of an outage is a row with a later 最終更新日時, and it usually replaces
+the old row, so a version rewritten between two downloads is lost. Raw saves a
+gzipped snapshot only when the file changed, bronze (`bronze.hjks_outages`)
+appends only rows whose content hash it has not seen, and silver
+(`silver.hjks_outages`) keeps **every version a download caught** with
+`version_no` and `is_latest_version`, rebuilt whole on each run.
+`is_in_latest_snapshot` is true for the rows the newest CSV still lists: filter
+on it for what is published now. Source: 日本卸電力取引所 (JEPX); usage terms at `https://www.jepx.jp/disclaimer/`.
 Design: `docs/design/hjks-outages.md`.
 
 ```bash

@@ -5,7 +5,9 @@ would store the same sixty thousand rows again and again. Bronze keeps the rows
 it has not seen: a row is appended only when its ``row_hash`` (a hash of the
 fifteen published values) is not already in the table. A revision of an outage
 is a row with a new 最終更新日時, so it has a new hash and is appended; nothing
-already in bronze is ever changed or removed.
+already in bronze is ever changed or removed. The CSV is not like that: a
+revision usually replaces the old row there, so bronze also holds rows the
+publisher no longer lists, and never held a version no snapshot caught.
 
 Values stay strings, as in every bronze table; silver gives them types.
 
@@ -14,7 +16,6 @@ Design: docs/design/hjks-outages.md (issue #205).
 
 from __future__ import annotations
 
-import gzip
 import logging
 
 import polars as pl
@@ -29,7 +30,8 @@ from common.raw_ingestion_log import (
 )
 from common.repo_paths import ICEBERG_SCHEMA_ROOT
 from common.storage_client import ObjectStorageClient
-from pipeline.hjks.hjks_common import OUTAGES_LAYOUT, CsvLayout, decode_csv, parse_csv
+from pipeline.hjks.hjks_common import OUTAGES_LAYOUT, CsvLayout
+from pipeline.hjks.hjks_raw_common import read_raw_snapshot
 from pipeline.hjks.source_to_raw_hjks_outages import DATASET_NAME
 
 logger = logging.getLogger(__name__)
@@ -83,16 +85,6 @@ class _KnownHashes:
         self._at = self._snapshot_id(table)
 
 
-def _read_snapshot(
-    client: ObjectStorageClient, bucket_name: str, key: str, layout: CsvLayout
-) -> pl.DataFrame:
-    payload = client.get_object(bucket_name=bucket_name, object_name=key)
-    try:
-        return parse_csv(decode_csv(gzip.decompress(payload)), layout)
-    except (ValueError, OSError) as error:
-        raise ValueError(f"Cannot read s3://{bucket_name}/{key}: {error}") from error
-
-
 def run_raw_to_bronze_hjks(
     client: ObjectStorageClient,
     bucket_name: str,
@@ -129,7 +121,7 @@ def run_raw_to_bronze_hjks(
     done: list[str] = []
     try:
         for key in object_keys:
-            snapshot = _read_snapshot(client, bucket_name, key, layout)
+            snapshot = read_raw_snapshot(client, bucket_name, key, layout)
 
             def ingest(
                 table: Table, key: str = key, snapshot: pl.DataFrame = snapshot
