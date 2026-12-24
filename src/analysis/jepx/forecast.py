@@ -7,7 +7,7 @@ level features stop at T, so nothing after T reaches a forecast.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -24,6 +24,8 @@ HORIZONS = range(1, 8)
 # The oldest price a sample needs: 35 days before its origin.
 HISTORY_DAYS = 34
 PRICE_FLOOR = 0.01
+# The last columns of ``Samples.features`` are prices, from _price_features().
+PRICE_FEATURE_COUNT = 8
 METHODS = ("naive", "avg4w", "persistence", "model")
 MODEL_PARAMS: Mapping[str, Any] = {
     "loss": "absolute_error",
@@ -180,6 +182,19 @@ def _predict_year(
     )
 
 
+def scored_years(
+    grid: PriceGrid, first_test_year: int
+) -> Iterator[tuple[int, int, int]]:
+    """Each fiscal year to score, with the indexes of its first and last day."""
+    index = {day: i for i, day in enumerate(grid.days)}
+    last = grid.days[-1]
+    for year in range(first_test_year, last_complete_fiscal_year(last) + 2):
+        start = date(year, 4, 1)
+        if start > last:
+            break
+        yield year, index[start], index[min(date(year + 1, 3, 31), last)]
+
+
 def backtest(
     grid: PriceGrid,
     first_test_year: int = 2023,
@@ -187,20 +202,11 @@ def backtest(
     params: Mapping[str, Any] | None = None,
 ) -> pl.DataFrame:
     """Each fiscal year from ``first_test_year``, trained only on what precedes it."""
-    index = {day: i for i, day in enumerate(grid.days)}
-    last = grid.days[-1]
+    train_origin = grid.days.index(train_start)
     frames = []
-    for year in range(first_test_year, last_complete_fiscal_year(last) + 2):
-        start = date(year, 4, 1)
-        if start > last:
-            break
-        end = min(date(year + 1, 3, 31), last)
+    for year, start, end in scored_years(grid, first_test_year):
         frame = _predict_year(
-            grid,
-            index[train_start],
-            index[start],
-            index[end],
-            {**MODEL_PARAMS, **(params or {})},
+            grid, train_origin, start, end, {**MODEL_PARAMS, **(params or {})}
         )
         frames.append(frame.with_columns(pl.lit(year).alias("fy")))
     if not frames:
@@ -208,10 +214,12 @@ def backtest(
     return pl.concat(frames)
 
 
-def error_table(predictions: pl.DataFrame, by: str) -> pl.DataFrame:
+def error_table(
+    predictions: pl.DataFrame, by: str | list[str], methods: Sequence[str] = METHODS
+) -> pl.DataFrame:
     """Mean and median absolute error of every method, in yen per kWh."""
-    errors = [(pl.col(name) - pl.col("actual")).abs() for name in METHODS]
-    pairs = list(zip(METHODS, errors, strict=True))
+    errors = [(pl.col(name) - pl.col("actual")).abs() for name in methods]
+    pairs = list(zip(methods, errors, strict=True))
     return (
         predictions.group_by(by)
         .agg(
