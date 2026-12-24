@@ -27,6 +27,7 @@ PYTHONPATH=src uv run streamlit run src/dashboard/app.py
 # JEPX analysis (read-only; not a src/main.py command, so no catalog backup)
 PYTHONPATH=src uv run python -m analysis.jepx report --until 2026-12-05   # after `... export`; docs/analysis/jepx/
 PYTHONPATH=src uv run --env-file .env python -m analysis.jepx export-supply && PYTHONPATH=src uv run python -m analysis.jepx drivers --until 2026-12-05   # stage 3: price vs area supply and demand; `export-weather` (Open-Meteo, CC BY 4.0) adds stage 3b
+PYTHONPATH=src uv run python -m analysis.jepx export-weather-leads --until 2026-12-05 && PYTHONPATH=src uv run python -m analysis.jepx forecast-weather --until 2026-12-05   # stage 4b: week-ahead forecast with weather forecasts; the download is slow and resumes where it stopped
 ```
 
 ## Git Workflow

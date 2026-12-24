@@ -13,18 +13,21 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from analysis.jepx.drivers_report import DEFAULT_SPLIT, run_drivers
+from analysis.jepx.forecast_weather import run_forecast_weather
 from analysis.jepx.load import export_prices, export_supply, read_prices, read_supply
 from analysis.jepx.report import run_report
 from analysis.jepx.weather import (
     export_weather,
     read_weather,
 )
+from analysis.jepx.weather_leads import FIRST_DAY, export_weather_leads
 from cli.defaults import default_catalog
 from common.repo_paths import REPO_ROOT
 
 DEFAULT_DATA = REPO_ROOT / "data" / "analysis" / "jepx" / "area_spread.parquet"
 DEFAULT_SUPPLY = REPO_ROOT / "data" / "analysis" / "jepx" / "area_supply_demand.parquet"
 DEFAULT_WEATHER = REPO_ROOT / "data" / "analysis" / "jepx" / "weather.parquet"
+DEFAULT_LEADS = REPO_ROOT / "data" / "analysis" / "jepx" / "weather_leads.parquet"
 DEFAULT_OUT = REPO_ROOT / "docs" / "analysis" / "jepx" / "img"
 
 
@@ -53,6 +56,21 @@ def _parser() -> argparse.ArgumentParser:
         type=date.fromisoformat,
         help="last day (default: 7 days ago; the archive lags a few days)",
     )
+    leads = commands.add_parser(
+        "export-weather-leads",
+        help="forecasts issued 2 to 7 days ahead, from Open-Meteo.com (CC BY 4.0)",
+    )
+    leads.add_argument("--leads", type=Path, default=DEFAULT_LEADS)
+    leads.add_argument(
+        "--from", dest="start", type=date.fromisoformat, default=FIRST_DAY
+    )
+    leads.add_argument("--until", type=date.fromisoformat, required=True)
+    ahead = commands.add_parser(
+        "forecast-weather", help="stage 4b: the week ahead with weather forecasts"
+    )
+    ahead.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    ahead.add_argument("--leads", type=Path, default=DEFAULT_LEADS)
+    ahead.add_argument("--until", type=date.fromisoformat, help="last delivery day")
     drivers = commands.add_parser("drivers", help="stage 3: what moves the price")
     drivers.add_argument("--data", type=Path, default=DEFAULT_DATA)
     drivers.add_argument("--supply", type=Path, default=DEFAULT_SUPPLY)
@@ -78,6 +96,16 @@ def main(argv: Sequence[str] | None = None) -> None:
         until = args.until or date.today() - timedelta(days=7)
         rows = export_weather(args.weather, start, until)
         print(f"wrote {rows} rows to {args.weather}")
+        return
+    if args.command == "export-weather-leads":
+        rows = export_weather_leads(
+            args.leads, args.leads.with_suffix(""), args.start, args.until
+        )
+        print(f"wrote {rows} rows to {args.leads}")
+        return
+    if args.command == "forecast-weather":
+        prices = read_prices(args.data, args.until)
+        print(run_forecast_weather(prices, read_weather(args.leads)))
         return
     if args.command == "drivers":
         print(
