@@ -34,7 +34,12 @@ import polars as pl
 import requests
 from requests.adapters import HTTPAdapter
 
-from common.http_scraper import BaseHttpScraper, RequestSpec, reject_html_body
+from common.http_scraper import (
+    BaseHttpScraper,
+    RequestSpec,
+    RetryPolicy,
+    reject_html_body,
+)
 from common.raw_ingestion_log import append_ingestion_log_entry
 from common.storage_client import ObjectStorageClient
 from common.timezones import JST
@@ -44,6 +49,10 @@ from pipeline.hjks.hjks_common import CsvLayout, decode_csv, parse_csv
 logger = logging.getLogger(__name__)
 
 HOST_URL = "https://hjks.jepx.or.jp/"
+
+# The site refused (403) a second download 25 seconds after the first, and one
+# 2 seconds after a 500; 60 seconds apart has worked. So: 60, then 120.
+RETRY_POLICY = RetryPolicy(base_delay_seconds=60.0)
 
 _CSRF_PATTERN = re.compile(r'name="_csrf"\s+value="([^"]+)"')
 _ACTION_PATTERN = re.compile(r'<form[^>]*\baction="([^"]+)"')
@@ -117,13 +126,40 @@ class HjksCsvScraper(BaseHttpScraper):
         self.target = target
         self._form: tuple[str, str] | None = None
         super().__init__(
-            timeout_seconds=timeout_seconds, session=session or _new_session()
+            timeout_seconds=timeout_seconds,
+            session=session or _new_session(),
+            retry_policy=RETRY_POLICY,
+        )
+
+    def fetch_response(self, target_at: datetime) -> requests.Response:
+        """Download the CSV; a retry starts over from the page.
+
+        The token and session of a failed download may no longer be accepted, so
+        the base class's retry, which repeats the POST alone, is not enough.
+        """
+        response = self.send_with_retry(lambda: self._download_once(target_at))
+        response.raise_for_status()
+        return response
+
+    def _download_once(self, target_at: datetime) -> requests.Response:
+        """Page, then CSV, in a new site session. The page's own error if it fails."""
+        self.session.cookies.clear()
+        try:
+            self.prepare(target_at)
+        except requests.HTTPError as error:
+            if error.response is None:
+                raise
+            return error.response
+        spec = self.build_request(target_at)
+        return self.session.request(
+            method=spec.method,
+            url=spec.url,
+            data=spec.data,
+            timeout=self.timeout_seconds,
         )
 
     def prepare(self, target_at: datetime) -> None:
-        response = self.send_with_retry(
-            lambda: self.session.get(self.target.page_url, timeout=self.timeout_seconds)
-        )
+        response = self.session.get(self.target.page_url, timeout=self.timeout_seconds)
         response.raise_for_status()
         self._form = parse_download_form(response.text, page_url=response.url)
 

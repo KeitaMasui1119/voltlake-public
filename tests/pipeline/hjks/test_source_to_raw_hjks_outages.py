@@ -14,8 +14,10 @@ from typing import cast
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 from _storage_doubles import SingleWriterConditionalPut
 
+from common import http_scraper
 from common.http_scraper import UnexpectedHtmlResponseError
 from common.storage_client import ObjectStorageClient
 from pipeline.hjks.hjks_common import ENCODING, SOURCE_COLUMNS
@@ -106,6 +108,114 @@ def test_scrape_posts_csv_and_the_csrf_token_to_the_form_action() -> None:
     assert request["data"] == {"csv": "csv", "_csrf": "token-1"}
     assert scraped.body == CSV_BYTES
     assert scraped.file_name.startswith("hjks_outages_")
+
+
+class SessionSite:
+    """HJKS as a retry meets it: each page load opens a session with its own form.
+
+    ``answers`` are the statuses of the CSV requests in turn, or an exception.
+    """
+
+    def __init__(self, *answers: int | Exception) -> None:
+        self._answers = iter(answers)
+        self.posted: list[tuple[str, str]] = []
+        self.page_loads = 0
+        self.session = MagicMock()
+        self.session.get.side_effect = self._page
+        self.session.request.side_effect = self._csv
+
+    def _page(self, url: str, **_: object) -> requests.Response:
+        self.page_loads += 1
+        html = PAGE_HTML.replace("token-1", f"token-{self.page_loads}").replace(
+            "ABC123", f"S{self.page_loads}"
+        )
+        return _response(200, html.encode(), OUTAGES_URL)
+
+    def _csv(self, **request: object) -> requests.Response:
+        data = cast(dict[str, str], request["data"])
+        self.posted.append((str(request["url"]).split("=")[-1], data["_csrf"]))
+        answer = next(self._answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return _response(answer, CSV_BYTES if answer == 200 else b"", OUTAGES_URL)
+
+
+def _response(status: int, body: bytes, url: str) -> requests.Response:
+    response = requests.Response()
+    response.status_code = status
+    response._content = body
+    response.encoding = "utf-8"
+    response.url = url
+    return response
+
+
+@pytest.fixture
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    recorded: list[float] = []
+    monkeypatch.setattr(http_scraper.time, "sleep", recorded.append)
+    return recorded
+
+
+@pytest.mark.parametrize(
+    "failure", [500, 503, requests.Timeout("slow"), requests.ConnectionError("cut")]
+)
+def test_a_failed_download_starts_over_from_the_page_after_a_minute(
+    sleeps: list[float], failure: int | Exception
+) -> None:
+    """2026-12-21: a 500, then the same form again 2.2 seconds later got a 403."""
+    site = SessionSite(failure, 200)
+
+    scraped = HjksOutagesScraper(session=site.session).scrape()
+
+    assert scraped.body == CSV_BYTES
+    assert site.posted == [("S1", "token-1"), ("S2", "token-2")]
+    assert site.session.cookies.clear.call_count == 2
+    assert len(sleeps) == 1
+    assert sleeps[0] >= 60
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        _response(502, b"", OUTAGES_URL),
+        requests.Timeout("slow"),
+        requests.ConnectionError("cut"),
+    ],
+    ids=["502", "timeout", "connection"],
+)
+def test_a_page_that_fails_to_load_is_tried_again(
+    sleeps: list[float], failure: requests.Response | Exception
+) -> None:
+    site = SessionSite(200)
+    site.session.get.side_effect = [
+        failure,
+        _response(200, PAGE_HTML.encode(), OUTAGES_URL),
+    ]
+
+    assert HjksOutagesScraper(session=site.session).scrape().body == CSV_BYTES
+    assert len(sleeps) == 1
+
+
+def test_a_refused_download_is_not_repeated(sleeps: list[float]) -> None:
+    site = SessionSite(403)
+
+    with pytest.raises(requests.HTTPError, match="403"):
+        HjksOutagesScraper(session=site.session).scrape()
+
+    assert len(site.posted) == 1
+    assert sleeps == []
+
+
+def test_the_last_error_is_raised_when_the_attempts_run_out(
+    sleeps: list[float],
+) -> None:
+    site = SessionSite(500, 500, 500)
+
+    with pytest.raises(requests.HTTPError, match="500"):
+        HjksOutagesScraper(session=site.session).scrape()
+
+    assert site.page_loads == 3
+    assert len(sleeps) == 2
 
 
 def test_scrape_rejects_an_html_page_in_place_of_the_csv() -> None:
