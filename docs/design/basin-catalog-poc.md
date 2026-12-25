@@ -87,7 +87,7 @@ PYTHONPATH=src uv run --env-file .env python tools/basin_poc.py register-test
 set -a && . ./.env && set +a && AWS_ACCESS_KEY_ID=$BASIN_POC_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$BASIN_POC_S3_SECRET_ACCESS_KEY VOLTLAKE_CATALOG=dlh_basin_poc uv run python src/main.py ingest-power-usage-hokkaido-raw-to-bronze --object-key <key> --target-date 2026-11-01
 ```
 
-## 結果(2026-12-21〜22 実施。7 は 12/25 時点の途中経過、4 は後日)
+## 結果(2026-12-21〜22 実施。7 は 12/25 に確認、4 は後日)
 
 | # | 確認項目 | 結果 | メモ |
 | --- | --- | --- | --- |
@@ -97,7 +97,7 @@ set -a && . ./.env && set +a && AWS_ACCESS_KEY_ID=$BASIN_POC_S3_ACCESS_KEY_ID AW
 | 4 | 費用(1 週間のカタログ操作) | 未(12/28 以降に確認) | 12/25 の追加試験の操作も数に入る |
 | 5 | register_table | 不合格 | `InvalidLocation`: metadata が `s3://<bucket>/__r2_data_catalog` の外にあると登録できない。本番の 88 テーブルはそのままでは登録できず、本移行は書き直す方式になる |
 | 6 | パス直読み | 合格 | `iceberg_scan` に PyIceberg の `table.location()` を渡し、版の推測(`unsafe_enable_version_guessing`)で gzip の metadata も読めた |
-| 7 | サービス側の保守 | 圧縮は合格、期限切れは未実行(12/25 時点) | 12/22 にカタログ全体(30 日・100 件)と daily_summary(2 日・5 件)の期限切れ、daily_summary の圧縮(64 MB)を有効化。表単位の期限切れはカタログ全体を先に有効にしないと 40013 で拒否される。12/25 の状況は下の「自動保守の途中経過」 |
+| 7 | サービス側の保守 | 合格(12/25) | 圧縮は 12/22 に、期限切れは 12/25 13:25 に動き、daily_summary のスナップショットは 32 個から設定どおりの 5 個に減った。12/22 に wrangler で入れた daily_summary の期限切れ(2 日・5 件)は効いておらず、12/25 に API で入れ直した。表単位の期限切れはカタログ全体を先に有効にしないと 40013 で拒否される。詳しくは下の「自動保守の結果」 |
 
 1 コミットの秒数(取り込み 1 日 = 3 コミット): 手元 約 4 秒(1 日 11〜14 秒、1 回だけ 35 秒) / Actions 約 6 秒(1 日 17〜21 秒)。同時 append の平均は手元 3.9〜4.4 秒、Actions 9.3〜11.5 秒(競合の再試行込み)。SQLite のときの値は測っていない。
 
@@ -108,7 +108,7 @@ set -a && . ./.env && set +a && AWS_ACCESS_KEY_ID=$BASIN_POC_S3_ACCESS_KEY_ID AW
 - **3 テーブルへの書き込みは非原子的:** 11/11 は daily_summary と hourly を書いたところで手元のネットワークが切れ、interval5 の 11/11 だけが欠けた(interval5 は 29 行)。再実行は daily_summary を見て「取り込み済み」と判断するので、欠けは埋まらない。本番の SQLite でも同じ作り。
 - **手元のネットワーク:** 取り込み中に接続・DNS のタイムアウトが 2 回出た(3 秒で打ち切り)。どちらも再実行で続けられた。
 - **GitHub シークレット:** 最初の Actions 実行は、`BASIN_POC_URI` に S3 の URL が入っていて `Missing x-amz-content-sha256` で失敗した。`.env` の値で登録し直して解決。
-- **検証バケットに残したもの:** register_table を試したテーブルのファイルが `s3://voltlake-basin-poc/register_test/` に残っている。12/25 の追加試験の表(名前空間 `dbt_poc` の 37 表と `bronze.basin_poc_partition_delete`)も残した。片付けのときにバケットごと消える。
+- **検証バケットに残したもの:** register_table を試したテーブルのファイルが `s3://voltlake-basin-poc/register_test/` に残っている。12/25 の追加試験の表(名前空間 `dbt_poc` の 37 表と `bronze.basin_poc_partition_delete`)も残した。daily_summary には、期限切れを確かめるために書いた 1 行(`source_data` が `maintenance-check-2026-12-25`)があり、いまは 31 行。片付けのときにバケットごと消える。
 
 ## 追加試験(2026-12-25):DuckDB と dbt からの書き込み
 
@@ -164,13 +164,30 @@ dbt v1 では、さらに次のことを確かめた。
 
 pre-hook の DELETE とモデルの INSERT は 1 回のコミットになり、結果が 0 件の期間も正しく空になる。初回、再実行、列の追加(エラーで止まる)、結果 0 件、`--full-refresh`(普通の増分更新になる)、競合と `dbt retry` を試し、どれも期待どおりだった。取得の失敗で入力が空のときも消えるので、上流の成功を確かめてから動かす。
 
-### 自動保守の途中経過(確認項目 7、2026-12-25 10:35 JST 時点)
+### 自動保守の結果(確認項目 7、2026-12-25 13:30 JST 時点)
 
-- **圧縮は動いた。** 書き込みの約 1 時間後にまとまる。設定したのは daily_summary だけだが、ほかの表でも動いた。
-  - まとまったのは、1 つのパーティションに 6 個以上のファイルがあるところだけだった。4 個以下のパーティションは、8 時間以上たってもそのまま(5 個の例はない)。表全体で 25 ファイルあっても、1 パーティション 4 個までなら動かなかった。
-  - 前後を比べた 4 表は、全行が一致し、PyIceberg と DuckDB の結果も同じだった。このうち 2 表では、DuckDB が書いた位置削除も反映され、0 件になった。
-  - まとまらなかったパーティションでは、位置削除も残る。
-- **スナップショットの期限切れは、まだ動いていない。** daily_summary の設定は 2 日・5 件だが、12/21〜22 に作られた 31 個がすべて残っている。原因は分かっていない。このまま動かなければ、本移行の後も `iceberg-maintenance.yml` の期限切れを残す(`basin-catalog-migration.md` の P6)。
+**圧縮は動いた。**
+
+- カタログ全体で有効になっていて(目標 128 MB)、daily_summary だけ目標を 64 MB にしている。試験中に書いた表では、書き込みの約 1 時間後にまとまった。
+- まとまったのは、1 つのパーティションに 6 個以上のファイルがあるところだけだった。4 個以下のパーティションは、8 時間以上たってもそのまま(5 個の例はない)。表全体で 25 ファイルあっても、1 パーティション 4 個までなら動かなかった。
+- 前後を比べた 4 表は、全行が一致し、PyIceberg と DuckDB の結果も同じだった。このうち 2 表では、DuckDB が書いた位置削除も反映され、0 件になった。
+- まとまらなかったパーティションでは、位置削除も残る。
+
+**スナップショットの期限切れも、正しく設定すれば動いた。** daily_summary で次の順に確かめた。
+
+| 時刻(12/25) | したこと・起きたこと | スナップショット |
+| --- | --- | --- |
+| 10:45 | API で 2 日・5 件に設定 | 31 |
+| 11:25 | 保守の予定時刻。動かず、次の予定が 13:25 に延びた | 31 |
+| 11:27 | 1 行を追記 | 32 |
+| 13:25 | 保守が動き、27 個が消えた | 5 |
+
+消えた後も、元の 30 行は全列が前と一致し、DuckDB の行数も PyIceberg と同じだった。
+
+- **wrangler の表単位の設定は効かない。** `basin catalog snapshot-expiration enable <bucket> <namespace> <table>` は、期間と件数を `older_than_days` / `retain_last` という名前で送る。API が読むのは `max_snapshot_age` / `min_snapshots_to_keep` で、違う名前は黙って捨てる。wrangler は成功と表示するが、実際に効いているのはカタログ全体の 30 日・100 件のままだった。12/22 に使った 4.176.1 も、12/25 時点で最新の 4.177.0 も同じ。カタログ全体の設定は正しい名前で送る。
+- **表単位の期限切れは API で設定し、読み返して確かめる。** Cloudflare API の `POST /accounts/<account>/r2-catalog/<bucket>/namespaces/<namespace>/tables/<table>/maintenance-configs` に `{"snapshot_expiration": {"state": "enabled", "max_snapshot_age": "2d", "min_snapshots_to_keep": 5}}` を送る。同じ URL の GET で設定を、`…/maintenance-runs` の GET で実行履歴を読める。
+- **新しい書き込みのない表では、保守は動かないと見られる。** 予定時刻が来ても実行されず、次の予定が 1〜2 時間先に延びる。daily_summary には消せるスナップショットが 26 個あったのに、書き込むまで動かなかった。Cloudflare の文書には書かれていない動きで、期限切れで確かめたのはこの 1 表だけ。毎日書く表なら支障はない見込み。
+- **古いデータファイルが消えるかは、まだ分からない。** 残った 5 個のスナップショットが、圧縮前のファイルも含めて 32 個すべてを参照しているので、消してよいファイルがなかった。マニフェストリストは 5 個に減ったが、metadata.json は 34 個すべて残っている。
 
 ### 決定(2026-12-25 Keita)
 
@@ -179,7 +196,7 @@ pre-hook の DELETE とモデルの INSERT は 1 回のコミットになり、�
 
 ### まだ確かめていないこと
 
-- スナップショットの期限切れが動くかどうかと、動いていない原因(確認項目 7 の残り)。ダッシュボードの Maintenance タブはまだ見ていない。
+- 期限切れで参照されなくなったデータファイルを、Basin が消すかどうか。文書には消すとある。消えなくても、今の `find_orphan_data_files()` を残せば片付けられる(`basin-catalog-migration.md` の P6)。
 - 費用(確認項目 4、12/28 以降)。
 - GitHub Actions からの dbt の実行と、手元との同時書き込み。12/25 の競合は、すべて手元の中で起こした。
 - コミットの応答が途切れたときの復旧。
