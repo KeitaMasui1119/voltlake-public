@@ -36,7 +36,7 @@
 (source から最後の layer までの流れ。実態に合わせて直す。実線の矢印は hop、点線の矢印は起動(trigger と orchestrator)。gold が無ければ silver までにする)
 
 ```mermaid
-flowchart LR
+flowchart TB
   SRC["source<br/>(URL)"] -->|"source to raw<br/>(方式)"| RAW["raw<br/>(prefix / 形式)"]
   RAW -->|"raw to bronze<br/>(方式)"| BRZ["bronze<br/>(テーブル)"]
   BRZ -->|"bronze to silver<br/>(方式)"| SLV["silver<br/>(テーブル)"]

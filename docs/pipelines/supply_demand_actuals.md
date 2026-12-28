@@ -20,7 +20,7 @@
 ## 2. 処理フロー図
 
 ```mermaid
-flowchart LR
+flowchart TB
   SRC["各社のサイト<br/>年次 CSV<br/>(その年の全時刻)"] -->|"scrape-supply-demand-actuals-&lt;company&gt;<br/>HTML なら保存しない<br/>sha256 が同じならスキップ"| RAW["Raw<br/>raw/supply_demand_actuals/&lt;company&gt;/year=YYYY/"]
   RAW -->|"ingest-supply-demand-actuals-raw-to-bronze-&lt;company&gt;<br/>対象日の行だけ抜き出して append"| BRZ["Bronze<br/>bronze.supply_demand_actuals_&lt;company&gt;"]
   BRZ -->|"ingest-supply-demand-actuals-bronze-to-silver-&lt;company&gt;<br/>型付け → 区間置換"| SLV["Silver<br/>silver.supply_demand_actuals_&lt;company&gt;"]

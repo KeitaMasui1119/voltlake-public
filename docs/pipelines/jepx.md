@@ -15,7 +15,7 @@
 ## 2. 処理フロー図
 
 ```mermaid
-flowchart LR
+flowchart TB
   SRC["source<br/>JEPX _download.php<br/>spot_summary_FY.csv"] -->|"source to raw<br/>sha256 が同じならスキップ"| RAW["raw<br/>raw/jepx/spot_price/"]
   RAW -->|"raw to bronze<br/>cp932 → Polars → append"| BRZ["bronze<br/>jepx_spot_price"]
   BRZ -->|"bronze to silver<br/>DuckDB → 区間置換"| SLV["silver<br/>jepx_spot_price_base / _block / _area"]

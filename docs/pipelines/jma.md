@@ -18,7 +18,7 @@
 ## 2. 処理フロー図
 
 ```mermaid
-flowchart LR
+flowchart TB
   JSON["source<br/>予報 JSON<br/>10 官署"] -->|"source to raw(JSON)<br/>Worker が直接保存"| RAWJ["raw<br/>raw/jma/forecast/"]
   XML["source<br/>防災情報 XML<br/>長期フィード 約 7 日分"] -->|"source to raw(XML)<br/>未保存の報だけ保存"| RAWX["raw<br/>raw/jma/forecast_xml/"]
   RAWJ -->|"raw to bronze<br/>縦持ちの文字列行に変換"| BRZ["bronze<br/>jma_forecast"]
