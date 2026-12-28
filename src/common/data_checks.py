@@ -148,7 +148,7 @@ def _check_row_count(
             CHECK_ROW_COUNT, STATUS_FAIL, f"{want}でない日: {_name_days(wrong)}"
         )
     return QualityCheckResult(
-        CHECK_ROW_COUNT, STATUS_PASS, f"{days[0]}..{days[-1]} の全日が{want}"
+        CHECK_ROW_COUNT, STATUS_PASS, f"{days[0]}..{days[-1]} の全日で{want}"
     )
 
 

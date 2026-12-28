@@ -510,6 +510,10 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "max_age_days": 3,
         },
     ),
+    "check-silver": (
+        [],
+        {"catalog": "dlh_dev", "dataset": None, "area": None, "days": 7},
+    ),
     "backfill-jepx": (
         ["--from-fiscal-year", "2005"],
         {

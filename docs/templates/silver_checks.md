@@ -14,7 +14,7 @@ uv run python src/main.py check-silver --dataset power_usage --area tokyo
 
 ```
 silver.power_usage_tokyo_hourly
-  OK   件数: 2026-12-18..2026-12-27 の全日が1 日 24 行
+  OK   件数: 2026-12-18..2026-12-27 の全日で1 日 24 行
   OK   主キーの一意性: target_date × hour_of_day に重複なし
   OK   必須列の NULL: actual_demand に空なし
   OK   鮮度: 値のある最新日 2026-12-27(1 日前、上限 3 日)
