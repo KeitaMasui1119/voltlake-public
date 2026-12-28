@@ -136,7 +136,7 @@ gold のチェックが無いので、silver の行数検証が、取り込み�
 
 - WSL と CI の両方がカタログ DB を書く。同じ時間帯に手動実行すると衝突する。実行前の復元と、実行後の書き戻しで防いでいるが、手動実行を避ける時間帯の運用に頼っている
 - silver に検証で落ちた行を隔離する仕組みは無く、落ちた行の件数がログに出るだけ。内容を後から調べることはできない
-- silver を日単位のパーティションで区間置換するため、古い snapshot のデータファイルがストレージに残る。orphan ファイルの削除と、bronze の snapshot の保持方針は未決 → #156
+- silver を日単位のパーティションで区間置換するため、古い snapshot のデータファイルが残る。毎週日曜の `iceberg-maintenance.yml` が、期限を過ぎた snapshot(bronze は 30 日、silver は 7 日)と、使われなくなったデータファイルを消す(`docs/design/iceberg-maintenance.md`)
 - 過去分の一括取得は、定期実行の設計では範囲外としている。必要なときは `workflow_dispatch` の日付入力か、手元から実行する
 - prd は未構築。prd に上げるときは、raw のスナップショットを R2 の Bucket Lock で守る予定で、固定キーを書き換えない設計にしている → #161
 
@@ -144,4 +144,4 @@ gold のチェックが無いので、silver の行数検証が、取り込み�
 
 - **設計書**: `docs/design/occto-scheduled-pipeline.md`、`docs/design/occto-unit-generation.md`
 - **アーキテクチャ文書**: `docs/architecture/pl_jepx_spot_price_design.md`、`docs/architecture/replay_strategy.md`
-- **Issue**: #156、#161
+- **Issue**: #161
