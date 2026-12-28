@@ -12,6 +12,7 @@ from orchestration import pl_power_usage as pipeline
 from pipeline.power_usage.raw_to_bronze_power_usage import PowerUsageRangeResult
 
 TABLES = ("daily_summary", "hourly", "interval5")
+SLOTS = {"hourly": 24, "interval5": 288}
 
 
 class _Scraper:
@@ -67,6 +68,7 @@ def steps(monkeypatch) -> SimpleNamespace:
         raw_skipped=False,
         bronze_error=None,
         missing={},
+        demand={},
     )
     monkeypatch.setattr(pipeline, "ObjectStorageClient", lambda: "client")
     monkeypatch.setattr(pipeline, "PowerUsageScraper", lambda _config: state.scraper)
@@ -96,6 +98,14 @@ def steps(monkeypatch) -> SimpleNamespace:
             written_dates={
                 t: _days(kw["from_date"], kw["to_date"]) - state.missing.get(t, set())
                 for t in TABLES
+            },
+            demand_counts={
+                t: {
+                    day: state.demand.get((t, day), slots)
+                    for day in _days(kw["from_date"], kw["to_date"])
+                    - state.missing.get(t, set())
+                }
+                for t, slots in SLOTS.items()
             },
         )
 
@@ -217,6 +227,40 @@ def test_a_day_missing_from_one_table_fails_the_silver_step(steps) -> None:
     assert results[-1].status == "failed"
     assert f"no rows reached silver.{TABLES[1]} for 2026-12-02" in results[-1].detail
     assert f"silver.{TABLES[0]} for" not in results[-1].detail
+
+
+@pytest.mark.parametrize("table", ["hourly", "interval5"])
+def test_a_day_without_any_demand_value_fails_the_silver_step(steps, table) -> None:
+    """Its rows are all there: the unpivot writes blank slots too."""
+    steps.demand = {(table, date(2026, 12, 2)): 0}
+
+    results = pipeline.run_power_usage_orchestrated_pipeline(
+        **_kwargs(to_date=date(2026, 12, 3))
+    )
+
+    assert results[-1].status == "failed"
+    assert f"no demand value in silver.{table} for 2026-12-02" in results[-1].detail
+    assert "for 2026-12-01" not in results[-1].detail
+
+
+def test_a_partly_blank_day_is_reported_but_does_not_fail(steps) -> None:
+    steps.demand = {("interval5", date(2026, 12, 1)): 287}
+
+    results = pipeline.run_power_usage_orchestrated_pipeline(**_kwargs())
+
+    assert results[-1].status == "success"
+    assert "silver.interval5 for 2026-12-01 (287 of 288)" in results[-1].detail
+
+
+def test_a_blank_day_outside_the_download_does_not_fail(steps) -> None:
+    """A wide rebuild may pass over old days this run did not fetch."""
+    steps.demand = {("hourly", date(2026, 11, 20)): 0}
+
+    results = pipeline.run_power_usage_orchestrated_pipeline(
+        **_kwargs(silver_from_date=date(2026, 11, 1), silver_to_date=date(2026, 12, 1))
+    )
+
+    assert results[-1].status == "success"
 
 
 def test_all_dates_rebuilds_every_date(steps, run_log) -> None:

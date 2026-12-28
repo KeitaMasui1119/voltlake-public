@@ -138,7 +138,8 @@ ZIP に目的の日が無ければ失敗する。
 | --- | --- | --- | --- |
 | 件数(日ごと) | bronze to silver | この run で対象にした日が、3 テーブルすべてに 1 行以上届いている(`verify_dates_reached_silver`)。ほかの日は書き込む。1 日の行数は UNPIVOT で決まる(24 行と 288 行)ので、数えていない | run が失敗する |
 | 主キーの一意性 | bronze to silver | 書き込む前にキー重複を調べ、あれば書かない(`ensure_unique_keys`) | run が失敗する |
-| 必須列の NULL | bronze to silver | **なし**(未整備)。需要の値が空でも、行はそのまま書き込まれる | 気づけない |
+| 必須列の NULL | bronze to silver | この run で対象にした日のうち、`hourly` か `interval5` で需要の実績が 1 日まるごと空(NULL か 0)の日があれば失敗。空の日も書き込む | run が失敗する |
+| 必須列の NULL(一部) | bronze to silver | 需要の実績が一部のコマだけ空の日は、埋まっているコマの数を実行の記録に残す。普段から空が無いことを確かめたのは東京・中国・関西の 1 日分(2026-12-27)だけなので、失敗にはしない | warn のみ |
 | 鮮度 | source to raw | Worker の鮮度チェック(毎日 18:20 JST)。定期実行の 6 社それぞれで、D-1 と D-2 の manifest がどちらも無い。silver の鮮度は調べていない | Slack に通知 |
 | HTML の検知 | source to raw | 取得した本文が HTML なら、保存せずに止める(`reject_html_body`) | run が失敗する |
 | 形式の変化 | raw to bronze | 読めないファイルは `SKIPPED` にせず失敗にする。`SKIPPED` になるのは「未処理のスナップショットが無い」ときだけ | run が失敗する |
