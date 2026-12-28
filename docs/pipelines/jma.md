@@ -102,19 +102,37 @@ orchestrator の `run-jma-orchestrator` は、source to raw(JSON)から bronze t
 - **Worker の変更**: `infra/cloudflare/jma-dispatch/` の変更(`.md` を除く)が main に入ると、`deploy-worker.yml` がテストしてからデプロイする。Worker の secret の登録(`wrangler secret put`)だけは手作業
 - **確認方法**: `gh run list --workflow jma-forecast.yml`、`--workflow jma-xml.yml`、`--workflow jma-pipeline.yml` で直近の run を見る。Worker の失敗は、Cloudflare のログに出る。silver に入った発表は、`silver.jma_forecast_daily` を `report_datetime` で集計すると分かる
 
-## 5. 品質チェック
+## 5. テストと品質チェック
 
-| 対象の hop | チェック | 内容 | 失敗したとき |
+### 5.1 コードのテスト(変更したときに動かす)
+
+| 項目 | 対象の hop | 確かめること | テストの場所 |
 | --- | --- | --- | --- |
-| source to raw(JSON) | 取得の検証 | HTTP が 200 以外、本文が HTML、JSON として読めない、のどれかなら保存しない。1 官署の失敗で他の官署は止めない | コマンドが終了コード 1 で終わる。取れなかった発表は、JSON では後から取り戻せない |
-| source to raw(XML) | 取得の検証 | 本文が HTML、整形式の XML でない、ルートが `<Report>` でない、のどれかなら保存しない。フィード自体が取れない場合は例外にする(空の結果を「新着なし」と読まないため) | 1 件でも失敗があれば終了コード 1 |
-| bronze to silver | silver の書き込み検証(`verify_jma_silver_writes`) | `daily`、`pop`、`temp` がそれぞれ行を書いたこと。対応表がちょうど 10 行であること | ステップが `failed` になり、終了コード 1 |
+| 変換ロジック | raw to bronze | JSON と XML を同じ形の行にそろえる。発表時刻、時刻の位置、空の値 | `tests/pipeline/jma/test_raw_to_bronze_jma_forecast.py`、`test_jma_xml_flatten.py` |
+| 変換ロジック | bronze to silver | 最低・最高気温の割り当て、6 時間ごとの降水確率、週間予報、代表地域の選択、訂正の報の優先 | `tests/pipeline/jma/test_bronze_to_silver_jma_forecast.py`、`test_jma_forecast_correction.py` |
+| 冪等性 | source to raw 〜 bronze to silver | 変わっていない予報で 2 回流すと、何も増えない | `tests/e2e/test_jma_orchestrator_e2e.py`、`test_jma_silver_e2e.py`、`test_jma_xml_e2e.py` |
+| 異常な入力 | source to raw | HTML、JSON でない本文、気象庁の報でない XML を保存しない | `tests/pipeline/jma/test_source_to_raw_jma_forecast.py`、`test_source_to_raw_jma_xml.py` |
+| 異常な入力 | raw to bronze | 想定と違う構造の JSON と XML は例外で止める | `tests/pipeline/jma/test_raw_to_bronze_jma_forecast.py`、`test_jma_xml_flatten.py` |
+| 通し(e2e) | source to raw(JSON) 〜 bronze to silver | 固定した予報が silver の 4 テーブルまで届く | `tests/e2e/test_jma_orchestrator_e2e.py` |
+| 通し(e2e) | raw to bronze 〜 bronze to silver(XML) | 固定した報が silver まで届く。XML の取得は単体テストだけ | `tests/e2e/test_jma_xml_e2e.py` |
+| 定期実行の経路 | raw to bronze 〜 bronze to silver | `jma-pipeline.yml` が orchestrator を `--from-raw` で呼び、単独コマンドを呼ばない(5.2 の検証を必ず通るため) | `tests/test_jma_pipeline_workflow.py` |
+
+### 5.2 データのチェック(実行のたびに動かす)
+
+| 項目 | 対象の hop | 内容(実装) | 失敗したとき |
+| --- | --- | --- | --- |
+| 件数 | bronze to silver | `daily`、`pop`、`temp` がそれぞれ 1 行以上、対応表がちょうど 10 行(`verify_jma_silver_writes`) | run が失敗する |
+| 主キーの一意性 | bronze to silver | 書き込む前にキー重複を調べ、あれば書かない(`ensure_unique_keys`) | run が失敗する |
+| 必須列の NULL | bronze to silver | **なし**(未整備) | なし |
+| 鮮度 | source to raw(JSON) | Worker の鮮度チェック(毎日 18:20 JST)。JSON の manifest が 8 時間より古い官署がある。XML と silver の鮮度は調べていない | Slack に通知 |
+| 取得の検証(JSON) | source to raw(JSON) | HTTP が 200 以外、本文が HTML、JSON として読めない、のどれかなら保存しない。1 官署の失敗で他の官署は止めない。取れなかった発表は、JSON では後から取り戻せない | run が失敗する(Worker の取得では、`jma-forecast.yml` を起動して取り直す) |
+| 取得の検証(XML) | source to raw(XML) | 本文が HTML、整形式の XML でない、ルートが `<Report>` でない、のどれかなら保存しない。フィード自体が取れない場合は例外にする(空の結果を「新着なし」と読まないため) | run が失敗する |
 
 raw to bronze が 1 つでも失敗すると、bronze to silver は動かさない(欠けた bronze から作ると、欠落が隠れるため)。失敗したオブジェクトは、エラーに名前が出る。
 
-単独コマンドの `ingest-jma-forecast-bronze-to-silver` には、silver の書き込み検証が無い。手で流すときも orchestrator を使う。
+単独コマンドの `ingest-jma-forecast-bronze-to-silver` は、件数の検証を通らない。手で流すときも orchestrator を使う。
 
-失敗があると run が失敗し、`notify-failure.yml` が Slack に通知する。`schedule` が起動せず run 自体が無い場合は、Worker の鮮度チェック(毎日 18:20 JST)が、JSON の manifest が 8 時間より古い官署を Slack に知らせる(XML は対象外)。
+- **失敗の通知**: run が失敗すると、`notify-failure.yml` が Slack に知らせる。source to raw(JSON)が起動しなかった場合は、Worker の鮮度チェックが知らせる
 
 ## 6. 障害時の扱い
 

@@ -105,22 +105,39 @@ flowchart LR
 
 ワークフローのステップ: R2 secrets の確認 → `restore-catalog` → `run-jepx-orchestrator` → `ingest-jepx-silver-to-gold` → `check-jepx-gold` → `backup-catalog`（途中で失敗しても実行する）→ トークン期限の確認。
 
-## 5. 品質チェック
+## 5. テストと品質チェック
 
-silver にはデータを隔離する仕組みが無いため、gold のチェックが不正な行を見つける唯一の経路になっている。
+### 5.1 コードのテスト(変更したときに動かす)
 
-| 対象の hop | チェック | 内容 | 失敗したとき |
+| 項目 | 対象の hop | 確かめること | テストの場所 |
 | --- | --- | --- | --- |
-| bronze to silver | silver の行数検証（`verify_silver_row_counts`） | ステージングした行が 0、全行が検証で落ちた、書き込んだ行数が期待と違う、のどれかなら失敗にする | ステップが `failed` になり、終了コード 1 |
-| silver to gold | `not_empty` | gold の daily・profile・area_spread・monthly が各 1 行以上(events は静かな市場では空でありうるので対象外) | fail |
-| silver to gold | `time_code_completeness` | daily の `time_code_count` が全行 48 | fail |
-| silver to gold | 3 テーブルの整合 | area_spread の行数と daily / profile の集計が一致する。分断（`is_split`）の件数も一致する | fail |
-| silver to gold | monthly / events の整合 | monthly のコマ数の合計が daily と一致する。events の継続コマ数の合計(`SPIKE` と `FLOOR` ごと)が、daily の `spike_time_code_count` / `floor_time_code_count` の合計と一致する | fail |
-| silver to gold | `area_day_gaps` | 日付 × エリアの欠損が、既知の停止（東京 2011-03-15〜05-31、北海道 2018-09-07〜09-26）だけ | fail |
-| silver to gold | `freshness` | 最新の受渡日が今日（JST）から 3 日以内（`--max-age-days`） | fail |
-| silver to gold | `price_jumps` | エリア別の日次平均価格の前日比が 50 円を超える | warn（終了コード 0） |
+| 変換ロジック | bronze to silver | コマと時刻(JST)の対応、桁区切り、小数の精度、9 エリアへの展開、最新行の採用、年度の境目 | `tests/pipeline/jepx/test_bronze_to_silver_jepx_spot_price.py` |
+| 変換ロジック | silver to gold | 日別・月別の統計、分断とスパイクの件数、曜日区分、イベントの切り方 | `tests/pipeline/jepx/test_silver_to_gold_jepx_spot_price.py`、`test_jepx_gold_monthly_events.py` |
+| 冪等性 | source to raw 〜 silver to gold | 同じファイルで 2 回流しても変わらない。再公開されたファイルからは、新しい行と訂正された行だけが増える | `tests/e2e/test_jepx_pipeline_e2e.py` |
+| 異常な入力 | source to raw | HTML が返ったら保存しない | `tests/pipeline/jepx/test_source_to_raw_jepx_spot_price.py` |
+| 異常な入力 | raw to bronze | 読めないファイルなら run が失敗し、silver に進まない | `tests/orchestration/test_jepx_pipeline_orchestrator.py` |
+| 異常な入力(列の不足、空のファイル) | raw to bronze | **テストなし**(未整備)。列が足りなければ例外で止まる実装になっている | なし |
+| 通し(e2e) | source to raw 〜 silver to gold | 固定した CSV が gold まで届き、実行の記録が残る | `tests/e2e/test_jepx_pipeline_e2e.py` |
 
-fail があると run が失敗し、`notify-failure.yml` が Slack に通知する。
+### 5.2 データのチェック(実行のたびに動かす)
+
+silver にはデータを隔離する仕組みが無い。検証で落ちた行は silver に書かれず、件数と理由が警告としてログに出るだけになる。
+
+| 項目 | 対象の hop | 内容(実装) | 失敗したとき |
+| --- | --- | --- | --- |
+| 件数 | bronze to silver | 対象の行が 0、全行が検証で落ちた、書き込んだ行数が期待と違う、のどれかなら失敗(`verify_silver_row_counts`) | run が失敗する |
+| 件数 | silver to gold | gold の daily・profile・area_spread・monthly が各 1 行以上(`not_empty`。events は静かな市場では空でありうるので対象外) | run が失敗する |
+| 件数 | silver to gold | daily の `time_code_count` が全行 48(`time_code_completeness`) | run が失敗する |
+| 主キーの一意性 | bronze to silver、silver to gold | 書き込む前に全テーブルのキー重複を調べ、あればどのテーブルも書かない(`ensure_unique_keys`) | run が失敗する |
+| 必須列の NULL | bronze to silver | 受渡日とコマが NULL、またはコマが 1〜48 の外なら、その行を落とす。価格と数量の NULL は調べていない | warn のみ(全行が落ちたときだけ失敗) |
+| 鮮度 | silver to gold | 最新の受渡日が今日(JST)から 3 日以内(`freshness`、`--max-age-days`) | run が失敗する |
+| 鮮度 | source to raw | Worker の鮮度チェック(毎日 18:20 JST)。manifest の更新が 30 時間より古い | Slack に通知 |
+| テーブル間の整合 | silver to gold | area_spread の行数と daily / profile の集計、分断(`is_split`)の件数が一致する | run が失敗する |
+| テーブル間の整合 | silver to gold | monthly のコマ数の合計が daily と一致する。events の継続コマ数の合計(`SPIKE` と `FLOOR` ごと)が、daily の `spike_time_code_count` / `floor_time_code_count` の合計と一致する | run が失敗する |
+| 日付の欠け | silver to gold | 日付 × エリアの欠損が、既知の停止(東京 2011-03-15〜05-31、北海道 2018-09-07〜09-26)だけ(`area_day_gaps`) | run が失敗する |
+| 価格の急変 | silver to gold | エリア別の日次平均価格の前日比が 50 円を超える(`price_jumps`) | warn のみ |
+
+- **失敗の通知**: run が失敗すると、`notify-failure.yml` が Slack に知らせる。run が起動しなかった場合は、Worker の鮮度チェックが知らせる
 
 ## 6. 障害時の扱い
 
