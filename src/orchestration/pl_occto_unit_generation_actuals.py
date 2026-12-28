@@ -13,12 +13,14 @@ removed once silver became pure Python/DuckDB/PyIceberg.
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection
 from datetime import UTC, date, datetime, timedelta
 
 from common.raw_ingestion_log import NoSnapshotFoundError
 from common.storage_client import ObjectStorageClient
 from common.utils import gen_uuid, get_now_utc, resolve_default_target_date
 from orchestration.pipeline_result import (
+    STATUS_FAILED,
     STATUS_SKIPPED,
     STATUS_SUCCESS,
     PipelineStepResult,
@@ -43,6 +45,30 @@ from pipeline.occto.source_to_raw_occto_unit_generation_actuals import (
 logger = logging.getLogger(__name__)
 
 
+def resolve_required_dates(
+    *,
+    from_date: date,
+    to_date: date,
+    silver_window: tuple[date | None, date | None],
+) -> list[date]:
+    """The days this run fetched that its silver rebuild also covers.
+
+    Only fetched days are required: a wider ``--silver-from-date`` range may
+    span days that were never collected, and those are not a failure.
+    """
+    window_from, window_to = silver_window
+    days = [
+        from_date + timedelta(days=offset)
+        for offset in range((to_date - from_date).days + 1)
+    ]
+    return [
+        day
+        for day in days
+        if (window_from is None or window_from <= day)
+        and (window_to is None or day <= window_to)
+    ]
+
+
 def run_bronze_to_silver_step(
     *,
     catalog_name: str,
@@ -51,12 +77,18 @@ def run_bronze_to_silver_step(
     from_date: date | None,
     to_date: date | None,
     execution_id: str | None = None,
+    required_dates: Collection[date] = (),
 ) -> PipelineStepResult:
     """Transform bronze rows into the silver Iceberg table.
 
     ``execution_id`` is the orchestrator's run id. Passing it down stamps the
     silver rows with the same value the run log records, so a run in
     metadata.pipeline_run_log can be joined to the rows it wrote.
+
+    Every day in ``required_dates`` must have reached silver. The row counts
+    are totals over the whole range, so one day with no rows (an empty file,
+    or a file whose rows all failed validation) passes them unnoticed. The
+    other days are written all the same.
     """
     result = run_bronze_to_silver_occto_unit_generation_actuals(
         catalog_name=catalog_name,
@@ -73,6 +105,11 @@ def run_bronze_to_silver_step(
         actual_row_count=result.write.rows_written,
         target_description=result.write.table_identifier,
     )
+
+    missing_dates = sorted(set(required_dates) - result.written_dates)
+    if missing_dates and status == STATUS_SUCCESS:
+        days = ", ".join(day.isoformat() for day in missing_dates)
+        status, reason = STATUS_FAILED, f"no rows reached silver for {days}"
 
     scope = describe_silver_scope(from_date, to_date)
     detail = (
@@ -224,6 +261,11 @@ def run_occto_orchestrated_pipeline(
                     from_date=silver_window[0],
                     to_date=silver_window[1],
                     execution_id=run_id,
+                    required_dates=resolve_required_dates(
+                        from_date=resolved_from_date,
+                        to_date=resolved_to_date,
+                        silver_window=silver_window,
+                    ),
                 ),
                 started_at=started_at,
             )

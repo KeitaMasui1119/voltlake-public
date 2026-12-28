@@ -149,6 +149,7 @@ def _transform_result(
     staged: int,
     dropped: int = 0,
     rows_written: int | None = None,
+    written_dates: frozenset[date] = frozenset({date(2026, 8, 7)}),
 ) -> OcctoBronzeToSilverResult:
     """Build the transform's result with the row counts a real run reports.
 
@@ -164,6 +165,7 @@ def _transform_result(
         dropped_row_count=dropped,
         daily_amount_mismatch={"mismatch_count": 0, "max_deviation": 0},
         staged_row_count=staged,
+        written_dates=written_dates,
     )
 
 
@@ -261,6 +263,83 @@ def test_silver_step_fails_when_written_rows_diverge_from_the_unpivot_factor(
     assert result.status == "failed"
     assert result.expected_row_count == 3 * len(TIMESLOT_COLUMNS)
     assert result.actual_row_count == 47 * 3
+
+
+def test_silver_step_fails_when_one_fetched_day_has_no_rows(monkeypatch) -> None:
+    """The totals look healthy; only the per-day check sees the hole."""
+    monkeypatch.setattr(
+        occto_pipeline,
+        "run_bronze_to_silver_occto_unit_generation_actuals",
+        lambda **_: _transform_result(
+            staged=6, written_dates=frozenset({date(2026, 8, 5), date(2026, 8, 7)})
+        ),
+    )
+
+    result = occto_pipeline.run_bronze_to_silver_step(
+        catalog_name="dlh_dev",
+        bronze_location=None,
+        silver_schema_dir=SILVER_SCHEMA_DIR,
+        from_date=date(2026, 8, 5),
+        to_date=date(2026, 8, 7),
+        required_dates=[date(2026, 8, 5), date(2026, 8, 6), date(2026, 8, 7)],
+    )
+
+    assert result.status == "failed"
+    assert "2026-08-06" in result.detail
+    assert "2026-08-05," not in result.detail
+
+
+@pytest.mark.parametrize(
+    ("silver_window", "expected"),
+    [
+        ((date(2026, 8, 5), date(2026, 8, 7)), [5, 6, 7]),
+        ((None, None), [5, 6, 7]),
+        # wider than the fetch: only the fetched days are required
+        ((date(2026, 7, 1), date(2026, 8, 31)), [5, 6, 7]),
+        ((date(2026, 8, 6), date(2026, 8, 6)), [6]),
+        ((date(2026, 1, 1), date(2026, 1, 31)), []),
+    ],
+)
+def test_required_dates_are_the_fetched_days_inside_the_silver_window(
+    silver_window, expected
+) -> None:
+    days = occto_pipeline.resolve_required_dates(
+        from_date=date(2026, 8, 5),
+        to_date=date(2026, 8, 7),
+        silver_window=silver_window,
+    )
+
+    assert days == [date(2026, 8, day) for day in expected]
+
+
+def test_the_orchestrator_requires_every_day_it_fetched(monkeypatch) -> None:
+    class DummyScraper:
+        def close(self) -> None:
+            return None
+
+    silver_calls: list[dict[str, Any]] = []
+    _patch_raw_step(monkeypatch, DummyScraper())
+    monkeypatch.setattr(
+        occto_pipeline, "run_raw_to_bronze_occto_unit_generation_actuals", lambda **_: 1
+    )
+
+    def fake_silver_step(**kwargs: Any) -> object:
+        silver_calls.append(kwargs)
+        return occto_pipeline.PipelineStepResult(
+            name="bronze_to_silver", status="success", detail="ok"
+        )
+
+    monkeypatch.setattr(occto_pipeline, "run_bronze_to_silver_step", fake_silver_step)
+
+    occto_pipeline.run_occto_orchestrated_pipeline(
+        **_pipeline_kwargs(from_date=date(2026, 8, 5), to_date=date(2026, 8, 7))
+    )
+
+    assert silver_calls[0]["required_dates"] == [
+        date(2026, 8, 5),
+        date(2026, 8, 6),
+        date(2026, 8, 7),
+    ]
 
 
 def test_run_occto_orchestrated_pipeline_runs_all_three_steps(monkeypatch) -> None:

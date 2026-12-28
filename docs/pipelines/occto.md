@@ -96,12 +96,12 @@ flowchart LR
 | 項目 | 対象の hop | 確かめること | テストの場所 |
 | --- | --- | --- | --- |
 | 変換ロジック | bronze to silver | 48 コマの展開と時刻(JST)の対応、日付の書式、桁区切り、NULL、改訂の最新行の採用 | `tests/pipeline/occto/test_bronze_to_silver_occto_unit_generation.py` |
-| 冪等性 | source to raw | 内容が同じなら保存しない | `tests/pipeline/occto/test_source_to_raw_occto.py` |
-| 冪等性 | raw to bronze、bronze to silver | **テストなし**(未整備)。`source_data` の判定と区間置換で、2 回流しても変わらない作りにしている | なし |
+| 冪等性 | source to raw 〜 bronze to silver | 同じファイルで 2 回流しても、bronze と silver の行数と中身が変わらない | `tests/e2e/test_occto_unit_generation_e2e.py` |
 | 異常な入力 | source to raw | HTML(未公開の日)が返ったら保存しない | `tests/pipeline/occto/test_source_to_raw_occto.py` |
 | 異常な入力 | raw to bronze | 読めないファイルなら run が失敗し、記録が残る | `tests/orchestration/test_occto_pipeline_orchestrator.py` |
-| 異常な入力(列の不足、空のファイル) | raw to bronze | **テストなし**(未整備)。列が足りなければ例外で止まる実装になっている | なし |
-| 通し(e2e) | source to raw 〜 bronze to silver | **テストなし**(未整備)。orchestrator のテストは各 hop を差し替えており、つなぎ目は確かめていない。`tests/e2e/test_occto_area_demand_e2e.py` は別のデータセットのもの | なし |
+| 異常な入力 | source to raw 〜 bronze to silver | 見出し行だけのファイルが混ざると、その日を名指しして run が失敗する。ほかの日は silver に書かれる | `tests/e2e/test_occto_unit_generation_e2e.py` |
+| 異常な入力(列の不足) | raw to bronze | **テストなし**(未整備)。列が足りなければ例外で止まる実装になっている | なし |
+| 通し(e2e) | source to raw 〜 bronze to silver | bronze のスキーマの列名で作った 2 日分の小さな CSV が、silver まで届く | `tests/e2e/test_occto_unit_generation_e2e.py` |
 
 ### 5.2 データのチェック(実行のたびに動かす)
 
@@ -109,7 +109,8 @@ gold のチェックが無いので、silver の行数検証が、取り込み�
 
 | 項目 | 対象の hop | 内容(実装) | 失敗したとき |
 | --- | --- | --- | --- |
-| 件数 | bronze to silver | 対象の行が 0、全行が検証で落ちた、のどちらかなら失敗(`verify_silver_row_counts`)。対象日の範囲(既定は 7 日分)の合計で見るので、1 日分だけの欠けは見つからない | run が失敗する |
+| 件数 | bronze to silver | 対象の行が 0、全行が検証で落ちた、のどちらかなら失敗(`verify_silver_row_counts`)。対象日の範囲(既定は 7 日分)の合計で見る | run が失敗する |
+| 件数(日ごと) | bronze to silver | この run で取得した日のうち、silver に 1 行も届かなかった日があれば失敗。ほかの日は書き込む(`run_bronze_to_silver_step` の `required_dates`)。1 日の中の一部のユニットだけの欠けは見つからない | run が失敗する |
 | 件数 | bronze to silver | 書き込んだ行数が、検証を通った行数 × 48 と一致する。UNPIVOT は空きのコマも 1 行にするので、倍率が厳密に決まる | run が失敗する |
 | 主キーの一意性 | bronze to silver | 書き込む前にキー重複を調べ、あれば書かない(`ensure_unique_keys`) | run が失敗する |
 | 必須列の NULL | bronze to silver | 対象日か発電所コードが NULL、または 48 コマがすべて NULL なら、その行を落とす | warn のみ(全行が落ちたときだけ失敗) |
