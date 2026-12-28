@@ -15,7 +15,7 @@
 ## 2. 処理フロー図
 
 ```mermaid
-flowchart LR
+flowchart TB
   SRC["source<br/>OCCTO 発電情報公開システム<br/>1 日 1 ファイルの CSV"] -->|"source to raw<br/>HTML なら保存しない<br/>sha256 が同じならスキップ"| RAW["raw<br/>raw/occto/unit_generation/"]
   RAW -->|"raw to bronze<br/>utf-8-sig → 全列 string → append"| BRZ["bronze<br/>occto_unit_generation_actuals"]
   BRZ -->|"bronze to silver<br/>48 コマを UNPIVOT → 区間置換"| SLV["silver<br/>occto_unit_generation_actuals"]

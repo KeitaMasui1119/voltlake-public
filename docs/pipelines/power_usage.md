@@ -25,7 +25,7 @@
 ## 2. 処理フロー図
 
 ```mermaid
-flowchart LR
+flowchart TB
   SRC["source<br/>各社のサイト<br/>juyo_NN_YYYYMMDD.csv<br/>1 日 1 ファイル"] -->|"source to raw<br/>HTML なら保存しない<br/>sha256 が同じならスキップ"| RAW["raw<br/>raw/power_usage/(area)/"]
   RAW -->|"raw to bronze<br/>1 ファイルを 3 テーブルに分ける<br/>全列 string → append"| BRZ["bronze<br/>power_usage_(area)_*<br/>3 テーブル"]
   BRZ -->|"bronze to silver<br/>UNPIVOT → 区間置換"| SLV["silver<br/>power_usage_(area)_*<br/>3 テーブル"]

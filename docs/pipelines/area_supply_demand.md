@@ -28,7 +28,7 @@
 ## 2. 処理フロー図
 
 ```mermaid
-flowchart LR
+flowchart TB
   SRC["各社のサイト<br/>eria_jukyu_YYYYMM_NN.csv<br/>月別・30 分値"] -->|"scrape-area-supply-demand<br/>当月と前月を取得<br/>sha256 が同じならスキップ"| RAW["Raw<br/>raw/area_supply_demand/&lt;area&gt;/month=YYYYMM/"]
   RAW -->|"ingest-area-supply-demand-raw-to-bronze<br/>変わった行だけ append"| BRZ["Bronze<br/>bronze.area_supply_demand_&lt;area&gt;"]
   BRZ -->|"ingest-area-supply-demand-bronze-to-silver<br/>型付け → 最新の版 → 区間置換"| SLV["Silver<br/>silver.area_supply_demand_&lt;area&gt;"]
