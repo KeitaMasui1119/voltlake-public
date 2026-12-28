@@ -34,6 +34,7 @@ from pipeline.power_usage.bronze_to_silver_power_usage import (
     TARGET_DATE_COLUMN,
     _hourly_column,
     _interval5_column,
+    count_demand_values,
     extract_daily_summary_frame,
     extract_hourly_frame,
     extract_interval5_frame,
@@ -269,3 +270,15 @@ def test_window_is_none_when_nothing_staged() -> None:
     empty = pl.DataFrame({TARGET_DATE_COLUMN: pl.Series([], dtype=pl.Date)})
 
     assert date_window(TARGET_DATE_COLUMN, empty) is None
+
+
+def test_count_demand_values_counts_neither_blank_nor_zero() -> None:
+    frame = pl.DataFrame(
+        {
+            "target_date": [date(2026, 12, d) for d in (1, 1, 1, 2, 2)],
+            "actual_demand": [500, None, 0, None, None],
+        },
+        schema={"target_date": pl.Date, "actual_demand": pl.Int64},
+    )
+
+    assert count_demand_values(frame) == {date(2026, 12, 1): 1, date(2026, 12, 2): 0}

@@ -76,6 +76,9 @@ INTERVAL5_KEY_COLUMNS = ("target_date", "slot_index")
 
 DAILY_SUMMARY_KEY_COLUMNS = ("target_date",)
 
+# The tables that hold actual demand, and how many rows a day has in each.
+SLOTS_PER_DAY = {"hourly": HOURLY_ROW_COUNT, "interval5": INTERVAL5_ROW_COUNT}
+
 # Bronze daily_summary field-name suffix -> silver cast rule (mirrors
 # configuration/iceberg/schema/silver/power_usage_<area>/
 # power_usage_<area>_daily_summary.csv generation logic; see the schema CSV
@@ -328,12 +331,27 @@ def _register_bronze_window(
     return relation
 
 
+def count_demand_values(frame: pl.DataFrame) -> dict[date, int]:
+    """How many slots of each day hold a real demand value (0 when none does).
+
+    The unpivot writes every slot of a day whether or not the file filled it
+    in, so rows say nothing about values. An area's demand is never zero, so a
+    zero counts as blank too.
+    """
+    counts = frame.group_by(TARGET_DATE_COLUMN).agg(
+        (pl.col("actual_demand") > 0).sum().alias("filled")
+    )
+    return dict(counts.select(TARGET_DATE_COLUMN, "filled").iter_rows())
+
+
 @dataclass(frozen=True)
 class PowerUsageBronzeToSilverResult:
     execution_id: str
     writes: dict[str, WindowWriteResult]
     # The target dates each table received, keyed like ``writes``.
     written_dates: dict[str, frozenset[date]]
+    # Slots with a demand value per day, for the tables of SLOTS_PER_DAY.
+    demand_counts: dict[str, dict[date, int]]
 
 
 def run_bronze_to_silver_power_usage(
@@ -366,6 +384,7 @@ def run_bronze_to_silver_power_usage(
 
     writes: dict[str, WindowWriteResult] = {}
     written_dates: dict[str, frozenset[date]] = {}
+    demand_counts: dict[str, dict[date, int]] = {}
     conn = create_duckdb_connection(configure_s3=False)
     try:
         for name, extract in (
@@ -413,6 +432,8 @@ def run_bronze_to_silver_power_usage(
             written_dates[name] = frozenset(
                 frame[TARGET_DATE_COLUMN].unique().to_list()
             )
+            if name in SLOTS_PER_DAY:
+                demand_counts[name] = count_demand_values(frame)
             writes[name] = write_window_replace(
                 catalog,
                 table_identifier=config.table_identifier(SILVER_NAMESPACE, name),
@@ -426,5 +447,8 @@ def run_bronze_to_silver_power_usage(
         conn.close()
 
     return PowerUsageBronzeToSilverResult(
-        execution_id=run_execution_id, writes=writes, written_dates=written_dates
+        execution_id=run_execution_id,
+        writes=writes,
+        written_dates=written_dates,
+        demand_counts=demand_counts,
     )

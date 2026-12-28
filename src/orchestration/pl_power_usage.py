@@ -18,6 +18,7 @@ from common.raw_ingestion_log import NoSnapshotFoundError
 from common.storage_client import ObjectStorageClient
 from common.utils import gen_uuid, get_now_utc, resolve_default_target_date
 from orchestration.pipeline_result import (
+    STATUS_FAILED,
     STATUS_SKIPPED,
     STATUS_SUCCESS,
     PipelineStepResult,
@@ -30,6 +31,7 @@ from orchestration.pipeline_result import (
 )
 from orchestration.pipeline_run_log import record_pipeline_run
 from pipeline.power_usage.bronze_to_silver_power_usage import (
+    SLOTS_PER_DAY,
     PowerUsageBronzeToSilverResult,
     run_bronze_to_silver_power_usage,
 )
@@ -81,10 +83,35 @@ def _bronze_detail(result: PowerUsageRangeResult) -> str:
     return f"days={len(days)} ({days[0]}..{days[-1]}), rows={result.row_counts}"
 
 
+def _describe_blank_demand(
+    silver: PowerUsageBronzeToSilverResult, required_dates: list[date]
+) -> tuple[list[str], list[str]]:
+    """Required days with no demand value at all, and those only partly filled.
+
+    Only the first is a failure: whether every company always fills in every
+    slot has not been confirmed, so a partial day is reported and no more.
+    """
+    empty: list[str] = []
+    partial: list[str] = []
+    for name, slots in SLOTS_PER_DAY.items():
+        table = silver.writes[name].table_identifier
+        counts = silver.demand_counts[name]
+        # A day without rows is verify_dates_reached_silver's to report.
+        for day in (d for d in required_dates if d in counts):
+            if counts[day] == 0:
+                empty.append(f"{table} for {day}")
+            elif counts[day] < slots:
+                partial.append(f"{table} for {day} ({counts[day]} of {slots})")
+    return empty, partial
+
+
 def _silver_step_result(
     silver: PowerUsageBronzeToSilverResult, *, scope: str, required_dates: list[date]
 ) -> PipelineStepResult:
-    """Describe the silver step; each of the three tables needs every day."""
+    """Describe the silver step.
+
+    Each of the three tables needs every day, and every day needs demand values.
+    """
     written = ", ".join(
         f"{write.table_identifier}={write.rows_written}"
         for write in silver.writes.values()
@@ -101,6 +128,17 @@ def _silver_step_result(
             status = table_status
             detail = f"{detail}; {reason}"
             logger.error("bronze_to_silver step failed verification: %s", reason)
+
+    empty, partial = _describe_blank_demand(silver, required_dates)
+    if empty:
+        status = STATUS_FAILED
+        reason = f"no demand value in {', '.join(empty)}"
+        detail = f"{detail}; {reason}"
+        logger.error("bronze_to_silver step failed verification: %s", reason)
+    if partial:
+        reason = f"some demand values are blank in {', '.join(partial)}"
+        detail = f"{detail}; {reason}"
+        logger.warning("%s", reason)
     return PipelineStepResult(name="bronze_to_silver", status=status, detail=detail)
 
 
