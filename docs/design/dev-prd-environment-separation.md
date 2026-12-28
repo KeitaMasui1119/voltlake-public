@@ -124,9 +124,9 @@ WSL の `.env` に prd へ書けるトークンを置かなければ、設定を
 
 1. R2 secrets の存在確認、checkout、uv セットアップ。
 2. `restore-catalog`（runner にカタログ DB がないため）。`behind` / `unreadable` なら失敗する。
-3. `ingest-jma-forecast-raw-to-bronze`、`ingest-jma-forecast-bronze-to-silver` の2コマンド。
-   **`run-jma-orchestrator` は使わない。** Raw の取得まで含み、Worker が起動する `jma-forecast.yml` の
-   取得と二重になるため。
+3. `run-jma-orchestrator --from-raw`。**`--from-raw` を外さない。** 外すと Raw の取得まで含み、
+   Worker の取得と二重になるため。当初は2つの単独コマンドを呼んでいたが、Silver の書き込み検証と
+   `pipeline_run_log` への記録が抜けていたので、2026-12-28 に置き換えた。
 4. `backup-catalog`（`!cancelled()` かつ restore 成功時）。`jepx-pipeline.yml` と同じ。
 
 #### OCCTO: 定期実行済み（#214）

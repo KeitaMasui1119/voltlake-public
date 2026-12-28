@@ -10,9 +10,10 @@ serves the newest issuance, so a run fetches "now" and whatever raw snapshots
 are still pending. Silver runs only when bronze gained rows (or the caller
 named a range), so a run that finds nothing new rebuilds nothing.
 
-Scheduling is not done here: the GitHub Actions job still runs only
-``scrape-jma-forecast``, because bronze and silver need the local PyIceberg
-catalog (docs/architecture/pl_jma_weather_forecast_design.md).
+``from_raw`` starts at step 2. The daily job (jma-pipeline.yml) uses it: the
+Cloudflare Worker and jma-xml.yml already collect raw, so fetching here again
+would double up a collection run
+(docs/architecture/pl_jma_weather_forecast_design.md).
 """
 
 from __future__ import annotations
@@ -231,6 +232,7 @@ def run_jma_orchestrated_pipeline(
     silver_schema_dir: str,
     silver_from_date: date | None,
     silver_to_date: date | None,
+    from_raw: bool = False,
 ) -> list[PipelineStepResult]:
     """Run raw, bronze and silver in order and record the run.
 
@@ -238,20 +240,27 @@ def run_jma_orchestrated_pipeline(
     others' snapshots to load, and the run log should show how far each layer
     got. Only a bronze failure holds silver back, since rebuilding silver from
     a bronze that is missing snapshots would hide the gap.
+
+    ``from_raw`` fetches nothing and loads what raw already holds. It also
+    rebuilds silver when bronze gained no rows: re-running the job is how a
+    silver failure is recovered, and by then bronze has nothing left to load.
     """
     run_id = gen_uuid()
     storage_client = ObjectStorageClient()
     results: list[PipelineStepResult] = []
 
     started_at = get_now_utc()
-    results.append(
-        stamp_step_timing(
-            _run_raw_step(
-                storage_client=storage_client, bucket_name=bucket_name, run_id=run_id
-            ),
-            started_at=started_at,
+    if from_raw:
+        raw_result = PipelineStepResult(
+            name="source_to_raw",
+            status=STATUS_SKIPPED,
+            detail="Started from raw; collection runs separately",
         )
-    )
+    else:
+        raw_result = _run_raw_step(
+            storage_client=storage_client, bucket_name=bucket_name, run_id=run_id
+        )
+    results.append(stamp_step_timing(raw_result, started_at=started_at))
 
     started_at = get_now_utc()
     bronze_result, bronze_rows = _run_bronze_step(
@@ -270,7 +279,7 @@ def run_jma_orchestrated_pipeline(
             status=STATUS_SKIPPED,
             detail="bronze failed, so silver was not rebuilt",
         )
-    elif bronze_rows == 0 and silver_from_date is None:
+    elif bronze_rows == 0 and silver_from_date is None and not from_raw:
         silver_result = PipelineStepResult(
             name="bronze_to_silver",
             status=STATUS_SKIPPED,
