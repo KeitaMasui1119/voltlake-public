@@ -343,6 +343,7 @@ class OcctoBronzeToSilverResult:
     dropped_row_count: int
     daily_amount_mismatch: dict[str, int]
     staged_row_count: int
+    written_dates: frozenset[date]
 
     @property
     def valid_row_count(self) -> int:
@@ -442,4 +443,5 @@ def run_bronze_to_silver_occto_unit_generation_actuals(
         dropped_row_count=dropped_row_count,
         daily_amount_mismatch=daily_amount_mismatch,
         staged_row_count=staged_row_count,
+        written_dates=frozenset(frame[TARGET_DATE_COLUMN].unique().to_list()),
     )
