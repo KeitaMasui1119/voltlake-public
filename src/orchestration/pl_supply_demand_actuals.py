@@ -22,8 +22,11 @@ from orchestration.pipeline_result import (
     PipelineStepResult,
     describe_silver_scope,
     failed_step_result,
+    newest_day_surely_published,
+    resolve_required_dates,
     resolve_silver_target_date_window,
     stamp_step_timing,
+    verify_dates_reached_silver,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
 from pipeline.supply_demand_actuals.bronze_to_silver_supply_demand_actuals import (
@@ -210,14 +213,27 @@ def run_supply_demand_actuals_orchestrated_pipeline(
             to_date=silver_window[1],
             execution_id=run_id,
         )
+        status, reason = verify_dates_reached_silver(
+            required_dates=resolve_required_dates(
+                from_date=resolved_from_date,
+                to_date=resolved_to_date,
+                silver_window=silver_window,
+                newest=newest_day_surely_published(get_now_utc()),
+            ),
+            written_dates=silver.written_dates,
+            target_description=silver.write.table_identifier,
+        )
+        if reason:
+            logger.error("bronze_to_silver step failed verification: %s", reason)
         results.append(
             stamp_step_timing(
                 PipelineStepResult(
                     name="bronze_to_silver",
-                    status=STATUS_SUCCESS,
+                    status=status,
                     detail=(
                         f"execution_id={silver.execution_id}, {scope}, "
                         f"{silver.write.table_identifier}={silver.write.rows_written}"
+                        + (f"; {reason}" if reason else "")
                     ),
                 ),
                 started_at=started_at,

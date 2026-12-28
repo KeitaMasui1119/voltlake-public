@@ -24,6 +24,7 @@ from orchestration.pipeline_result import (
     STATUS_SKIPPED,
     STATUS_SUCCESS,
     PipelineStepResult,
+    verify_silver_wrote_rows,
 )
 from orchestration.recorded_run import RecordedRun
 from pipeline.hjks.bronze_to_silver_hjks_outages import (
@@ -164,13 +165,20 @@ def run_hjks_orchestrated_pipeline(
             catalog_name=catalog_name,
             execution_id=run.run_id,
         )
+        status, reason = verify_silver_wrote_rows(
+            silver.write.rows_written,
+            target_description=silver.write.table_identifier,
+        )
+        if reason:
+            logger.error("bronze_to_silver step failed verification: %s", reason)
         run.finish(
             PipelineStepResult(
                 name="bronze_to_silver",
-                status=STATUS_SUCCESS,
+                status=status,
                 detail=(
                     f"execution_id={silver.execution_id}, {TARGET_SCOPE}, "
                     f"{silver.write.table_identifier}={silver.write.rows_written}"
+                    + (f"; {reason}" if reason else "")
                 ),
                 actual_row_count=silver.write.rows_written,
             )

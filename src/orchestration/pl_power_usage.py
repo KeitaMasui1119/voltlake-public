@@ -23,11 +23,14 @@ from orchestration.pipeline_result import (
     PipelineStepResult,
     describe_silver_scope,
     failed_step_result,
+    resolve_required_dates,
     resolve_silver_target_date_window,
     stamp_step_timing,
+    verify_dates_reached_silver,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
 from pipeline.power_usage.bronze_to_silver_power_usage import (
+    PowerUsageBronzeToSilverResult,
     run_bronze_to_silver_power_usage,
 )
 from pipeline.power_usage.power_usage_common import AREAS, PowerUsageArea
@@ -76,6 +79,29 @@ def _raw_step_result(snapshot: Any) -> PipelineStepResult:
 def _bronze_detail(result: PowerUsageRangeResult) -> str:
     days = result.target_dates
     return f"days={len(days)} ({days[0]}..{days[-1]}), rows={result.row_counts}"
+
+
+def _silver_step_result(
+    silver: PowerUsageBronzeToSilverResult, *, scope: str, required_dates: list[date]
+) -> PipelineStepResult:
+    """Describe the silver step; each of the three tables needs every day."""
+    written = ", ".join(
+        f"{write.table_identifier}={write.rows_written}"
+        for write in silver.writes.values()
+    )
+    detail = f"execution_id={silver.execution_id}, {scope}, {written}"
+    status = STATUS_SUCCESS
+    for name, write in silver.writes.items():
+        table_status, reason = verify_dates_reached_silver(
+            required_dates=required_dates,
+            written_dates=silver.written_dates[name],
+            target_description=write.table_identifier,
+        )
+        if reason:
+            status = table_status
+            detail = f"{detail}; {reason}"
+            logger.error("bronze_to_silver step failed verification: %s", reason)
+    return PipelineStepResult(name="bronze_to_silver", status=status, detail=detail)
 
 
 def run_power_usage_orchestrated_pipeline(
@@ -178,16 +204,18 @@ def run_power_usage_orchestrated_pipeline(
             to_date=silver_window[1],
             execution_id=run_id,
         )
-        written = ", ".join(
-            f"{write.table_identifier}={write.rows_written}"
-            for write in silver.writes.values()
-        )
         results.append(
             stamp_step_timing(
-                PipelineStepResult(
-                    name="bronze_to_silver",
-                    status=STATUS_SUCCESS,
-                    detail=f"execution_id={silver.execution_id}, {scope}, {written}",
+                _silver_step_result(
+                    silver,
+                    scope=scope,
+                    # A day not published yet fails its download at raw, so
+                    # every day that got here is required.
+                    required_dates=resolve_required_dates(
+                        from_date=resolved_from_date,
+                        to_date=resolved_to_date,
+                        silver_window=silver_window,
+                    ),
                 ),
                 started_at=started_at,
             )

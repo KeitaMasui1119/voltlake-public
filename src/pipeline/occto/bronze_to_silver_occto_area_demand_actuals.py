@@ -107,6 +107,7 @@ def extract_occto_area_demand_frame(
 class OcctoAreaDemandBronzeToSilverResult:
     execution_id: str
     write: WindowWriteResult
+    written_dates: frozenset[date]
 
 
 def run_bronze_to_silver_occto_area_demand_actuals(
@@ -149,5 +150,7 @@ def run_bronze_to_silver_occto_area_demand_actuals(
     finally:
         conn.close()
     return OcctoAreaDemandBronzeToSilverResult(
-        execution_id=run_execution_id, write=write
+        execution_id=run_execution_id,
+        write=write,
+        written_dates=frozenset(frame[TARGET_DATE_COLUMN].unique().to_list()),
     )

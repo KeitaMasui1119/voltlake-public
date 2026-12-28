@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -17,6 +17,14 @@ class _Scraper:
 
     def close(self) -> None:
         self.closed = True
+
+
+def _days(from_date: date | None, to_date: date | None) -> frozenset[date]:
+    """Every day of a silver window; the stub's healthy answer."""
+    if from_date is None or to_date is None:
+        return frozenset({date(2026, 12, 1)})
+    count = (to_date - from_date).days + 1
+    return frozenset(from_date + timedelta(days=n) for n in range(count))
 
 
 def _kwargs(**overrides: Any) -> dict[str, Any]:
@@ -57,6 +65,7 @@ def steps(monkeypatch) -> SimpleNamespace:
         raw_skipped=False,
         ingested_rows=48,
         key_error=None,
+        missing=set(),
     )
 
     def scrape(**kw: Any) -> Any:
@@ -77,6 +86,7 @@ def steps(monkeypatch) -> SimpleNamespace:
         return SimpleNamespace(
             execution_id=kw["execution_id"],
             write=WindowWriteResult("silver.sda_tohoku", 96),
+            written_dates=_days(kw["from_date"], kw["to_date"]) - state.missing,
         )
 
     monkeypatch.setattr(pipeline, "run_source_to_raw_supply_demand_actuals", scrape)
@@ -158,6 +168,30 @@ def test_a_day_with_no_rows_is_skipped(steps) -> None:
     assert results[1].name == "raw_to_bronze"
     assert results[1].status == "skipped"
     assert len(steps.silver_calls) == 1
+
+
+def test_a_day_that_never_reached_silver_fails_the_step(steps) -> None:
+    steps.missing = {date(2026, 12, 2)}
+
+    results = pipeline.run_supply_demand_actuals_orchestrated_pipeline(
+        **_kwargs(to_date=date(2026, 12, 3))
+    )
+
+    assert results[-1].status == "failed"
+    assert "no rows reached silver.sda_tohoku for 2026-12-02" in results[-1].detail
+
+
+def test_yesterday_may_not_be_in_the_year_file_yet(monkeypatch, steps) -> None:
+    """05:40 JST on 12-04: 12-03 may be unpublished, 12-02 must be there."""
+    now = datetime(2026, 12, 3, 20, 40, tzinfo=UTC)
+    monkeypatch.setattr(pipeline, "get_now_utc", lambda: now)
+    steps.missing = {date(2026, 12, 3)}
+
+    results = pipeline.run_supply_demand_actuals_orchestrated_pipeline(
+        **_kwargs(to_date=date(2026, 12, 3))
+    )
+
+    assert results[-1].status == "success"
 
 
 def test_a_missing_snapshot_skips_bronze_and_still_runs_silver(steps) -> None:

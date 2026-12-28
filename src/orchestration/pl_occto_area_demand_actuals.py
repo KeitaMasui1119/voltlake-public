@@ -15,11 +15,15 @@ import logging
 from datetime import date
 
 from common.storage_client import ObjectStorageClient
+from common.utils import get_now_utc
 from orchestration.pipeline_result import (
     STATUS_SKIPPED,
     STATUS_SUCCESS,
     PipelineStepResult,
     describe_silver_scope,
+    newest_day_surely_published,
+    resolve_required_dates,
+    verify_dates_reached_silver,
 )
 from orchestration.recorded_run import RecordedRun
 from pipeline.occto.bronze_to_silver_occto_area_demand_actuals import (
@@ -101,13 +105,26 @@ def run_occto_area_demand_orchestrated_pipeline(
             to_date=to_date,
             execution_id=run.run_id,
         )
+        status, reason = verify_dates_reached_silver(
+            required_dates=resolve_required_dates(
+                from_date=from_date,
+                to_date=to_date,
+                silver_window=(from_date, to_date),
+                newest=newest_day_surely_published(get_now_utc()),
+            ),
+            written_dates=silver.written_dates,
+            target_description=silver.write.table_identifier,
+        )
+        if reason:
+            logger.error("bronze_to_silver step failed verification: %s", reason)
         run.finish(
             PipelineStepResult(
                 name="bronze_to_silver",
-                status=STATUS_SUCCESS,
+                status=status,
                 detail=(
                     f"execution_id={silver.execution_id}, {scope}, "
                     f"{silver.write.table_identifier}={silver.write.rows_written}"
+                    + (f"; {reason}" if reason else "")
                 ),
                 actual_row_count=silver.write.rows_written,
             )

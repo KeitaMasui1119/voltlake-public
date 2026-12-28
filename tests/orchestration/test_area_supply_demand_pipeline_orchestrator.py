@@ -38,6 +38,7 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         bronze_calls=[],
         silver_calls=[],
         statuses={"202611": "saved", "202612": "skipped"},
+        silver_rows=2880,
     )
 
     def to_raw(**kw: Any) -> list[MonthResult]:
@@ -55,7 +56,9 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         state.silver_calls.append(kw)
         return SimpleNamespace(
             execution_id=kw["execution_id"],
-            write=WindowWriteResult("silver.area_supply_demand_tokyo", 2880),
+            write=WindowWriteResult(
+                "silver.area_supply_demand_tokyo", state.silver_rows
+            ),
         )
 
     monkeypatch.setattr(pipeline, "run_source_to_raw_area_supply_demand", to_raw)
@@ -114,6 +117,15 @@ def test_a_failed_month_stops_before_bronze_and_is_recorded(steps, run_log) -> N
     assert steps.bronze_calls == []
     assert steps.silver_calls == []
     assert run_log[0]["results"] == results
+
+
+def test_a_silver_rebuild_that_wrote_nothing_fails_the_step(steps) -> None:
+    steps.silver_rows = 0
+
+    results = _run()
+
+    assert results[-1].status == "failed"
+    assert "no rows reached silver.area_supply_demand_tokyo" in results[-1].detail
 
 
 def test_no_month_is_refused() -> None:
