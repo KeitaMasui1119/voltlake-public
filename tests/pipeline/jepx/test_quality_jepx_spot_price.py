@@ -14,13 +14,16 @@ import duckdb
 import polars as pl
 import pytest
 
-from common.duckdb_utils import create_duckdb_connection
-from pipeline.jepx.quality_jepx_spot_price import (
+from common.data_checks import (
     STATUS_FAIL,
     STATUS_PASS,
     STATUS_WARN,
-    GoldRelations,
     QualityCheckResult,
+    has_failures,
+)
+from common.duckdb_utils import create_duckdb_connection
+from pipeline.jepx.quality_jepx_spot_price import (
+    GoldRelations,
     check_area_day_gaps,
     check_cross_table_consistency,
     check_freshness,
@@ -28,7 +31,6 @@ from pipeline.jepx.quality_jepx_spot_price import (
     check_not_empty,
     check_price_jumps,
     check_time_code_completeness,
-    has_failures,
     run_gold_quality_checks,
 )
 

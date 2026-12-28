@@ -24,6 +24,12 @@ from decimal import Decimal
 
 import duckdb
 
+from common.data_checks import (
+    STATUS_FAIL,
+    STATUS_PASS,
+    STATUS_WARN,
+    QualityCheckResult,
+)
 from common.duckdb_utils import (
     create_duckdb_connection,
     fetch_row,
@@ -52,10 +58,6 @@ from pipeline.jepx.silver_to_gold_jepx_spot_price import (
 )
 
 logger = logging.getLogger(__name__)
-
-STATUS_PASS = "pass"  # noqa: S105 -- a check status, not a credential
-STATUS_WARN = "warn"
-STATUS_FAIL = "fail"
 
 # JEPX stopped area trading twice; those (area, date) pairs have no silver
 # rows, so their absence from gold is correct (tasks.md section 9).
@@ -87,17 +89,6 @@ class GoldRelations:
     # not pass them keeps the original three-table checks.
     monthly: str | None = None
     events: str | None = None
-
-
-@dataclass(frozen=True)
-class QualityCheckResult:
-    """Outcome of one quality check."""
-
-    name: str
-    status: str
-    detail: str
-    expected: int | None = None
-    actual: int | None = None
 
 
 def _scalar(conn: duckdb.DuckDBPyConnection, sql: str) -> int:
@@ -374,11 +365,6 @@ def run_gold_quality_checks(
         check_freshness(conn, relations, today=today, max_age_days=max_age_days),
         check_price_jumps(conn, relations, threshold=price_jump_threshold),
     ]
-
-
-def has_failures(results: list[QualityCheckResult]) -> bool:
-    """Whether any result is a ``fail`` (warnings do not count)."""
-    return any(result.status == STATUS_FAIL for result in results)
 
 
 def to_step_result(results: list[QualityCheckResult]) -> PipelineStepResult:

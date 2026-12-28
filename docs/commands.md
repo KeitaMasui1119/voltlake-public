@@ -548,6 +548,20 @@ uv run python src/main.py run-occto-area-demand-actuals-orchestrator   # D-7..D-
 Scheduled as the third step of `.github/workflows/supply-demand-pipeline.yml`
 (daily, 05:40 JST nominal). The tables are created by the first run of each layer.
 
+### 14) Check silver data (the five basic checks)
+
+`check-silver` runs the five checks of `docs/templates/pipeline.md` section 5.2
+(row count, unique key, missing values, freshness, dataset rules) over the
+recent days of every registered silver table, and exits 1 when any fails. It
+only reads. Registered: power_usage and area_supply_demand; how to add a
+dataset is in `docs/templates/silver_checks.md`.
+
+```bash
+uv run python src/main.py restore-catalog --force
+uv run python src/main.py check-silver
+uv run python src/main.py check-silver --dataset area_supply_demand --area tokyo --days 14
+```
+
 ## Dashboard
 
 A Streamlit app over the gold layer. It reads gold only -- never silver --
