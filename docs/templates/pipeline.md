@@ -49,25 +49,56 @@ flowchart LR
 
 ## 3. layer と hop の仕様
 
-### 3.1 layer(何がどこにあるか)
+### 3.1 hop と layer の対応
 
-| layer | 置き場所(テーブル / パス) | 形式 | 粒度 / 主キー | パーティション |
+(全体の見取り図。無い hop の行は消す)
+
+| hop | 入力 | 出力 | 単独コマンド | orchestrator に含むか |
 | --- | --- | --- | --- | --- |
-| raw | (`raw/…`) | (…) | (…) | (パスの切り方) |
-| bronze | (`bronze.…`) | (…) | (…) | (…) |
-| silver | (`silver.…`) | (…) | (…) | (…) |
-| gold | (`gold.…` または「なし」) | (…) | (…) | (…) |
+| source to raw | source | raw | (`scrape-…`) | (はい / いいえ) |
+| raw to bronze | raw | bronze | (`ingest-…-raw-to-bronze`) | (…) |
+| bronze to silver | bronze | silver | (`ingest-…-bronze-to-silver`) | (…) |
+| silver to gold | silver | gold | (`ingest-…-silver-to-gold`) | (…) |
 
-### 3.2 hop(どう移すか)
+### 3.2 layer ごとにできるもの
 
-| hop | 処理 | 冪等性の方針 | 単独コマンド | orchestrator に含むか |
-| --- | --- | --- | --- | --- |
-| source to raw | (取得方法) | (同じ内容ならスキップ。固定キーは書き換えない) | (`scrape-…`) | (はい / いいえ) |
-| raw to bronze | (…) | (重複の扱い) | (`ingest-…-raw-to-bronze`) | (…) |
-| bronze to silver | (…) | (窓の入れ替え) | (`ingest-…-bronze-to-silver`) | (…) |
-| silver to gold | (…または「なし」) | (…) | (…) | (…) |
+(1 テーブル、または 1 種類のファイルにつき 1 行。列の一覧は書かず、スキーマの正本を指す。無い layer は「なし」と書く)
 
-### 3.3 共通の記録
+**raw**(ファイル。共通の prefix: `raw/…/`)
+
+| 置き場所 | 中身 | 単位 |
+| --- | --- | --- |
+| (`…/ingested_at=<時刻>/<ファイル>`) | (取得した原本) | (取得ごと など) |
+| (`…/metadata.json`、`manifests/…/latest.json`) | (取得の記録、最新の sha256) | (…) |
+
+**bronze**(型とパーティション: …)
+
+| テーブル | 中身 | 1 行の単位(主キー) |
+| --- | --- | --- |
+| (`bronze.…`) | (…) | (…) |
+
+**silver**(型とパーティション: …)
+
+| テーブル | 中身 | 1 行の単位(主キー) |
+| --- | --- | --- |
+| (`silver.…`) | (…) | (…) |
+
+**gold**(型とパーティション: …)
+
+| テーブル | 中身 | 1 行の単位(主キー) |
+| --- | --- | --- |
+| (`gold.…`) | (…) | (…) |
+
+### 3.3 hop の処理と冪等性
+
+| hop | 処理 | 冪等性の方針 |
+| --- | --- | --- |
+| source to raw | (取得方法) | (同じ内容ならスキップ。固定キーは書き換えない) |
+| raw to bronze | (…) | (重複の扱い) |
+| bronze to silver | (…) | (窓の入れ替え) |
+| silver to gold | (…) | (…) |
+
+### 3.4 共通の記録
 
 - **スキーマの正本**: (`configuration/iceberg/schema/...`)
 - **取り込みログ**: (`metadata/raw_ingestion_log.parquet` に何を記録するか)
