@@ -10,6 +10,7 @@ import logging
 from cli.args import add_catalog_arg
 from cli.defaults import bronze_schema_path, default_bucket
 from cli.registry import CommandSpec
+from common.data_checks import has_failures
 from common.storage_client import ObjectStorageClient
 from common.utils import resolve_target_at
 from orchestration.pipeline_result import has_failed_step
@@ -25,7 +26,6 @@ from pipeline.jepx.bronze_to_silver_jepx_spot_price import (
 from pipeline.jepx.jepx_common import resolve_fiscal_year, resolve_fiscal_year_start
 from pipeline.jepx.quality_jepx_spot_price import (
     DEFAULT_MAX_AGE_DAYS,
-    has_failures,
     run_jepx_gold_quality_check,
 )
 from pipeline.jepx.raw_to_bronze_jepx_spot_price import (

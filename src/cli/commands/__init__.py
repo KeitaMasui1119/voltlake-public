@@ -5,6 +5,7 @@ from __future__ import annotations
 from cli.commands import (
     area_supply_demand,
     catalog_admin,
+    data_checks,
     hjks,
     jepx,
     jma,
@@ -31,4 +32,5 @@ ALL_COMMANDS: list[CommandSpec] = [
     *silver_admin.COMMANDS,
     *metadata_admin.COMMANDS,
     *catalog_admin.COMMANDS,
+    *data_checks.COMMANDS,
 ]

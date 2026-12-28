@@ -510,6 +510,10 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "max_age_days": 3,
         },
     ),
+    "check-silver": (
+        [],
+        {"catalog": "dlh_dev", "dataset": None, "area": None, "days": 7},
+    ),
     "backfill-jepx": (
         ["--from-fiscal-year", "2005"],
         {
@@ -714,7 +718,7 @@ def _run_check_jepx_gold(
     monkeypatch: pytest.MonkeyPatch, parser: argparse.ArgumentParser, status: str
 ) -> None:
     from cli.commands import jepx
-    from pipeline.jepx.quality_jepx_spot_price import QualityCheckResult
+    from common.data_checks import QualityCheckResult
 
     monkeypatch.setattr(
         jepx,
