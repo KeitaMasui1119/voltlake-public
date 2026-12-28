@@ -40,7 +40,7 @@ writes it: `reconcile-jma-raw-log` (also run at the start of
 Which crons scrape is `SCRAPE_CRONS` in `src/index.js`.
 
 JEPX has no pipeline logic in the Worker: its workflow still does the work,
-with the `DEV_R2_*` secrets, exactly as before.
+with the `R2_PRD_*` secrets, exactly as before.
 
 ## What it does
 
@@ -97,15 +97,16 @@ elsewhere does not start it. A manual run (Actions → Deploy Worker → Run
 workflow) redeploys `main` as it is. A failed run posts to `#voltlake-alerts`
 like the other workflows.
 
-It needs two repository secrets, set once:
+It needs two secrets in the `production-admin` GitHub Environment (main
+only; each deploy waits for a reviewer's approval; `docs/secrets.md`):
 
 | Secret | What |
 |---|---|
 | `CLOUDFLARE_API_TOKEN` | Cloudflare dashboard → My Profile → API Tokens → Create Token → *Create Custom Token*. Permissions: **Account → Workers Scripts → Edit** only. Account Resources: **Include → your account**. No zone. Leave *Client IP Address Filtering* empty (runners change IP). |
 | `CLOUDFLARE_ACCOUNT_ID` | the Account ID shown on the Workers & Pages overview (right column), or `npx wrangler whoami` |
 
-Put each in GitHub: repository → Settings → Secrets and variables → Actions →
-*New repository secret*. If the first deploy fails with an authentication
+Put each in GitHub: repository → Settings → Environments → `production-admin`
+→ *Add environment secret*. If the first deploy fails with an authentication
 error (Cloudflare code 10000) despite both being set, recreate the token from
 the *Edit Cloudflare Workers* template instead, still limited to your account.
 
@@ -115,7 +116,7 @@ warns when one is missing; set it with `npx wrangler secret put <NAME>` (no
 redeploy needed).
 
 Token expiry: a Cloudflare API token has none unless you set a TTL. If it is
-ever leaked, roll it in the dashboard and update the GitHub secret.
+ever leaked, roll it in the dashboard and update the environment secret.
 
 ## Smoke test (without waiting for the cron)
 
@@ -228,7 +229,7 @@ curl "http://localhost:8787/__scheduled?cron=20+9+*+*+*"
 |---|---|---|
 | GitHub fine-grained token (`GITHUB_TOKEN`) | _fill in after step 1_ | Worker secret only |
 | Slack Incoming Webhook (`SLACK_WEBHOOK_URL`) | does not expire | Worker secret and repository secret |
-| Cloudflare API token (`CLOUDFLARE_API_TOKEN`) | none unless a TTL was set | repository secret only (deploy) |
+| Cloudflare API token (`CLOUDFLARE_API_TOKEN`) | none unless a TTL was set | `production-admin` environment secret only (deploy) |
 
 GitHub emails before a fine-grained token expires. To rotate: create a new
 token and run `npx wrangler secret put GITHUB_TOKEN` again; no redeploy is needed.

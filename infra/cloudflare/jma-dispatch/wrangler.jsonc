@@ -15,7 +15,7 @@
     "REF": "main"
   },
   // The dev bucket, bound so the JMA scrape writes raw snapshots without any
-  // credentials (src/scrape.js). Bucket-wide, like the DEV_R2_* token.
+  // credentials (src/scrape.js). Bucket-wide, like the R2_PRD_* token.
   "r2_buckets": [
     { "binding": "RAW_BUCKET", "bucket_name": "jp-power-grid-dev" }
   ],

@@ -7,7 +7,7 @@ name: JMA XML
 # saves every report not stored yet. See docs/design/jma-xml-feed.md (issue #225).
 #
 # Raw only; it never touches the catalog. Bronze and silver are run separately.
-# Writes to the dev bucket with the DEV_R2_* token, as jma-forecast.yml does.
+# Writes to the dev bucket with the R2_PRD_* token, as jma-forecast.yml does.
 
 on:
   schedule:
@@ -36,22 +36,26 @@ env:
 jobs:
   scrape:
     name: Save JMA XML reports (R2 dev)
+    # The secrets live in the `production` GitHub Environment (docs/secrets.md):
+    # runs from main only, no reviewers, so the schedule and the Worker's
+    # dispatch run unattended.
+    environment: production
     runs-on: ubuntu-latest
     # A first run after a long gap fetches up to ~370 reports one second apart.
     timeout-minutes: 20
     steps:
       - name: Require the R2 secrets
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
         run: |
           missing=()
-          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
-          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
-          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("R2_PRD_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("R2_PRD_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("R2_PRD_SECRET_ACCESS_KEY")
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::Repository secrets not set: ${missing[*]}"
+            echo "::error::Secrets not set in this job's GitHub Environment (docs/secrets.md): ${missing[*]}"
             exit 1
           fi
       - uses: actions/checkout@v7
@@ -60,11 +64,13 @@ jobs:
         # Exits non-zero if the feed could not be read or any report failed, so
         # the run goes red and GitHub emails the failure; the rest are still saved.
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py scrape-jma-xml --feed long
       - name: Check the R2 token's expiry
         if: ${{ !cancelled() }}
         uses: ./.github/actions/check-r2-token-expiry
+        with:
+          expires-on: ${{ vars.R2_PRD_TOKEN_EXPIRES_ON }}

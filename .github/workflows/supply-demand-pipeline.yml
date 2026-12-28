@@ -27,7 +27,7 @@ name: Supply and demand pipeline
 # are corrected the month after, which is why last month is fetched again.
 # Design: docs/design/supply-demand-scheduled-pipeline.md.
 #
-# Runs against the dev bucket with the DEV_R2_* secrets, like the OCCTO job. The
+# Runs against the dev bucket with the R2_PRD_* secrets, like the OCCTO job. The
 # Iceberg catalog DB is local state, so the job restores it from the newest
 # backup first and backs it up again at the end.
 
@@ -75,6 +75,10 @@ env:
 jobs:
   pipeline:
     name: Supply and demand raw to silver (R2 dev)
+    # The secrets live in the `production` GitHub Environment (docs/secrets.md):
+    # runs from main only, no reviewers, so the schedule and the Worker's
+    # dispatch run unattended.
+    environment: production
     runs-on: ubuntu-latest
     # Not timed yet: the first manual run sets the real figure. The limit is
     # generous on purpose and is to be tightened from that run.
@@ -85,16 +89,16 @@ jobs:
     steps:
       - name: Require the R2 secrets
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
         run: |
           missing=()
-          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
-          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
-          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("R2_PRD_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("R2_PRD_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("R2_PRD_SECRET_ACCESS_KEY")
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::Repository secrets not set: ${missing[*]}"
+            echo "::error::Secrets not set in this job's GitHub Environment (docs/secrets.md): ${missing[*]}"
             exit 1
           fi
       - name: Resolve the target dates, companies and areas
@@ -156,16 +160,16 @@ jobs:
       - name: Restore the catalog DB
         id: restore
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py restore-catalog
       - name: supply_demand_actuals raw to silver
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
           FROM_DATE: ${{ steps.target.outputs.from }}
           TO_DATE: ${{ steps.target.outputs.to }}
@@ -191,9 +195,9 @@ jobs:
         # Runs after a failure above: the two groups come from different sites.
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
           AREAS: ${{ steps.target.outputs.areas }}
         # Same rule as above: an area whose scrape or load failed does not stop
@@ -221,9 +225,9 @@ jobs:
         # file and is picked up by a later run inside the seven-day window.
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
           FROM_DATE: ${{ steps.target.outputs.from }}
           TO_DATE: ${{ steps.target.outputs.to }}
@@ -235,14 +239,16 @@ jobs:
         # it failed, and the backup must not fall behind storage.
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py backup-catalog
       - name: Check the R2 token's expiry
         # Last, after the pipeline and the catalog backup: from two weeks before
-        # the DEV_R2_* token expires this fails the run, and GitHub's failure
+        # the R2_PRD_* token expires this fails the run, and GitHub's failure
         # email is the reminder. The date lives in the action (issue #169).
         if: ${{ !cancelled() }}
         uses: ./.github/actions/check-r2-token-expiry
+        with:
+          expires-on: ${{ vars.R2_PRD_TOKEN_EXPIRES_ON }}

@@ -47,6 +47,10 @@ env:
 jobs:
   migrate:
     name: Basin migrate (${{ inputs.action }})
+    # The secrets live in the `production-admin` GitHub Environment
+    # (docs/secrets.md): runs from main only, and each run waits for a
+    # reviewer's approval before the job starts.
+    environment: production-admin
     runs-on: ubuntu-latest
     # About 1.1 GB of live data in 88 tables (2026-12-22), read once to copy
     # and once more on each side to verify. Minutes cost nothing on a public
@@ -60,22 +64,22 @@ jobs:
           ACTION: ${{ inputs.action }}
           TABLE_INPUT: ${{ inputs.table }}
           APPLY: ${{ inputs.apply }}
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           BASIN_URI: ${{ secrets.BASIN_URI }}
           BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
           BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: |
           missing=()
-          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
-          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
-          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("R2_PRD_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("R2_PRD_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("R2_PRD_SECRET_ACCESS_KEY")
           [ -n "$BASIN_URI" ] || missing+=("BASIN_URI")
           [ -n "$BASIN_WAREHOUSE" ] || missing+=("BASIN_WAREHOUSE")
           [ -n "$BASIN_TOKEN" ] || missing+=("BASIN_TOKEN")
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::Repository secrets not set: ${missing[*]}"
+            echo "::error::Secrets not set in this job's GitHub Environment (docs/secrets.md): ${missing[*]}"
             exit 1
           fi
           case "$ACTION" in
@@ -98,18 +102,18 @@ jobs:
         # The source is read through the newest backup. restore-catalog exits 1
         # if that backup is behind storage: a stale source would be copied.
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py restore-catalog --force
       - name: Run tools/migrate_to_basin.py
         # The secrets are set on this step only: checkout and setup-uv have no
         # need to see them. The S3 side of Basin uses the same dev token.
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
           BASIN_URI: ${{ secrets.BASIN_URI }}
           BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}

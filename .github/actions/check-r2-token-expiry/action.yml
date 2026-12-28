@@ -1,10 +1,17 @@
 name: Check the R2 token's expiry
 description: >
-  Fail the job from two weeks before the DEV_R2_* token expires, so that
-  GitHub's failure email is the reminder to renew it. Run it last, after the
-  real work has finished. The DEV_R2_* secrets hold the same token as .env;
-  when renewing, set the new date here -- the one place every scheduled
-  workflow reads it from (issue #169).
+  Fail the job from two weeks before the R2_PRD_* token expires, so that
+  GitHub's failure email (and the Slack failure notice) is the reminder to
+  renew it. Run it last, after the real work has finished. The date is the
+  repository variable R2_PRD_TOKEN_EXPIRES_ON, set when the token is issued,
+  so a renewal changes a setting, not code (docs/secrets.md, issue #169).
+  Since 2026-12-28 the R2_PRD_* token is held only in GitHub; the local .env
+  has its own read-only token.
+
+inputs:
+  expires-on:
+    description: "The token's expiry date, YYYY-MM-DD: pass vars.R2_PRD_TOKEN_EXPIRES_ON"
+    required: true
 
 runs:
   using: composite
@@ -13,12 +20,16 @@ runs:
     - name: Check the R2 token's expiry
       shell: bash
       env:
-        TOKEN_EXPIRES_ON: "2027-10-29"
+        TOKEN_EXPIRES_ON: ${{ inputs.expires-on }}
         WARN_DAYS: "14"
       run: |
-        days_left=$(( ($(date -ud "$TOKEN_EXPIRES_ON" +%s) - $(date -u +%s)) / 86400 ))
-        if [ "$days_left" -le "$WARN_DAYS" ]; then
-          echo "::error::The DEV_R2_* token expires on $TOKEN_EXPIRES_ON ($days_left days left). Renew it in .env and the GitHub Secrets (issue #169)."
+        if ! [[ "$TOKEN_EXPIRES_ON" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+          echo "::error::The repository variable R2_PRD_TOKEN_EXPIRES_ON is not set or not YYYY-MM-DD. Set it to the R2_PRD_* token's expiry date (docs/secrets.md)."
           exit 1
         fi
-        echo "The DEV_R2_* token expires on $TOKEN_EXPIRES_ON ($days_left days left)"
+        days_left=$(( ($(date -ud "$TOKEN_EXPIRES_ON" +%s) - $(date -u +%s)) / 86400 ))
+        if [ "$days_left" -le "$WARN_DAYS" ]; then
+          echo "::error::The R2_PRD_* token expires on $TOKEN_EXPIRES_ON ($days_left days left). Reissue it and update both GitHub Environments and R2_PRD_TOKEN_EXPIRES_ON (docs/secrets.md)."
+          exit 1
+        fi
+        echo "The R2_PRD_* token expires on $TOKEN_EXPIRES_ON ($days_left days left)"

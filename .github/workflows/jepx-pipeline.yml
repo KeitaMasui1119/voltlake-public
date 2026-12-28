@@ -5,8 +5,8 @@ name: JEPX pipeline
 # forecast -- but until this job existed the pipeline was run by hand and sat
 # 18 days stale (2026-11-01 to 11-19). Design: docs/design/jepx-scheduled-pipeline.md.
 #
-# Runs against the dev bucket with the DEV_R2_* secrets, the same token as the
-# JMA workflow. The Iceberg catalog DB is local state, so the job restores it
+# Runs against the dev bucket with the R2_PRD_* secrets of the `production`
+# GitHub Environment, like the JMA workflow. The Iceberg catalog DB is local state, so the job restores it
 # from the newest backup first; the CLI backs it up again after each command
 # that writes to it.
 #
@@ -89,6 +89,10 @@ jobs:
     # backup-needed is skipped on a dispatch, which would skip this job too
     # without the explicit condition.
     if: ${{ !cancelled() && (needs.backup-needed.result == 'skipped' || needs.backup-needed.outputs.run == 'true') }}
+    # The secrets live in the `production` GitHub Environment (docs/secrets.md):
+    # runs from main only, no reviewers, so the schedule and the Worker's
+    # dispatch run unattended.
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # The secrets are set on the steps that use them, not on the job: the token
@@ -97,16 +101,16 @@ jobs:
     steps:
       - name: Require the R2 secrets
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
         run: |
           missing=()
-          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
-          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
-          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("R2_PRD_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("R2_PRD_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("R2_PRD_SECRET_ACCESS_KEY")
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::Repository secrets not set: ${missing[*]}"
+            echo "::error::Secrets not set in this job's GitHub Environment (docs/secrets.md): ${missing[*]}"
             exit 1
           fi
       - uses: actions/checkout@v7
@@ -118,34 +122,34 @@ jobs:
         # against the newest metadata on storage and exits 1 if it is behind,
         # so a stale backup stops the run here instead of rewinding tables.
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py restore-catalog
       - name: Raw, bronze and silver
         # Exits 1 if any step failed. Gold is its own step below, so a
         # failure shows which layer broke; --run-gold-step is not used.
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py run-jepx-orchestrator
       - name: Gold
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py ingest-jepx-silver-to-gold
       - name: Check the gold tables
         # Fails the run on a stale or inconsistent gold table, so GitHub's
         # failure email is how a stopped pipeline gets noticed.
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py check-jepx-gold
       - name: Back up the catalog DB
@@ -157,14 +161,16 @@ jobs:
         # what makes the local DB safe to publish as the newest copy.
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py backup-catalog
       - name: Check the R2 token's expiry
         # Last, after the pipeline and the catalog backup: from two weeks before the
-        # DEV_R2_* token expires this fails the run, and GitHub's failure email
+        # R2_PRD_* token expires this fails the run, and GitHub's failure email
         # is the reminder. The date lives in the action (issue #169).
         if: ${{ !cancelled() }}
         uses: ./.github/actions/check-r2-token-expiry
+        with:
+          expires-on: ${{ vars.R2_PRD_TOKEN_EXPIRES_ON }}

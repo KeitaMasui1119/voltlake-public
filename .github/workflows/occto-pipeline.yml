@@ -6,7 +6,7 @@ name: OCCTO pipeline
 # existed the pipeline was run by hand and dev held a few scattered days.
 # Design: docs/design/occto-scheduled-pipeline.md.
 #
-# Runs against the dev bucket with the DEV_R2_* secrets, like the JEPX job. The
+# Runs against the dev bucket with the R2_PRD_* secrets, like the JEPX job. The
 # Iceberg catalog DB is local state, so the job restores it from the newest
 # backup first; the CLI backs it up again after the orchestrator writes to it.
 
@@ -49,6 +49,10 @@ env:
 jobs:
   pipeline:
     name: OCCTO raw to silver (R2 dev)
+    # The secrets live in the `production` GitHub Environment (docs/secrets.md):
+    # runs from main only, no reviewers, so the schedule and the Worker's
+    # dispatch run unattended.
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # The secrets are set on the steps that use them, not on the job: the token
@@ -57,16 +61,16 @@ jobs:
     steps:
       - name: Require the R2 secrets
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
         run: |
           missing=()
-          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("DEV_R2_ENDPOINT_URL")
-          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("DEV_R2_ACCESS_KEY_ID")
-          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("DEV_R2_SECRET_ACCESS_KEY")
+          [ -n "$AWS_ENDPOINT_URL" ] || missing+=("R2_PRD_ENDPOINT_URL")
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("R2_PRD_ACCESS_KEY_ID")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("R2_PRD_SECRET_ACCESS_KEY")
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::Repository secrets not set: ${missing[*]}"
+            echo "::error::Secrets not set in this job's GitHub Environment (docs/secrets.md): ${missing[*]}"
             exit 1
           fi
       - name: Resolve the target dates
@@ -114,16 +118,16 @@ jobs:
       - name: Restore the catalog DB
         id: restore
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py restore-catalog
       - name: Raw, bronze and silver
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
           FROM_DATE: ${{ steps.dates.outputs.from }}
           TO_DATE: ${{ steps.dates.outputs.to }}
@@ -135,14 +139,16 @@ jobs:
         # days before it failed, and the backup must not fall behind storage.
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py backup-catalog
       - name: Check the R2 token's expiry
         # Last, after the pipeline and the catalog backup: from two weeks before
-        # the DEV_R2_* token expires this fails the run, and GitHub's failure
+        # the R2_PRD_* token expires this fails the run, and GitHub's failure
         # email is the reminder. The date lives in the action (issue #169).
         if: ${{ !cancelled() }}
         uses: ./.github/actions/check-r2-token-expiry
+        with:
+          expires-on: ${{ vars.R2_PRD_TOKEN_EXPIRES_ON }}
