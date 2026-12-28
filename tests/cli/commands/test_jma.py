@@ -207,6 +207,18 @@ def test_the_orchestrator_defaults_to_every_forecast_date(
 
     assert calls[0]["silver_from_date"] is None
     assert calls[0]["silver_to_date"] is None
+    assert calls[0]["from_raw"] is False
+
+
+def test_the_orchestrator_can_start_from_raw(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sys.argv", [*ORCHESTRATOR_ARGV, "--from-raw"])
+    calls = _patch_orchestrator(monkeypatch, _steps("skipped", "success", "success"))
+
+    main_module.main()
+
+    assert calls[0]["from_raw"] is True
 
 
 # --- scrape-jma-xml ---------------------------------------------------------

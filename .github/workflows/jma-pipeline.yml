@@ -116,16 +116,12 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
         run: uv run --locked python src/main.py restore-catalog
-      - name: Raw to bronze
-        # Every snapshot the ingestion log lists as pending, including the ones
-        # the Worker saved (reconciled into the log first).
-        env:
-          AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-        run: uv run --locked python src/main.py ingest-jma-forecast-raw-to-bronze
-      - name: Bronze to silver
+      - name: Raw to bronze to silver
+        # --from-raw: loads every snapshot the ingestion log lists as pending,
+        # including the ones the Worker saved (reconciled into the log first),
+        # and fetches nothing. The orchestrator, not the two single-layer
+        # commands: it fails the run when a silver table wrote no rows, and
+        # records the steps in metadata.pipeline_run_log.
         env:
           AWS_ENDPOINT_URL: ${{ secrets.DEV_R2_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
@@ -137,7 +133,7 @@ jobs:
           args=()
           [ -n "$FROM_DATE" ] && args+=(--from-date "$FROM_DATE")
           [ -n "$TO_DATE" ] && args+=(--to-date "$TO_DATE")
-          uv run --locked python src/main.py ingest-jma-forecast-bronze-to-silver "${args[@]}"
+          uv run --locked python src/main.py run-jma-orchestrator --from-raw "${args[@]}"
       - name: Back up the catalog DB
         # Also after a failed step: bronze may have been written before silver
         # failed, and the backup must not fall behind storage.

@@ -195,6 +195,52 @@ def test_a_named_silver_range_rebuilds_even_when_nothing_is_new(layers) -> None:
     assert layers["calls"]["silver"]["to_date"] == date(2026, 11, 2)
 
 
+def test_from_raw_fetches_nothing_and_loads_what_raw_holds(layers) -> None:
+    results = _by_name(
+        jma_pipeline.run_jma_orchestrated_pipeline(**_pipeline_kwargs(from_raw=True))
+    )
+
+    assert "raw" not in layers["calls"]
+    assert results["source_to_raw"].status == STATUS_SKIPPED
+    assert results["raw_to_bronze"].status == STATUS_SUCCESS
+    assert results["bronze_to_silver"].status == STATUS_SUCCESS
+    assert len(layers["run_log"]) == 1
+
+
+def test_from_raw_rebuilds_silver_even_when_bronze_gained_nothing(layers) -> None:
+    """Re-running the job after a silver failure must rebuild silver."""
+    layers["bronze_rows"] = 0
+
+    results = _by_name(
+        jma_pipeline.run_jma_orchestrated_pipeline(**_pipeline_kwargs(from_raw=True))
+    )
+
+    assert results["raw_to_bronze"].status == STATUS_SKIPPED
+    assert results["bronze_to_silver"].status == STATUS_SUCCESS
+
+
+def test_from_raw_still_holds_silver_back_after_a_bronze_error(layers) -> None:
+    layers["bronze_error"] = ValueError("Cannot flatten s3://b/k: bad json")
+
+    results = _by_name(
+        jma_pipeline.run_jma_orchestrated_pipeline(**_pipeline_kwargs(from_raw=True))
+    )
+
+    assert results["raw_to_bronze"].status == STATUS_FAILED
+    assert "silver" not in layers["calls"]
+
+
+def test_from_raw_fails_when_a_silver_table_wrote_nothing(layers) -> None:
+    """The daily job had no such check while it called the silver command."""
+    layers["silver_result"] = _silver_result(pop=0)
+
+    results = _by_name(
+        jma_pipeline.run_jma_orchestrated_pipeline(**_pipeline_kwargs(from_raw=True))
+    )
+
+    assert results["bronze_to_silver"].status == STATUS_FAILED
+
+
 def test_silver_defaults_to_every_forecast_date(layers) -> None:
     jma_pipeline.run_jma_orchestrated_pipeline(**_pipeline_kwargs())
 

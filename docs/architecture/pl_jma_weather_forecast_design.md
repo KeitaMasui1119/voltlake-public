@@ -5,7 +5,7 @@ the JMA (気象庁) forecast. One entry point:
 
 | CLI command | Function | Purpose |
 |---|---|---|
-| `run-jma-orchestrator` | `run_jma_orchestrated_pipeline()` | One forward-moving run: fetch the newest issuance, load every pending snapshot, rebuild silver |
+| `run-jma-orchestrator` | `run_jma_orchestrated_pipeline()` | One forward-moving run: fetch the newest issuance, load every pending snapshot, rebuild silver. `--from-raw` fetches nothing and starts at raw to bronze |
 
 Every step returns a `PipelineStepResult` carrying `name`, `status`
 (`success` / `skipped` / `failed`) and a `detail` string. The command's exit
@@ -114,22 +114,25 @@ follows new bronze rows has no legitimate empty table.
 
 ---
 
-## 2. Scheduling is not part of this command
+## 2. Scheduling
 
-No schedule runs `run-jma-orchestrator`. Raw collection and bronze / silver run
-as separate workflows, so that collection never depends on the catalog DB.
+Raw collection and bronze / silver run as separate workflows, so that
+collection never depends on the catalog DB. The bronze / silver job runs
+`run-jma-orchestrator --from-raw`: step 1 is recorded as `skipped`, and silver
+is rebuilt even when bronze gained no rows, because re-running the job is how a
+silver failure is recovered.
 
 | What runs | Started by | When (JST) | Steps |
 |---|---|---|---|
 | Cloudflare Worker (`infra/cloudflare/jma-dispatch/`) | its cron | every ten minutes for the hour after each issuance | saves the forecast JSON to raw; dispatches `jma-forecast.yml` only if that fell short |
 | `jma-forecast.yml` | the Worker, plus a sparse `schedule` as backup | :10 and :40 of 05 / 11 / 17 for the backup | `scrape-jma-forecast` (JSON, raw only) |
 | `jma-xml.yml` | `schedule` | 05:20 / 11:20 / 17:20 and 18:30 | `scrape-jma-xml` (XML feed, raw only) |
-| `jma-pipeline.yml` | `schedule`, or by hand | 19:20 | `restore-catalog`, raw to bronze, bronze to silver, `backup-catalog` |
+| `jma-pipeline.yml` | `schedule`, or by hand | 19:20 | `restore-catalog`, `run-jma-orchestrator --from-raw`, `backup-catalog` |
 
 GitHub starts `schedule` runs late or drops them, so these times are nominal.
 The operating detail is in `docs/pipelines/jma.md`.
 
-`run-jma-orchestrator` remains for running all three layers by hand. Two things
+Without `--from-raw` the command runs all three layers by hand. Two things
 to know when doing so:
 
 - **It writes the catalog.** Check that no catalog-writing workflow is running

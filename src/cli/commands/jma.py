@@ -261,6 +261,12 @@ def _configure_orchestrator(parser: argparse.ArgumentParser) -> None:
         help="Append to bronze even if a snapshot's source_data is already there",
     )
     parser.add_argument(
+        "--from-raw",
+        action="store_true",
+        help="Fetch nothing: load what raw already holds, then rebuild silver"
+        " even if bronze gained no rows (what jma-pipeline.yml runs)",
+    )
+    parser.add_argument(
         "--bronze-location",
         default=None,
         help="Bronze table location scanned by DuckDB"
@@ -286,6 +292,7 @@ def _handle_orchestrator(
         silver_schema_dir=args.schema_dir,
         silver_from_date=silver_from_date,
         silver_to_date=silver_to_date,
+        from_raw=args.from_raw,
     )
     for result in results:
         logger.info(

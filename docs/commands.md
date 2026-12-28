@@ -431,6 +431,8 @@ The three layers also run as one command, which records the run in
 uv run python src/main.py run-jma-orchestrator
 # rebuild a forecast_date window even when nothing new arrived
 uv run python src/main.py run-jma-orchestrator --from-date 2026-11-01 --to-date 2026-11-08
+# fetch nothing: load what raw holds and rebuild silver (what jma-pipeline.yml runs)
+uv run python src/main.py run-jma-orchestrator --from-raw
 ```
 
 Bronze and silver only run when there is something to do (a snapshot was

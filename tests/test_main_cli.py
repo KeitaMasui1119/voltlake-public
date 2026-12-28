@@ -413,6 +413,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "bucket": "jp-power-grid-dev",
             "catalog": "dlh_dev",
             "allow_duplicate_source": False,
+            "from_raw": False,
             "bronze_location": None,
             "schema_dir": str(SCHEMA_ROOT / "silver" / "jma_forecast"),
             "target_date": None,
