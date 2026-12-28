@@ -73,6 +73,9 @@ class AreaConfig:
     # weeks after it ends needs more, or a run would fetch only months that are
     # not out yet.
     lookback_months: int = 1
+    # How old (JST days) the newest value may be before a run fails. 3 covers a
+    # company that updates every day.
+    max_age_days: int = 3
 
     @property
     def dataset_name(self) -> str:
@@ -101,6 +104,11 @@ AREAS: dict[str, AreaConfig] = {
                 "supply_demand_results/csv/eria_jukyu_{ym}_01.csv"
             ),
             start_month="202404",
+            # Updated about once a week, on a Monday after the morning run: the
+            # file was the same in every run from 2026-12-22 to 12-28 09:13 JST
+            # and held 12-21..12-27 by midday on the 28th. A Monday run thus
+            # sees values eight days old; 15 lets one update be skipped.
+            max_age_days=15,
         ),
         AreaConfig(
             area="tohoku",
@@ -114,6 +122,9 @@ AREAS: dict[str, AreaConfig] = {
             # after it ends. Four months keep the two newest published ones in
             # every run.
             lookback_months=3,
+            # The same lateness: on 2026-12-18 the newest month ended 48 days
+            # before.
+            max_age_days=90,
         ),
         AreaConfig(
             area="tokyo",

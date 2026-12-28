@@ -17,11 +17,14 @@ import logging
 from collections.abc import Sequence
 
 from common.storage_client import ObjectStorageClient
+from common.timezones import JST
+from common.utils import get_now_utc
 from orchestration.pipeline_result import (
     STATUS_FAILED,
     STATUS_SKIPPED,
     STATUS_SUCCESS,
     PipelineStepResult,
+    verify_silver_is_fresh,
     verify_silver_wrote_rows,
 )
 from orchestration.recorded_run import RecordedRun
@@ -140,6 +143,15 @@ def run_area_supply_demand_orchestrated_pipeline(
                 silver.write.rows_written,
                 target_description=silver.write.table_identifier,
             )
+            today = get_now_utc().astimezone(JST).date()
+            # A backfill of older months only says nothing about freshness.
+            if not reason and months[-1] >= today.strftime("%Y%m"):
+                status, reason = verify_silver_is_fresh(
+                    silver.newest_value_date,
+                    today=today,
+                    max_age_days=AREAS[area].max_age_days,
+                    target_description=silver.write.table_identifier,
+                )
             if reason:
                 logger.error("bronze_to_silver step failed verification: %s", reason)
             run.finish(

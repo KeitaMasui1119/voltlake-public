@@ -25,6 +25,7 @@ from pipeline.area_supply_demand.area_supply_demand_common import VALUE_COLUMN_N
 from pipeline.area_supply_demand.bronze_to_silver_area_supply_demand import (
     TARGET_DATE_COLUMN,
     extract_area_supply_demand_frame,
+    find_newest_value_date,
 )
 
 SOURCE_RELATION = "bronze_rows"
@@ -172,3 +173,16 @@ def test_window_is_none_when_nothing_staged() -> None:
     empty = pl.DataFrame({TARGET_DATE_COLUMN: pl.Series([], dtype=pl.Date)})
 
     assert date_window(TARGET_DATE_COLUMN, empty) is None
+
+
+def test_the_newest_value_date_ignores_blank_and_zero_rows() -> None:
+    """Hokkaido's file already holds blank rows up to the end of the month."""
+    frame = pl.DataFrame(
+        {
+            "target_date": [date(2026, 12, d) for d in (26, 27, 28, 31)],
+            "demand_mw": [4100, 4202, None, 0],
+        }
+    )
+
+    assert find_newest_value_date(frame) == date(2026, 12, 27)
+    assert find_newest_value_date(frame.tail(2)) is None
