@@ -89,17 +89,36 @@ flowchart LR
 
 ワークフローのステップ: R2 secrets の確認 → 対象日の決定 → `restore-catalog` → `run-occto-orchestrator --target-date <from> --to-date <to>` → `backup-catalog`(途中で失敗しても実行する)→ トークン期限の確認。
 
-## 5. 品質チェック
+## 5. テストと品質チェック
 
-JEPX と違い、OCCTO には gold のチェックがない。silver の行数検証が、取り込みの失敗を見つける経路になっている。
+### 5.1 コードのテスト(変更したときに動かす)
 
-| 対象の hop | チェック | 内容 | 失敗したとき |
+| 項目 | 対象の hop | 確かめること | テストの場所 |
 | --- | --- | --- | --- |
-| source to raw | 未公開日の検知(`reject_html_body`) | 取得した本文が HTML なら、何も保存せずに止める | そのステップが失敗し、終了コード 1 |
-| bronze to silver | silver の行数検証(`verify_silver_row_counts`) | ステージングした行が 0、全行が検証で落ちた、のどちらかなら失敗にする | ステップが `failed` になり、終了コード 1 |
-| bronze to silver | 期待行数との一致 | 書き込んだ行数が、検証を通った行数 × 48 と一致する。UNPIVOT は空きのコマも 1 行にするので、倍率が厳密に決まる | ステップが `failed` になり、終了コード 1 |
+| 変換ロジック | bronze to silver | 48 コマの展開と時刻(JST)の対応、日付の書式、桁区切り、NULL、改訂の最新行の採用 | `tests/pipeline/occto/test_bronze_to_silver_occto_unit_generation.py` |
+| 冪等性 | source to raw | 内容が同じなら保存しない | `tests/pipeline/occto/test_source_to_raw_occto.py` |
+| 冪等性 | raw to bronze、bronze to silver | **テストなし**(未整備)。`source_data` の判定と区間置換で、2 回流しても変わらない作りにしている | なし |
+| 異常な入力 | source to raw | HTML(未公開の日)が返ったら保存しない | `tests/pipeline/occto/test_source_to_raw_occto.py` |
+| 異常な入力 | raw to bronze | 読めないファイルなら run が失敗し、記録が残る | `tests/orchestration/test_occto_pipeline_orchestrator.py` |
+| 異常な入力(列の不足、空のファイル) | raw to bronze | **テストなし**(未整備)。列が足りなければ例外で止まる実装になっている | なし |
+| 通し(e2e) | source to raw 〜 bronze to silver | **テストなし**(未整備)。orchestrator のテストは各 hop を差し替えており、つなぎ目は確かめていない。`tests/e2e/test_occto_area_demand_e2e.py` は別のデータセットのもの | なし |
 
-失敗があると run が失敗し、`notify-failure.yml` が Slack に通知する。`schedule` が起動せず run 自体が無い場合は、Worker の鮮度チェック(毎日 18:20 JST)が、D-1 か D-2 の manifest が無いことを Slack に知らせる。
+### 5.2 データのチェック(実行のたびに動かす)
+
+gold のチェックが無いので、silver の行数検証が、取り込みの失敗を見つける主な経路になっている。
+
+| 項目 | 対象の hop | 内容(実装) | 失敗したとき |
+| --- | --- | --- | --- |
+| 件数 | bronze to silver | 対象の行が 0、全行が検証で落ちた、のどちらかなら失敗(`verify_silver_row_counts`)。対象日の範囲(既定は 7 日分)の合計で見るので、1 日分だけの欠けは見つからない | run が失敗する |
+| 件数 | bronze to silver | 書き込んだ行数が、検証を通った行数 × 48 と一致する。UNPIVOT は空きのコマも 1 行にするので、倍率が厳密に決まる | run が失敗する |
+| 主キーの一意性 | bronze to silver | 書き込む前にキー重複を調べ、あれば書かない(`ensure_unique_keys`) | run が失敗する |
+| 必須列の NULL | bronze to silver | 対象日か発電所コードが NULL、または 48 コマがすべて NULL なら、その行を落とす | warn のみ(全行が落ちたときだけ失敗) |
+| 鮮度 | source to raw | Worker の鮮度チェック(毎日 18:20 JST)。D-1 と D-2 の manifest が無い。silver の鮮度は調べていない | Slack に通知 |
+| 未公開日の検知 | source to raw | 取得した本文が HTML なら、保存せずに止める(`reject_html_body`) | run が失敗する |
+| 負の発電量 | bronze to silver | 負の値があれば、その行を落とす | warn のみ(全行が落ちたときだけ失敗) |
+| 日量との一致 | bronze to silver | 48 コマの合計が `daily_amount` と一致する。合わない行も書き込む | warn のみ |
+
+- **失敗の通知**: run が失敗すると、`notify-failure.yml` が Slack に知らせる。run が起動しなかった場合は、Worker の鮮度チェックが知らせる
 
 ## 6. 障害時の扱い
 
