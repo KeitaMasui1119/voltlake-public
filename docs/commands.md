@@ -463,6 +463,9 @@ uv run python src/main.py scrape-area-supply-demand --area tokyo            # th
 uv run python src/main.py scrape-area-supply-demand --area tokyo --from-month 202410 --to-month 202410
 uv run python src/main.py ingest-area-supply-demand-raw-to-bronze --area tokyo
 uv run python src/main.py ingest-area-supply-demand-bronze-to-silver --area tokyo
+
+# All three under one run id, recorded in metadata.pipeline_run_log (what the schedule runs)
+uv run python src/main.py run-area-supply-demand-orchestrator --area tokyo
 ```
 
 Scheduled together with supply_demand_actuals by `.github/workflows/supply-demand-pipeline.yml`
@@ -502,6 +505,11 @@ uv run python src/main.py ingest-hjks-outages-bronze-to-silver
 uv run python src/main.py scrape-hjks-units
 uv run python src/main.py ingest-hjks-units-raw-to-bronze
 uv run python src/main.py ingest-hjks-units-bronze-to-silver
+
+# Each list's three steps under one run id, recorded in metadata.pipeline_run_log
+# (what the schedule runs)
+uv run python src/main.py run-hjks-orchestrator --list outages
+uv run python src/main.py run-hjks-orchestrator --list units
 ```
 
 The unit list is `bronze.hjks_units` / `silver.hjks_units`. A unit is identified by
@@ -530,6 +538,9 @@ uv run python src/main.py scrape-occto-area-demand-actuals          # D-7..D-1 (
 uv run python src/main.py scrape-occto-area-demand-actuals --from-date 2026-12-01 --to-date 2026-12-13
 uv run python src/main.py ingest-occto-area-demand-actuals-raw-to-bronze
 uv run python src/main.py ingest-occto-area-demand-actuals-bronze-to-silver --from-date 2026-12-01 --to-date 2026-12-13
+
+# All three under one run id, recorded in metadata.pipeline_run_log (what the schedule runs)
+uv run python src/main.py run-occto-area-demand-actuals-orchestrator   # D-7..D-1 (JST)
 ```
 
 Scheduled as the third step of `.github/workflows/supply-demand-pipeline.yml`

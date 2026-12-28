@@ -12,8 +12,10 @@ import logging
 
 from cli.args import add_catalog_arg
 from cli.defaults import default_bucket
+from cli.orchestrator_results import report_step_results
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
+from orchestration.pl_hjks import HJKS_LISTS, run_hjks_orchestrated_pipeline
 from pipeline.hjks.bronze_to_silver_hjks_outages import (
     run_bronze_to_silver_hjks_outages,
 )
@@ -160,6 +162,30 @@ def _handle_silver_units(
     )
 
 
+def _configure_orchestrator(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--list",
+        dest="hjks_list",
+        required=True,
+        choices=HJKS_LISTS,
+        help="Which list to run raw -> bronze -> silver for",
+    )
+    _add_bucket_arg(parser)
+    add_catalog_arg(parser)
+
+
+def _handle_orchestrator(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    report_step_results(
+        run_hjks_orchestrated_pipeline(
+            hjks_list=args.hjks_list,
+            bucket_name=args.bucket,
+            catalog_name=args.catalog,
+        )
+    )
+
+
 COMMANDS: list[CommandSpec] = [
     CommandSpec(
         name="scrape-hjks-outages",
@@ -196,5 +222,12 @@ COMMANDS: list[CommandSpec] = [
         help="Rebuild silver HJKS units from bronze, keeping every version",
         configure=_configure_silver_units,
         handler=_handle_silver_units,
+    ),
+    CommandSpec(
+        name="run-hjks-orchestrator",
+        help="Run one HJKS list (outages or units) raw -> bronze -> silver and"
+        " record it in metadata.pipeline_run_log",
+        configure=_configure_orchestrator,
+        handler=_handle_orchestrator,
     ),
 ]

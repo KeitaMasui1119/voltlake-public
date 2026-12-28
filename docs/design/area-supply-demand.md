@@ -92,6 +92,7 @@ Status: approved
 - `scrape-area-supply-demand --area <area> [--from-month YYYYMM --to-month YYYYMM]`
 - `ingest-area-supply-demand-raw-to-bronze --area <area>`
 - `ingest-area-supply-demand-bronze-to-silver --area <area> [--from-date ... --to-date ...]`
+- `run-area-supply-demand-orchestrator --area <area> [--from-month YYYYMM --to-month YYYYMM]`(2026-12-28 から。上の 3 つを 1 つの run id で動かし、`metadata.pipeline_run_log` に記録する。定期実行はこれを使う)
 
 **定期実行は、初版ではやらなかった**。取り直せるデータなので手動でよいとしていたが、2026-12-12 に `supply-demand-pipeline.yml` で毎日実行にした(`docs/design/supply-demand-scheduled-pipeline.md`)。
 

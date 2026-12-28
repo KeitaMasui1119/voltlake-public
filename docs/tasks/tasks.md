@@ -152,7 +152,7 @@ Silver は dbt ではなく既存データセットと同じ DuckDB + PyIceberg 
 
 ## 5. オーケストレーター拡張
 
-現状は JEPX のみ。全データセットに対応したオーケストレーターを整備する。
+定期実行の全パイプラインがオーケストレーター経由になった（2026-12-28）。JMA XML（raw だけ）は P5 で記録を有効にする。
 
 ### タスク
 
@@ -161,6 +161,12 @@ Silver は dbt ではなく既存データセットと同じ DuckDB + PyIceberg 
       `src/orchestration/pipeline_result.py` に切り出し、JEPX/OCCTO 両オーケストレーターで共有。
 - [x] 電力需給 オーケストレーターを実装する（系統ごとに1本、会社は引数。#140、上の §1 を参照）
 - [ ] クロスデータセット依存関係を宣言する仕組みを設計する
+- [x] 実行履歴(`metadata.pipeline_run_log`)を全パイプラインに広げる（2026-12-28、Basin 移行の R1。
+      `docs/design/basin-catalog-migration.md`）。HJKS(outages、units)、エリア需給、OCCTO エリア需要に
+      オーケストレーターを足し、run id を raw の取り込み台帳・bronze・silver の `execution_id` に渡す。
+      共通部分は `src/orchestration/recorded_run.py` の `RecordedRun`。スキーマ変更なし
+- [ ] JMA XML の実行履歴を有効にする（Basin 切り替えの P5 で `jma-xml.yml` に `--run-log-catalog` を足す。
+      SQLite カタログには書けないので、切り替えの前はやらない）
 - [x] リトライポリシー（上限回数・非一時エラーの除外）を組み込んだ。層はオーケストレーターではなく
       `BaseHttpScraper`(HTTP の 1 リクエスト単位。設計: `docs/design/http-retry.md`） → #154
 

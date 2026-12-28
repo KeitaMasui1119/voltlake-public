@@ -278,7 +278,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
     ),
     "scrape-jma-xml": (
         [],
-        {"bucket": "jp-power-grid-dev", "feed": "long"},
+        {"bucket": "jp-power-grid-dev", "feed": "long", "run_log_catalog": None},
     ),
     "reconcile-jma-raw-log": (
         [],
@@ -309,6 +309,29 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "catalog": "dlh_dev",
             "from_date": None,
             "to_date": None,
+        },
+    ),
+    "run-area-supply-demand-orchestrator": (
+        ["--area", "tokyo"],
+        {
+            "area": "tokyo",
+            "bucket": "jp-power-grid-dev",
+            "from_month": None,
+            "to_month": None,
+            "catalog": "dlh_dev",
+        },
+    ),
+    "run-hjks-orchestrator": (
+        ["--list", "outages"],
+        {"hjks_list": "outages", "bucket": "jp-power-grid-dev", "catalog": "dlh_dev"},
+    ),
+    "run-occto-area-demand-actuals-orchestrator": (
+        [],
+        {
+            "bucket": "jp-power-grid-dev",
+            "from_date": None,
+            "to_date": None,
+            "catalog": "dlh_dev",
         },
     ),
     "scrape-hjks-outages": (

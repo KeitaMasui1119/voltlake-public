@@ -10,10 +10,13 @@ recovered by grouping on ``run_id`` rather than kept in a second table: the
 orchestrators already hand over a list of steps, so step grain is what they
 produce and run-level rollups are a GROUP BY away.
 
-``run_id`` is the same value the run stamps as ``execution_id`` on the silver
-rows it writes, which is what lets a run in this table be joined to the data
-it produced. Raw and bronze do not accept a caller-supplied execution id yet,
-so that half of the join is still open (docs/tasks/tasks.md).
+``run_id`` is the same value the run stamps as ``execution_id`` on everything
+it writes -- the raw ingestion log rows of the snapshots it fetched, the bronze
+rows it appended and the silver rows it replaced -- which is what lets a run in
+this table be joined to the data it produced, layer by layer. Every scheduled
+pipeline goes through an orchestrator that does this; JMA XML, the one raw-only
+command, records itself when given ``--run-log-catalog`` (a REST catalog only;
+docs/design/basin-catalog-migration.md, P5).
 
 The write is a plain append. Unlike silver, nothing here is ever replaced --
 a step that ran is a fact about the past, and a re-run is a new ``run_id``.

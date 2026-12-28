@@ -9,13 +9,18 @@ from __future__ import annotations
 
 import argparse
 import logging
+from datetime import date
 
 from cli.args import add_catalog_arg, add_date_range_args
 from cli.dates import parse_iso_date, parse_optional_date_range
 from cli.defaults import default_bucket
+from cli.orchestrator_results import report_step_results
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
 from common.utils import get_now_utc
+from orchestration.pl_occto_area_demand_actuals import (
+    run_occto_area_demand_orchestrated_pipeline,
+)
 from pipeline.occto.bronze_to_silver_occto_area_demand_actuals import (
     run_bronze_to_silver_occto_area_demand_actuals,
 )
@@ -53,7 +58,10 @@ def _configure_scrape(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _handle_scrape(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+def _resolve_date_range_arg(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> tuple[date, date]:
+    """--from-date / --to-date, defaulting to the last seven days (D-7..D-1)."""
     default_from, default_to = resolve_default_date_range(get_now_utc())
     to_date = (
         parse_iso_date(parser, args.to_date, "--to-date")
@@ -68,6 +76,11 @@ def _handle_scrape(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         validate_date_range(from_date, to_date)
     except ValueError as exc:
         parser.error(f"{exc} (at most {MAX_DAYS_PER_REQUEST} days per run)")
+    return from_date, to_date
+
+
+def _handle_scrape(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    from_date, to_date = _resolve_date_range_arg(args, parser)
 
     scraper = OcctoAreaDemandScraper()
     try:
@@ -128,6 +141,25 @@ def _handle_silver(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
     )
 
 
+def _configure_orchestrator(parser: argparse.ArgumentParser) -> None:
+    _configure_scrape(parser)
+    add_catalog_arg(parser)
+
+
+def _handle_orchestrator(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    from_date, to_date = _resolve_date_range_arg(args, parser)
+    report_step_results(
+        run_occto_area_demand_orchestrated_pipeline(
+            from_date=from_date,
+            to_date=to_date,
+            bucket_name=args.bucket,
+            catalog_name=args.catalog,
+        )
+    )
+
+
 COMMANDS: list[CommandSpec] = [
     CommandSpec(
         name="scrape-occto-area-demand-actuals",
@@ -147,5 +179,12 @@ COMMANDS: list[CommandSpec] = [
         help="Transform OCCTO area demand actuals bronze into silver (long, per area)",
         configure=_configure_silver,
         handler=_handle_silver,
+    ),
+    CommandSpec(
+        name="run-occto-area-demand-actuals-orchestrator",
+        help="Run OCCTO area demand actuals raw -> bronze -> silver (default: the"
+        " last seven days) and record it in metadata.pipeline_run_log",
+        configure=_configure_orchestrator,
+        handler=_handle_orchestrator,
     ),
 ]

@@ -131,7 +131,7 @@ Bronze は消えた行を消さないので、開始日時が書き換えられ�
 
 ## 定期実行
 
-`.github/workflows/hjks-pipeline.yml`。毎日 **23:40 JST**(cron `40 14 * * *`)に、`scrape-hjks-outages` → Bronze → Silver を 1 回ずつ実行する。
+`.github/workflows/hjks-pipeline.yml`。毎日 **23:40 JST**(cron `40 14 * * *`)に、`scrape-hjks-outages` → Bronze → Silver を 1 回ずつ実行する。2026-12-28 から、この 3 段は `run-hjks-orchestrator --list outages`(units は `--list units`)が 1 つの run id で動かし、`metadata.pipeline_run_log` に記録する。
 
 - 更新は日中に集中する(15〜16 時台が最多)ので、1 日 1 回、夜に取る。
 - **取得が落ちると、その間に書き換えられた版は失われる**(2026-12-25 に訂正)。CSV は全期間を含むので、次の取得で今の内容には

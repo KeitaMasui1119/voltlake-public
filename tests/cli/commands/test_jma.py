@@ -299,3 +299,132 @@ def test_an_unreachable_feed_exits_nonzero_and_closes_the_scraper(
         main_module.main()
 
     xml_scraper.close.assert_called_once()
+
+
+# --- scrape-jma-xml --run-log-catalog ----------------------------------------
+
+
+@pytest.fixture
+def xml_run_log(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """Capture run log writes; treat every catalog but dlh_dev as REST."""
+    from orchestration import pipeline_run_log
+
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        pipeline_run_log,
+        "record_pipeline_run",
+        lambda **kw: calls.append(kw) or len(kw["results"]),  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr(jma_commands, "is_sql_catalog", lambda name: name == "dlh_dev")
+    return calls
+
+
+def test_without_a_run_log_catalog_the_xml_command_writes_no_run_log(
+    monkeypatch: pytest.MonkeyPatch,
+    xml_scraper: MagicMock,
+    xml_run_log: list[dict[str, object]],
+) -> None:
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(
+        jma_commands,
+        "run_source_to_raw_jma_xml",
+        lambda **kw: seen.update(kw) or _xml_results("saved"),
+    )
+    monkeypatch.setattr("sys.argv", ["main.py", "scrape-jma-xml"])
+
+    main_module.main()
+
+    assert xml_run_log == []
+    assert seen["execution_id"] is None
+
+
+def test_the_xml_run_is_recorded_under_the_id_on_its_raw_log_rows(
+    monkeypatch: pytest.MonkeyPatch,
+    xml_scraper: MagicMock,
+    xml_run_log: list[dict[str, object]],
+) -> None:
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(
+        jma_commands,
+        "run_source_to_raw_jma_xml",
+        lambda **kw: seen.update(kw) or _xml_results("saved", "skipped"),
+    )
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", "scrape-jma-xml", "--run-log-catalog", "dlh_basin"]
+    )
+
+    main_module.main()
+
+    (call,) = xml_run_log
+    assert call["run_id"] == seen["execution_id"]
+    assert call["pipeline_name"] == "jma_forecast_xml"
+    assert call["catalog_name"] == "dlh_basin"
+    (step,) = call["results"]  # type: ignore[misc]
+    assert step.status == "success"
+    assert "saved=1" in step.detail
+
+
+def test_a_failed_xml_report_is_a_failed_step_in_the_run_log(
+    monkeypatch: pytest.MonkeyPatch,
+    xml_scraper: MagicMock,
+    xml_run_log: list[dict[str, object]],
+) -> None:
+    monkeypatch.setattr(
+        jma_commands,
+        "run_source_to_raw_jma_xml",
+        lambda **_: _xml_results("saved", "failed"),
+    )
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", "scrape-jma-xml", "--run-log-catalog", "dlh_basin"]
+    )
+
+    with pytest.raises(SystemExit):
+        main_module.main()
+
+    (step,) = xml_run_log[0]["results"]  # type: ignore[misc]
+    assert step.status == "failed"
+
+
+def test_an_unreachable_feed_is_recorded_before_it_is_re_raised(
+    monkeypatch: pytest.MonkeyPatch,
+    xml_scraper: MagicMock,
+    xml_run_log: list[dict[str, object]],
+) -> None:
+    def _down(**_: object) -> list[JMAXmlResult]:
+        raise ConnectionError("feed down")
+
+    monkeypatch.setattr(jma_commands, "run_source_to_raw_jma_xml", _down)
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", "scrape-jma-xml", "--run-log-catalog", "dlh_basin"]
+    )
+
+    with pytest.raises(ConnectionError):
+        main_module.main()
+
+    (step,) = xml_run_log[0]["results"]  # type: ignore[misc]
+    assert step.status == "failed"
+    assert step.detail == "ConnectionError: feed down"
+    xml_scraper.close.assert_called_once()
+
+
+def test_a_sqlite_run_log_catalog_is_refused_before_any_download(
+    monkeypatch: pytest.MonkeyPatch,
+    xml_scraper: MagicMock,
+    xml_run_log: list[dict[str, object]],
+) -> None:
+    """Without a restore before and a backup after, a SQLite write would split
+    the catalog from storage."""
+    called: list[object] = []
+    monkeypatch.setattr(
+        jma_commands, "run_source_to_raw_jma_xml", lambda **kw: called.append(kw)
+    )
+    monkeypatch.setattr(
+        "sys.argv", ["main.py", "scrape-jma-xml", "--run-log-catalog", "dlh_dev"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        main_module.main()
+
+    assert exit_info.value.code == 2
+    assert called == []
+    assert xml_run_log == []
