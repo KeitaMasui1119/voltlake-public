@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -39,6 +40,7 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         silver_calls=[],
         statuses={"202611": "saved", "202612": "skipped"},
         silver_rows=2880,
+        newest_value_date=date(2026, 12, 27),
     )
 
     def to_raw(**kw: Any) -> list[MonthResult]:
@@ -59,6 +61,7 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             write=WindowWriteResult(
                 "silver.area_supply_demand_tokyo", state.silver_rows
             ),
+            newest_value_date=state.newest_value_date,
         )
 
     monkeypatch.setattr(pipeline, "run_source_to_raw_area_supply_demand", to_raw)
@@ -66,12 +69,17 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(pipeline, "run_bronze_to_silver_area_supply_demand", to_silver)
     monkeypatch.setattr(pipeline, "AreaSupplyDemandScraper", lambda: state.scraper)
     monkeypatch.setattr(pipeline, "ObjectStorageClient", lambda: "client")
+    # 09:13 JST on Monday 2026-12-28, when that day's run really started.
+    now = datetime(2026, 12, 28, 0, 13, tzinfo=UTC)
+    monkeypatch.setattr(pipeline, "get_now_utc", lambda: now)
     return state
 
 
-def _run(months: tuple[str, ...] = ("202611", "202612")) -> list[Any]:
+def _run(
+    months: tuple[str, ...] = ("202611", "202612"), area: str = "tokyo"
+) -> list[Any]:
     return pipeline.run_area_supply_demand_orchestrated_pipeline(
-        area="tokyo", months=months, bucket_name="bucket", catalog_name="catalog"
+        area=area, months=months, bucket_name="bucket", catalog_name="catalog"
     )
 
 
@@ -126,6 +134,39 @@ def test_a_silver_rebuild_that_wrote_nothing_fails_the_step(steps) -> None:
 
     assert results[-1].status == "failed"
     assert "no rows reached silver.area_supply_demand_tokyo" in results[-1].detail
+
+
+@pytest.mark.parametrize(
+    ("area", "newest", "status"),
+    [
+        ("tokyo", date(2026, 12, 25), "success"),
+        ("tokyo", date(2026, 12, 24), "failed"),
+        # Hokkaido's file is updated on Mondays, after this run.
+        ("hokkaido", date(2026, 12, 20), "success"),
+        ("hokkaido", date(2026, 12, 13), "success"),
+        ("hokkaido", date(2026, 12, 12), "failed"),
+        ("tohoku", date(2026, 10, 31), "success"),
+        ("tokyo", None, "failed"),
+    ],
+)
+def test_values_older_than_the_areas_limit_fail_the_step(
+    steps, area, newest, status
+) -> None:
+    """Every row can be there, blank to the month's end; only values tell."""
+    steps.newest_value_date = newest
+
+    results = _run(area=area)
+
+    assert results[-1].status == status
+
+
+def test_a_backfill_of_older_months_is_not_judged_for_freshness(steps) -> None:
+    steps.newest_value_date = date(2026, 11, 30)
+    steps.statuses = {"202610": "saved", "202611": "saved"}
+
+    results = _run(("202610", "202611"))
+
+    assert results[-1].status == "success"
 
 
 def test_no_month_is_refused() -> None:

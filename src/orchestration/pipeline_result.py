@@ -134,6 +134,31 @@ def verify_silver_wrote_rows(
     return STATUS_SUCCESS, ""
 
 
+def verify_silver_is_fresh(
+    newest_date: date | None,
+    *,
+    today: date,
+    max_age_days: int,
+    target_description: str,
+) -> tuple[str, str]:
+    """Judge silver by the newest date that holds a value, not by row counts.
+
+    Some sources publish blank rows up to the end of the month, so the rows
+    are all there from its first day and say nothing about whether values
+    still arrive.
+    """
+    if newest_date is None:
+        return STATUS_FAILED, f"no value in {target_description}"
+    age = (today - newest_date).days
+    if age > max_age_days:
+        return (
+            STATUS_FAILED,
+            f"the newest value in {target_description} is from {newest_date}, "
+            f"{age} days ago (limit {max_age_days})",
+        )
+    return STATUS_SUCCESS, ""
+
+
 def verify_dates_reached_silver(
     *,
     required_dates: Collection[date],

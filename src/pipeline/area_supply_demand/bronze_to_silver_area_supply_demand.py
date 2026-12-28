@@ -106,10 +106,22 @@ def extract_area_supply_demand_frame(
     """).pl()
 
 
+def find_newest_value_date(frame: pl.DataFrame) -> date | None:
+    """The newest target date whose area demand holds a real value.
+
+    An area's demand is never zero, so a zero counts as a placeholder too.
+    """
+    dates = frame.filter(pl.col("demand_mw") > 0)[TARGET_DATE_COLUMN]
+    return max(dates.to_list(), default=None)
+
+
 @dataclass(frozen=True)
 class AreaSupplyDemandBronzeToSilverResult:
     execution_id: str
     write: WindowWriteResult
+    # Some files carry blank rows up to the end of the month, so the newest row
+    # does not tell how far the values reach; this does.
+    newest_value_date: date | None
 
 
 def run_bronze_to_silver_area_supply_demand(
@@ -160,5 +172,7 @@ def run_bronze_to_silver_area_supply_demand(
         conn.close()
 
     return AreaSupplyDemandBronzeToSilverResult(
-        execution_id=run_execution_id, write=write
+        execution_id=run_execution_id,
+        write=write,
+        newest_value_date=find_newest_value_date(frame),
     )
