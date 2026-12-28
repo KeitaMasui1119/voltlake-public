@@ -123,6 +123,7 @@ silver は縦持ちへの変換・型付け・10 エリア計の除外という�
 - `scrape-occto-area-demand-actuals [--from-date] [--to-date]`(既定 D-7..D-1、JST)
 - `ingest-occto-area-demand-actuals-raw-to-bronze [--object-key]`
 - `ingest-occto-area-demand-actuals-bronze-to-silver [--target-date | --from-date --to-date]`
+- `run-occto-area-demand-actuals-orchestrator [--from-date] [--to-date]`(2026-12-28 から。上の 3 つを 1 つの run id で動かし、`metadata.pipeline_run_log` に記録する。定期実行はこれを使う)
 
 バケット名・カタログ名は `cli.defaults` から取り、コードに書かない。
 

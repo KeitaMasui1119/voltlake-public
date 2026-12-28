@@ -69,7 +69,7 @@ Datasets through Raw → Bronze → Silver: JEPX spot price, OCCTO unit generati
 - **Every scraper's `scrape()` must call `reject_html_body()`** before saving; it is not in `BaseHttpScraper`.
 - **Schemas come from `configuration/iceberg/schema/` CSVs.** `build_table_schema()` injects five audit fields (`source_data`, `status`, `ingestion_time`, `ingestion_date`, `execution_id`) into every table: a CSV must not declare them, and a writer must populate all five.
 - **Never write a `/workspace` path or a `rustfs` host into code or config** (`tests/test_no_container_literals.py`). The catalog SQLite DB in `configuration/iceberg/local_catalog/` is local state, not in git.
-- `src/orchestration/pl_<dataset>.py` orchestrators return `list[PipelineStepResult]` and persist them to `metadata.pipeline_run_log`; `record_pipeline_run()` reports rather than raises.
+- `src/orchestration/pl_<dataset>.py` orchestrators return `list[PipelineStepResult]` and persist them to `metadata.pipeline_run_log`; `record_pipeline_run()` reports rather than raises. Every scheduled pipeline runs through one (HJKS, area supply-demand and OCCTO area demand since 2026-12-28, on `orchestration/recorded_run.RecordedRun`), and passes its run id as `execution_id` to raw, bronze and silver. `scrape-jma-xml` is raw-only and records itself only with `--run-log-catalog <REST catalog>`, which the Basin switch turns on (`docs/design/basin-catalog-migration.md`, P5).
 - `src/dbt/jepx_power/` has no models yet; SQLFluff comes in with the first ones.
 
 ### Key design patterns

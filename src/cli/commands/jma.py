@@ -9,9 +9,16 @@ from cli.args import add_catalog_arg, add_date_range_args
 from cli.dates import parse_optional_date_range
 from cli.defaults import default_bucket
 from cli.registry import CommandSpec
+from common.iceberg.catalog import is_sql_catalog
 from common.storage_client import ObjectStorageClient
-from orchestration.pipeline_result import has_failed_step
+from orchestration.pipeline_result import (
+    STATUS_FAILED,
+    STATUS_SUCCESS,
+    PipelineStepResult,
+    has_failed_step,
+)
 from orchestration.pl_jma_weather_forecast import run_jma_orchestrated_pipeline
+from orchestration.recorded_run import RecordedRun
 from pipeline.jma.bronze_to_silver_jma_forecast import (
     DEFAULT_SCHEMA_DIR,
     run_bronze_to_silver_jma_forecast,
@@ -23,6 +30,9 @@ from pipeline.jma.raw_to_bronze_jma_forecast import (
 from pipeline.jma.source_to_raw_jma_forecast import (
     JMAForecastScraper,
     run_source_to_raw_jma_forecast,
+)
+from pipeline.jma.source_to_raw_jma_xml import (
+    DATASET_NAME as JMA_XML_DATASET,
 )
 from pipeline.jma.source_to_raw_jma_xml import (
     FEED_URLS,
@@ -79,11 +89,51 @@ def _configure_scrape_xml(parser: argparse.ArgumentParser) -> None:
         help="Which feed to read: 'long' (about 7 days, hourly) or"
         " 'high-frequency' (about 10 hours, every minute) (default: long)",
     )
+    parser.add_argument(
+        "--run-log-catalog",
+        help="Also record the run in metadata.pipeline_run_log of this catalog."
+        " REST (Basin) catalogs only: this command never restores or backs up a"
+        " SQLite catalog. Default: no run log, as before the Basin switch",
+    )
+
+
+def _xml_step_result(feed: str, results: list) -> PipelineStepResult:
+    failed = [result for result in results if result.status == "failed"]
+    detail = (
+        f"feed={feed}, saved={sum(r.status == 'saved' for r in results)}, "
+        f"skipped={sum(r.status == 'skipped' for r in results)}, "
+        f"failed={len(failed)}"
+    )
+    if failed:
+        detail += "; " + ", ".join(f"{r.file_name} ({r.error})" for r in failed)
+    return PipelineStepResult(
+        name="source_to_raw",
+        status=STATUS_FAILED if failed else STATUS_SUCCESS,
+        detail=detail,
+    )
 
 
 def _handle_scrape_xml(
     args: argparse.Namespace, parser: argparse.ArgumentParser
 ) -> None:
+    # The run log lives in the catalog, which this raw-only command otherwise
+    # never touches. A SQLite catalog would need a restore before and a backup
+    # after, so only a REST catalog (Basin) is accepted
+    # (docs/design/basin-catalog-migration.md, P5).
+    run: RecordedRun | None = None
+    if args.run_log_catalog:
+        if is_sql_catalog(args.run_log_catalog):
+            parser.error(
+                f"--run-log-catalog {args.run_log_catalog} is a SQLite catalog;"
+                " only a REST catalog can take the run log of this raw-only command"
+            )
+        run = RecordedRun(
+            pipeline_name=JMA_XML_DATASET,
+            catalog_name=args.run_log_catalog,
+            target_scope=f"feed={args.feed}",
+        )
+        run.start("source_to_raw")
+
     storage_client = ObjectStorageClient()
     scraper = JMAXmlScraper()
     try:
@@ -92,9 +142,21 @@ def _handle_scrape_xml(
             scraper=scraper,
             bucket_name=args.bucket,
             feed=args.feed,
+            # The run's id on every raw log row, so a run in the run log joins
+            # to the reports it saved. Without a run log, the pipeline mints one.
+            execution_id=run.run_id if run else None,
         )
+    except Exception as error:
+        if run is not None:
+            run.fail(error)
+            run.record()
+        raise
     finally:
         scraper.close()
+
+    if run is not None:
+        run.finish(_xml_step_result(args.feed, results))
+        run.record()
 
     failed = [result for result in results if result.status == "failed"]
     logger.info(

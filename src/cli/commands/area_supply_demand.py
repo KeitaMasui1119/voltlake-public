@@ -14,9 +14,13 @@ import logging
 from cli.args import add_catalog_arg, add_date_range_args
 from cli.dates import parse_optional_date_range
 from cli.defaults import default_bucket
+from cli.orchestrator_results import report_step_results
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
 from common.utils import get_now_utc
+from orchestration.pl_area_supply_demand import (
+    run_area_supply_demand_orchestrated_pipeline,
+)
 from pipeline.area_supply_demand.area_supply_demand_common import AREAS, validate_month
 from pipeline.area_supply_demand.bronze_to_silver_area_supply_demand import (
     run_bronze_to_silver_area_supply_demand,
@@ -64,7 +68,10 @@ def _configure_scrape(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _handle_scrape(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+def _resolve_months_arg(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> list[str]:
+    """Validate --from-month / --to-month and resolve the months to fetch."""
     for flag, value in (
         ("--from-month", args.from_month),
         ("--to-month", args.to_month),
@@ -86,6 +93,11 @@ def _handle_scrape(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         parser.error(
             f"No month to fetch: {args.area} publishes from {config.start_month}"
         )
+    return list(months)
+
+
+def _handle_scrape(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    months = _resolve_months_arg(args, parser)
 
     scraper = AreaSupplyDemandScraper()
     try:
@@ -174,6 +186,24 @@ def _handle_silver(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
     )
 
 
+def _configure_orchestrator(parser: argparse.ArgumentParser) -> None:
+    _configure_scrape(parser)
+    add_catalog_arg(parser)
+
+
+def _handle_orchestrator(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    report_step_results(
+        run_area_supply_demand_orchestrated_pipeline(
+            area=args.area,
+            months=_resolve_months_arg(args, parser),
+            bucket_name=args.bucket,
+            catalog_name=args.catalog,
+        )
+    )
+
+
 COMMANDS: list[CommandSpec] = [
     CommandSpec(
         name="scrape-area-supply-demand",
@@ -192,5 +222,12 @@ COMMANDS: list[CommandSpec] = [
         help="Transform an area's eria_jukyu bronze table into silver",
         configure=_configure_silver,
         handler=_handle_silver,
+    ),
+    CommandSpec(
+        name="run-area-supply-demand-orchestrator",
+        help="Run one area's eria_jukyu raw -> bronze -> silver (last and this"
+        " month) and record it in metadata.pipeline_run_log",
+        configure=_configure_orchestrator,
+        handler=_handle_orchestrator,
     ),
 ]

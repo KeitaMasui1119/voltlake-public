@@ -6,7 +6,7 @@ name: Supply and demand pipeline
 #     last seven days;
 #   - area_supply_demand of seven companies (Hokkaido, Tokyo, Chubu, Hokuriku,
 #     Kansai, Chugoku, Shikoku; one CSV per month, 30-minute demand and supply
-#     by source), through scrape / raw to bronze / bronze to silver, which
+#     by source), through run-area-supply-demand-orchestrator, which
 #     covers last month and this month (a month not yet published is not a
 #     failure);
 #   - Tohoku is NOT collected on the schedule: its site
@@ -18,7 +18,9 @@ name: Supply and demand pipeline
 #     resolves again.
 #   - occto_area_demand_actuals of all ten areas (OCCTO 系統情報サービス,
 #     需要実績・日別, hourly MWh; the only Kyushu source we may fetch), through
-#     scrape / raw to bronze / bronze to silver over the same seven days.
+#     run-occto-area-demand-actuals-orchestrator over the same seven days.
+# Every orchestrator records its steps in metadata.pipeline_run_log under one
+# run id, which raw, bronze and silver stamp as execution_id.
 # All stay published, so a missed run loses nothing: each run re-covers the
 # window, and a file that has not changed is skipped at raw (the OCCTO range
 # is saved every run, and bronze keeps only rows that changed). The area files
@@ -201,11 +203,8 @@ jobs:
           failed=()
           for area in $AREAS; do
             echo "::group::$area"
-            if ! uv run --locked python src/main.py scrape-area-supply-demand --area "$area" \
-              || ! uv run --locked python src/main.py ingest-area-supply-demand-raw-to-bronze \
-                --area "$area" --catalog "$VOLTLAKE_CATALOG" \
-              || ! uv run --locked python src/main.py ingest-area-supply-demand-bronze-to-silver \
-                --area "$area" --catalog "$VOLTLAKE_CATALOG"; then
+            if ! uv run --locked python src/main.py run-area-supply-demand-orchestrator \
+              --area "$area" --catalog "$VOLTLAKE_CATALOG"; then
               failed+=("$area")
             fi
             echo "::endgroup::"
@@ -229,11 +228,7 @@ jobs:
           FROM_DATE: ${{ steps.target.outputs.from }}
           TO_DATE: ${{ steps.target.outputs.to }}
         run: |
-          uv run --locked python src/main.py scrape-occto-area-demand-actuals \
-            --from-date "$FROM_DATE" --to-date "$TO_DATE"
-          uv run --locked python src/main.py ingest-occto-area-demand-actuals-raw-to-bronze \
-            --catalog "$VOLTLAKE_CATALOG"
-          uv run --locked python src/main.py ingest-occto-area-demand-actuals-bronze-to-silver \
+          uv run --locked python src/main.py run-occto-area-demand-actuals-orchestrator \
             --catalog "$VOLTLAKE_CATALOG" --from-date "$FROM_DATE" --to-date "$TO_DATE"
       - name: Back up the catalog DB
         # Also after a failed step: a command may have written some days before
