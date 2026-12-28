@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -20,6 +20,14 @@ class _Scraper:
 
     def close(self) -> None:
         self.closed = True
+
+
+def _days(from_date: date | None, to_date: date | None) -> frozenset[date]:
+    """Every day of a silver window; the stub's healthy answer."""
+    if from_date is None or to_date is None:
+        return frozenset({date(2026, 12, 1)})
+    count = (to_date - from_date).days + 1
+    return frozenset(from_date + timedelta(days=n) for n in range(count))
 
 
 def _kwargs(**overrides: Any) -> dict[str, Any]:
@@ -58,6 +66,7 @@ def steps(monkeypatch) -> SimpleNamespace:
         silver_calls=[],
         raw_skipped=False,
         bronze_error=None,
+        missing={},
     )
     monkeypatch.setattr(pipeline, "ObjectStorageClient", lambda: "client")
     monkeypatch.setattr(pipeline, "PowerUsageScraper", lambda _config: state.scraper)
@@ -84,6 +93,10 @@ def steps(monkeypatch) -> SimpleNamespace:
         return SimpleNamespace(
             execution_id=kw["execution_id"],
             writes={t: WindowWriteResult(f"silver.{t}", 5) for t in TABLES},
+            written_dates={
+                t: _days(kw["from_date"], kw["to_date"]) - state.missing.get(t, set())
+                for t in TABLES
+            },
         )
 
     monkeypatch.setattr(pipeline, "run_source_to_raw_power_usage", raw)
@@ -191,6 +204,19 @@ def test_silver_detail_reports_rows_written_per_table(steps) -> None:
 
     detail = results[-1].detail
     assert all(f"silver.{t}=5" in detail for t in TABLES)
+
+
+def test_a_day_missing_from_one_table_fails_the_silver_step(steps) -> None:
+    """The other tables and days hide it from any total."""
+    steps.missing = {TABLES[1]: {date(2026, 12, 2)}}
+
+    results = pipeline.run_power_usage_orchestrated_pipeline(
+        **_kwargs(to_date=date(2026, 12, 3))
+    )
+
+    assert results[-1].status == "failed"
+    assert f"no rows reached silver.{TABLES[1]} for 2026-12-02" in results[-1].detail
+    assert f"silver.{TABLES[0]} for" not in results[-1].detail
 
 
 def test_all_dates_rebuilds_every_date(steps, run_log) -> None:

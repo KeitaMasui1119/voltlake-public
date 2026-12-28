@@ -40,6 +40,7 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         skipped=False,
         rows=12,
         bronze_error=None,
+        silver_rows=900,
     )
 
     def to_raw(**kw: Any) -> Any:
@@ -61,14 +62,14 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         state.silver_calls.append({"client": client, "bucket": bucket, **kw})
         return SimpleNamespace(
             execution_id=kw["execution_id"],
-            write=WindowWriteResult("silver.hjks_outages", 60000),
+            write=WindowWriteResult("silver.hjks_outages", state.silver_rows),
         )
 
     def units_silver(**kw: Any) -> Any:
         state.silver_calls.append(kw)
         return SimpleNamespace(
             execution_id=kw["execution_id"],
-            write=WindowWriteResult("silver.hjks_units", 900),
+            write=WindowWriteResult("silver.hjks_units", state.silver_rows),
         )
 
     for name in ("run_source_to_raw_hjks_outages", "run_source_to_raw_hjks_units"):
@@ -116,6 +117,16 @@ def test_every_layer_gets_the_run_id_the_run_log_records(
     assert steps.bronze_calls[0]["execution_id"] == run_id
     assert steps.silver_calls[0]["execution_id"] == run_id
     assert steps.silver_calls[0]["catalog_name"] == "catalog"
+
+
+@pytest.mark.parametrize("hjks_list", ["outages", "units"])
+def test_a_silver_rebuild_that_wrote_nothing_fails_the_step(steps, hjks_list) -> None:
+    steps.silver_rows = 0
+
+    results = _run(hjks_list)
+
+    assert results[-1].status == "failed"
+    assert f"no rows reached silver.hjks_{hjks_list}" in results[-1].detail
 
 
 def test_an_unchanged_file_and_no_new_rows_are_skips_not_failures(steps) -> None:

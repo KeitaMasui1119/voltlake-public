@@ -6,11 +6,11 @@ pl_occto_unit_generation_actuals.py needs the same shape rather than a copy.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
-from common.utils import get_now_utc
+from common.utils import get_now_utc, resolve_default_target_date
 
 STATUS_SUCCESS = "success"
 STATUS_SKIPPED = "skipped"
@@ -119,6 +119,74 @@ def verify_silver_row_counts(
             f"wrote {actual_row_count}",
         )
     return STATUS_SUCCESS, ""
+
+
+def verify_silver_wrote_rows(
+    rows_written: int, *, target_description: str
+) -> tuple[str, str]:
+    """Judge a silver step that rebuilds its whole table every run.
+
+    Bronze only grows, so a rebuild that finds nothing means the transform
+    dropped everything; the table keeps what an earlier run wrote.
+    """
+    if rows_written == 0:
+        return STATUS_FAILED, f"no rows reached {target_description}"
+    return STATUS_SUCCESS, ""
+
+
+def verify_dates_reached_silver(
+    *,
+    required_dates: Collection[date],
+    written_dates: Collection[date],
+    target_description: str,
+) -> tuple[str, str]:
+    """Judge a silver step by day: every required day must have rows.
+
+    A row count is a total over the whole range, so one day with no rows hides
+    behind the others. The days that did arrive are already written.
+    """
+    missing = sorted(set(required_dates) - set(written_dates))
+    if missing:
+        days = ", ".join(day.isoformat() for day in missing)
+        return STATUS_FAILED, f"no rows reached {target_description} for {days}"
+    return STATUS_SUCCESS, ""
+
+
+def newest_day_surely_published(now: datetime) -> date:
+    """The day before yesterday, JST.
+
+    For a source that leaves a day out of its file until it is published,
+    rather than failing the request: yesterday may still be missing early in
+    the day, and the next run covers it again.
+    """
+    return resolve_default_target_date(now) - timedelta(days=1)
+
+
+def resolve_required_dates(
+    *,
+    from_date: date,
+    to_date: date,
+    silver_window: tuple[date | None, date | None],
+    newest: date | None = None,
+) -> list[date]:
+    """The days a run fetched that its silver rebuild also covers.
+
+    Only fetched days are required: a wider ``--silver-from-date`` range may
+    span days that were never collected, and those are not a failure. Days
+    after ``newest`` are left out too (see ``newest_day_surely_published``).
+    """
+    window_from, window_to = silver_window
+    days = [
+        from_date + timedelta(days=offset)
+        for offset in range((to_date - from_date).days + 1)
+    ]
+    return [
+        day
+        for day in days
+        if (window_from is None or window_from <= day)
+        and (window_to is None or day <= window_to)
+        and (newest is None or day <= newest)
+    ]
 
 
 def resolve_silver_target_date_window(

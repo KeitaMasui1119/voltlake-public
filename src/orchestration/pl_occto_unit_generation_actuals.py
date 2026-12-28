@@ -20,14 +20,15 @@ from common.raw_ingestion_log import NoSnapshotFoundError
 from common.storage_client import ObjectStorageClient
 from common.utils import gen_uuid, get_now_utc, resolve_default_target_date
 from orchestration.pipeline_result import (
-    STATUS_FAILED,
     STATUS_SKIPPED,
     STATUS_SUCCESS,
     PipelineStepResult,
     describe_silver_scope,
     failed_step_result,
+    resolve_required_dates,
     resolve_silver_target_date_window,
     stamp_step_timing,
+    verify_dates_reached_silver,
     verify_silver_row_counts,
 )
 from orchestration.pipeline_run_log import record_pipeline_run
@@ -43,30 +44,6 @@ from pipeline.occto.source_to_raw_occto_unit_generation_actuals import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def resolve_required_dates(
-    *,
-    from_date: date,
-    to_date: date,
-    silver_window: tuple[date | None, date | None],
-) -> list[date]:
-    """The days this run fetched that its silver rebuild also covers.
-
-    Only fetched days are required: a wider ``--silver-from-date`` range may
-    span days that were never collected, and those are not a failure.
-    """
-    window_from, window_to = silver_window
-    days = [
-        from_date + timedelta(days=offset)
-        for offset in range((to_date - from_date).days + 1)
-    ]
-    return [
-        day
-        for day in days
-        if (window_from is None or window_from <= day)
-        and (window_to is None or day <= window_to)
-    ]
 
 
 def run_bronze_to_silver_step(
@@ -106,10 +83,12 @@ def run_bronze_to_silver_step(
         target_description=result.write.table_identifier,
     )
 
-    missing_dates = sorted(set(required_dates) - result.written_dates)
-    if missing_dates and status == STATUS_SUCCESS:
-        days = ", ".join(day.isoformat() for day in missing_dates)
-        status, reason = STATUS_FAILED, f"no rows reached silver for {days}"
+    if status == STATUS_SUCCESS:
+        status, reason = verify_dates_reached_silver(
+            required_dates=required_dates,
+            written_dates=result.written_dates,
+            target_description=result.write.table_identifier,
+        )
 
     scope = describe_silver_scope(from_date, to_date)
     detail = (

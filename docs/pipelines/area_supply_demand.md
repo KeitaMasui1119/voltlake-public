@@ -2,7 +2,7 @@
 
 ## 1. 概要
 
-- **パイプライン名**: エリア需給実績(`eria_jukyu`) / `area_supply_demand`(オーケストレーターは無い。層ごとのコマンドを手で流す)
+- **パイプライン名**: エリア需給実績(`eria_jukyu`) / `area_supply_demand`(オーケストレーターは `src/orchestration/pl_area_supply_demand.py`)
 - **目的**: 各エリアの 30 分ごとのエリア需要と、電源別の供給力(原子力、火力、水力、太陽光、風力、揚水、蓄電池、連系線など)を、長期の時系列で蓄える。`supply_demand_actuals`(需要の実績だけ、1 時間)より情報が多い
 - **データソース**: 各社が月別に公開する CSV `eria_jukyu_YYYYMM_NN.csv`(NN はエリア番号)。30 分値で、単位は MW 平均。月 約 1,440 行。会社の表は `src/pipeline/area_supply_demand/area_supply_demand_common.py`
 
@@ -35,7 +35,7 @@ flowchart LR
   MAN["手元から手動実行"] -.-> SRC
 ```
 
-Gold はない。オーケストレーターも無いので、3 つのコマンドを順に流す。`--area` で会社を選ぶ。
+`run-area-supply-demand-orchestrator --area <area>` が Raw から Silver までを 1 コマンドで流す。Gold はない。
 
 ## 3. 各層の仕様
 
@@ -51,7 +51,7 @@ Gold はない。オーケストレーターも無いので、3 つのコマン�
 - **単位**: MW のまま持ち、列名に単位を入れる(`demand_mw`)。`supply_demand_actuals`(万kW)とは 10 倍違う
 - **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/area_supply_demand/`
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に `area_supply_demand_<area>` として記録する。area × 月ごとに `is_latest` を 1 つにする。取り込み済みの印は、取り込みログの `bronze_status`。書き込みは条件付き書き込みの再試行ループを通る
-- **実行の記録**: オーケストレーターが無いので、`metadata.pipeline_run_log` には残らない
+- **実行の記録**: `metadata.pipeline_run_log` に `area_supply_demand_<area>` のステップが残り、`execution_id` で 1 回の実行をたどれる
 - **カタログ**: SQLite のカタログ DB は git 管理外のローカル状態。手元から流す前に `restore-catalog --force`、流した後は `backup-catalog` が自動で走る(カタログを使うコマンドの成功後)
 
 ## 4. 起動と運用
@@ -72,10 +72,11 @@ Gold はない。オーケストレーターも無いので、3 つのコマン�
 
 ## 5. 品質チェック
 
-実装済みの自動チェックは、Raw の HTML 検知だけ。そのほかは、テストと、取り込み後に手で行う確認に頼っている。
+自動チェックは Raw の HTML 検知と、Silver の件数だけ。会社によっては、月末までの空の行が先にファイルに入っているので、件数ではデータが届いたことまでは分からない。
 
 | チェック | 内容 | 失敗したとき |
 | --- | --- | --- |
+| Silver の件数(`verify_silver_wrote_rows`) | 全日付の作り直しで 1 行以上書いている | `failed` ステップになり、終了コード 1 |
 | HTML の検知(`reject_html_body`) | 取得した本文が HTML なら、何も保存せずに止める | そのステップが失敗し、終了コード 1 |
 | 月ごとの失敗の隔離 | 取得に失敗した月は失敗として報告するが、他の月を止めない | コマンドは失敗で終わる |
 | 未公表と抜けの区別 | 最新側の無い月は未公表として通し、途中の抜けと全滅は失敗にする | 抜けと全滅は、コマンドが失敗で終わる |

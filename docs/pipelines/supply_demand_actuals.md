@@ -13,7 +13,7 @@
   | shikoku | `https://www.yonden.co.jp/nw/denkiyoho/csv/juyo_shikoku_{year}.csv` |
 - **更新頻度**: 毎日、年次ファイルに前日分が加わる
 - **重要度**: 低。年次ファイルには過去の時刻がすべて残るので、取り逃しても取り直せる
-- **稼働状況**: 手動のみ。定期実行(GitHub Actions)には載せていない
+- **稼働状況**: 中国・四国は `supply-demand-pipeline.yml` で毎日(05:40 JST 目安)。東北はサイトが停止中のため、2026-12-22 から定期実行を外している
 - **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`)。prd は未構築
 - **設計書**: `docs/design/power-demand-orchestrators.md`、`docs/design/dataset-scaffold.md`(暦年 CSV 型の雛形)、`docs/architecture/data_model.md` §3
 
@@ -46,7 +46,7 @@ flowchart LR
 
 ## 4. 起動と運用
 
-- **起動方式**: 手元の手動実行のみ。Actions のワークフローは無い
+- **起動方式**: `supply-demand-pipeline.yml` の `schedule` と手動起動(`companies` で会社を選べる)
 - **実行例**: `uv run python src/main.py run-supply-demand-actuals-orchestrator --company tohoku --target-date <from> --to-date <to>`。範囲は既定で前日。`--company` は `tohoku`、`chugoku`、`shikoku`
 - **Silver の範囲**: オーケストレーターでは、取り込んだ範囲が既定。`--silver-from-date` / `--silver-to-date` で上書き、`--silver-all-dates` で全期間。全期間と範囲指定の併用、`--silver-to-date` だけの指定は使用エラー
 - **排他 / 同時実行**: ワークフローが無いので `concurrency` は無い。ただし、他のワークフローが `dlh-dev-catalog` のカタログを書くので、その時間帯は避ける
@@ -56,10 +56,9 @@ flowchart LR
 
 ## 5. 品質チェック
 
-Silver の行数検証は入れていない(両系統の silver 関数が、ステージングした件数と期待件数を返さないため、書き込んだ件数を detail に残すだけ)。
-
 | チェック | 内容 | 失敗したとき |
 | --- | --- | --- |
+| 日ごとの到達(`verify_dates_reached_silver`) | この run の対象日が、Silver に 1 行以上届いている。前日分は年次ファイルにまだ無いことがあるので、前々日(JST)までを必須にする。前日の欠けは、翌日の run で失敗になる | `failed` ステップになり、終了コード 1 |
 | HTML の検知(`reject_html_body`) | 取得した本文が HTML なら、何も保存せずに止める | そのステップが失敗し、終了コード 1 |
 | 重複の防止 | Bronze にその `target_date` の行がすでにあれば、追記しない | `SKIPPED`(正常系) |
 | Silver の重複排除 | 同じ `target_date` × `hour_of_day` の版が複数あれば、`ingestion_time` が最新の 1 行を採る | 行は失われない(古い版は Bronze に残る) |

@@ -110,6 +110,7 @@ def extract_supply_demand_actuals_frame(
 class SupplyDemandActualsBronzeToSilverResult:
     execution_id: str
     write: WindowWriteResult
+    written_dates: frozenset[date]
 
 
 def run_bronze_to_silver_supply_demand_actuals(
@@ -157,5 +158,7 @@ def run_bronze_to_silver_supply_demand_actuals(
         conn.close()
 
     return SupplyDemandActualsBronzeToSilverResult(
-        execution_id=run_execution_id, write=write
+        execution_id=run_execution_id,
+        write=write,
+        written_dates=frozenset(frame[TARGET_DATE_COLUMN].unique().to_list()),
     )

@@ -332,6 +332,8 @@ def _register_bronze_window(
 class PowerUsageBronzeToSilverResult:
     execution_id: str
     writes: dict[str, WindowWriteResult]
+    # The target dates each table received, keyed like ``writes``.
+    written_dates: dict[str, frozenset[date]]
 
 
 def run_bronze_to_silver_power_usage(
@@ -363,6 +365,7 @@ def run_bronze_to_silver_power_usage(
     row_filter = build_bronze_row_filter(from_date, to_date)
 
     writes: dict[str, WindowWriteResult] = {}
+    written_dates: dict[str, frozenset[date]] = {}
     conn = create_duckdb_connection(configure_s3=False)
     try:
         for name, extract in (
@@ -407,6 +410,9 @@ def run_bronze_to_silver_power_usage(
                 "interval5": INTERVAL5_KEY_COLUMNS,
             }[name]
 
+            written_dates[name] = frozenset(
+                frame[TARGET_DATE_COLUMN].unique().to_list()
+            )
             writes[name] = write_window_replace(
                 catalog,
                 table_identifier=config.table_identifier(SILVER_NAMESPACE, name),
@@ -419,4 +425,6 @@ def run_bronze_to_silver_power_usage(
     finally:
         conn.close()
 
-    return PowerUsageBronzeToSilverResult(execution_id=run_execution_id, writes=writes)
+    return PowerUsageBronzeToSilverResult(
+        execution_id=run_execution_id, writes=writes, written_dates=written_dates
+    )

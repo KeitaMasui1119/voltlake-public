@@ -66,15 +66,14 @@ flowchart LR
 
 ## 5. 品質チェック
 
-Silver の行数検証は入れていない。両系統の silver 関数が、ステージングした件数と期待件数を返さないため、書き込んだ件数を detail に残すだけにしている。
-
 | チェック | 内容 | 失敗したとき |
 | --- | --- | --- |
+| 日ごとの到達(`verify_dates_reached_silver`) | この run で取得した日が、`daily_summary`・`hourly`・`interval5` の 3 テーブルすべてに 1 行以上届いている。ほかの日は書き込む | `failed` ステップになり、終了コード 1 |
 | 未公開・HTML の検知(`reject_html_body`) | 取得した本文が HTML なら、何も保存せずに止める | そのステップが失敗し、終了コード 1 |
 | Bronze のパース | ファイルの形式が変わってパーサーが `ValueError` を出したら、`SKIPPED` にせず失敗にする。「未処理のスナップショットが無い」(`NoUnprocessedSnapshotError`)だけが `SKIPPED` | `failed` ステップとして run log に記録して再送出。ジョブは失敗 |
 | 会社ごとの独立 | 1 社が失敗しても残りの会社は流れ、最後に 1 社でも失敗があればジョブを失敗にする | run が赤くなる |
 
-失敗すると GitHub の失敗メールが停止の通知になる。
+失敗すると `notify-failure.yml` が Slack に通知する。
 
 ## 6. 障害時の扱い
 

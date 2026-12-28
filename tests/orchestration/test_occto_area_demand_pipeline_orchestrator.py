@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -17,6 +17,14 @@ class _Scraper:
 
     def close(self) -> None:
         self.closed = True
+
+
+def _days(from_date: date | None, to_date: date | None) -> frozenset[date]:
+    """Every day of a silver window; the stub's healthy answer."""
+    if from_date is None or to_date is None:
+        return frozenset({date(2026, 12, 1)})
+    count = (to_date - from_date).days + 1
+    return frozenset(from_date + timedelta(days=n) for n in range(count))
 
 
 @pytest.fixture(autouse=True)
@@ -39,6 +47,7 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         silver_calls=[],
         rows=240,
         raw_error=None,
+        missing=set(),
     )
 
     def to_raw(client: Any, scraper: Any, bucket: str, **kw: Any) -> Any:
@@ -60,6 +69,7 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         return SimpleNamespace(
             execution_id=kw["execution_id"],
             write=WindowWriteResult("silver.occto_area_demand_actuals", 1680),
+            written_dates=_days(kw["from_date"], kw["to_date"]) - state.missing,
         )
 
     monkeypatch.setattr(pipeline, "run_source_to_raw_occto_area_demand_actuals", to_raw)
@@ -109,6 +119,25 @@ def test_every_layer_gets_the_run_id_the_run_log_records(steps, run_log) -> None
     assert steps.raw_calls[0]["execution_id"] == run_id
     assert steps.bronze_calls[0]["execution_id"] == run_id
     assert steps.silver_calls[0]["execution_id"] == run_id
+
+
+@pytest.mark.parametrize(
+    ("missing", "status"),
+    [(date(2026, 12, 25), "failed"), (date(2026, 12, 26), "success")],
+)
+def test_only_yesterday_may_be_missing_from_the_download(
+    monkeypatch, steps, missing, status
+) -> None:
+    """05:40 JST on 12-27. An unpublished day is left out of the CSV, no error."""
+    now = datetime(2026, 12, 26, 20, 40, tzinfo=UTC)
+    monkeypatch.setattr(pipeline, "get_now_utc", lambda: now)
+    steps.missing = {missing}
+
+    results = _run()
+
+    assert results[-1].status == status
+    reason = f"for {missing.isoformat()}"
+    assert (reason in results[-1].detail) == (status == "failed")
 
 
 def test_no_changed_row_is_a_skip(steps) -> None:
