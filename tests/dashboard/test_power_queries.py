@@ -114,6 +114,20 @@ def test_the_page_opens_on_the_latest_fiscal_year_with_a_price(
     assert latest == 2026
 
 
+def test_a_priced_year_without_an_outage_is_still_a_choice(
+    conn: duckdb.DuckDBPyConnection,
+) -> None:
+    conn.register("market", pl.DataFrame([_market_row(date(2026, 4, 1))]))
+    conn.register("outage", pl.DataFrame([_outage_row(date(2025, 4, 1), "lng")]))
+
+    years, latest = fetch_fiscal_years(
+        conn, market_relation="market", outage_relation="outage"
+    )
+
+    assert years == [2026, 2025]
+    assert latest == 2026
+
+
 def test_market_days_keep_one_area_and_fiscal_year_in_display_units(
     conn: duckdb.DuckDBPyConnection,
 ) -> None:

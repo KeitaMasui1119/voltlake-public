@@ -46,14 +46,18 @@ def fetch_market_areas(
 def fetch_fiscal_years(
     conn: duckdb.DuckDBPyConnection, *, market_relation: str, outage_relation: str
 ) -> tuple[list[int], int | None]:
-    """Every fiscal year with an outage, newest first, and the latest one priced.
+    """Every fiscal year with a price or an outage, newest first, and the latest priced.
 
     Outages are published a year ahead, so the newest year has no price yet and
     is a poor one to open the page on.
     """
     years = conn.execute(f"""
         SELECT DISTINCT {fiscal_year_of("target_date")} AS fiscal_year
-        FROM {outage_relation}
+        FROM (
+            SELECT target_date FROM {market_relation}
+            UNION ALL
+            SELECT target_date FROM {outage_relation}
+        )
         ORDER BY fiscal_year DESC
     """).fetchall()
     latest = conn.execute(
