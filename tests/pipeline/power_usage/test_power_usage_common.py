@@ -26,8 +26,15 @@ def test_hokuriku_keeps_its_names() -> None:
     assert HOKURIKU.url(DAY) == (
         "https://www.rikuden.co.jp/nw/denki-yoho/csv/juyo_05_20260807.csv"
     )
-    assert HOKURIKU.earliest_date == date(2020, 4, 1)
+    assert HOKURIKU.earliest_date == date(2020, 12, 31)
     assert HOKURIKU.monthly_zip(DAY) is None
+
+
+def test_only_hokuriku_has_a_rejected_load() -> None:
+    assert HOKURIKU.rejected_loads == ("20260815T",)
+    assert all(
+        not config.rejected_loads for config in AREAS.values() if config != HOKURIKU
+    )
 
 
 def test_hokuriku_keeps_its_table_names_and_schema_paths() -> None:
