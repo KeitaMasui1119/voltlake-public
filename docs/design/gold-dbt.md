@@ -1,6 +1,6 @@
 # JEPX 以外の Gold を dbt で作る
 
-Status: ready-for-review
+Status: approved
 
 関連: `docs/design/basin-catalog-poc.md`(12/25 の dbt の決定)、`docs/design/jepx-gold.md`、`docs/design/basin-catalog-migration.md`。
 
@@ -119,3 +119,11 @@ dbt から Iceberg に直接書く形に変えるかは、切り替えの後に�
   全日 24 時間そろい、データテスト 8 件はすべて合格、8.9 秒。
 
 ## レビュー指摘
+
+### 第1回 (2026-12-30) — Codex: approved / Status: approved
+対象: 共通の仕組みと `gold.occto_area_demand_daily`(PR 1)
+ゲート: `uv run nox` 全成功 (1963 passed、カバレッジ 91.66%)
+
+指摘なし。
+
+未検証: 受け入れ条件 6(本番での突き合わせ。マージ後に行う)
