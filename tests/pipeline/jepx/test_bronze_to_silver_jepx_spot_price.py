@@ -631,6 +631,9 @@ def _stub_run_dependencies(monkeypatch, conn, rows: list[dict[str, object]]):
     monkeypatch.setattr(jepx_silver, "create_duckdb_connection", lambda: conn)
     monkeypatch.setattr(jepx_silver, "get_catalog", lambda _name: object())
     monkeypatch.setattr(
+        jepx_silver, "table_location", lambda *_args: "s3://bucket/bronze/table"
+    )
+    monkeypatch.setattr(
         jepx_silver, "build_staging_relation", build_from_registered_relation
     )
     monkeypatch.setattr(jepx_silver, "write_window_replace", record_write)

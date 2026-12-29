@@ -13,7 +13,8 @@ platform got here is in issue #115.
 
 - Object storage: Cloudflare R2 (S3-compatible). Dev has run on it since
   2026-10-04; prd is designed but not live.
-- Iceberg catalog: a local SQLite file per catalog, backed up to object storage.
+- Iceberg catalog: the Basin Catalog `dlh_basin` in production; a local SQLite
+  file for `dlh_sandbox` (and for `dlh_dev`, the rollback copy).
 - Compute: Python on the developer's machine or CI. No cluster, no container
   required.
 
@@ -25,7 +26,7 @@ platform got here is in issue #115.
 Host (WSL / Linux / CI)  --  uv, Python 3.14
 │   Polars, DuckDB, PyIceberg, boto3 -- all four read the same AWS_* variables
 │
-├── SQLite catalog (local state, not in git)
+├── SQLite catalogs: dlh_sandbox, old dlh_dev (local state, not in git)
 │   └── configuration/iceberg/local_catalog/<catalog>.db
 │        "which metadata file is current" for every table
 │
@@ -96,7 +97,8 @@ same moment both keep their rows (issue #210,
 | `raw/jepx/spot_summary/<file>` | `run-jepx-raw-pipeline` (manual only): fixed file names, rewritten on re-run |
 | `<namespace>/<table>/data/`, `…/metadata/` | Iceberg tables for the `bronze`, `silver`, `gold` and `metadata` namespaces |
 | `metadata/raw_ingestion_log.parquet` | Which file each scrape fetched. One object, **rewritten** per scrape |
-| `metadata/catalog_backup/<catalog>/` | Catalog DB backups: `<UTC ts>.db` and `latest.db` |
+| `metadata/catalog_backup/<catalog>/` | Backups of a SQLite catalog DB: `<UTC ts>.db` and `latest.db`. `dlh_dev`'s stopped changing at the Basin cutover |
+| `__r2_data_catalog/` | The tables of the Basin Catalog `dlh_basin`; never delete a file here by hand |
 
 `<dataset>` is each raw module's `OBJECT_PREFIX`: `jepx/spot_price`,
 `occto/unit_generation`, `power_usage/hokuriku`,
@@ -158,7 +160,10 @@ Not set up yet. Unverified: that a rule's prefix matches mid-segment
 
 ---
 
-## Iceberg Catalog: SQLite
+## Iceberg Catalog
+
+Production is `dlh_basin`, a REST catalog the Basin service keeps. The rest of
+this section up to "Configuration" is about the SQLite catalogs.
 
 ### What it holds
 
@@ -174,7 +179,13 @@ machine:
 
 ```yaml
 catalog:
-  dlh_dev:
+  dlh_basin:                       # production, and the default
+    type: rest
+    bucket: jp-power-grid-dev
+    uri_env: BASIN_URI
+    warehouse_env: BASIN_WAREHOUSE
+    token_env: BASIN_TOKEN
+  dlh_dev:                         # production until the cutover; rollback copy
     type: sql
     warehouse: s3://jp-power-grid-dev
     s3.path-style-access: "true"   # ignored by pyiceberg 0.11.1; R2 serves both styles
@@ -185,7 +196,8 @@ rest at load time (`build_catalog_properties()`):
 
 | Property | Source |
 |---|---|
-| `uri` | `sqlite:///<repo>/configuration/iceberg/local_catalog/<catalog>.db` |
+| `uri` (SQL) | `sqlite:///<repo>/configuration/iceberg/local_catalog/<catalog>.db` |
+| `uri`, `warehouse`, `token` (REST) | the variables the `*_env` keys name |
 | `s3.endpoint` | `AWS_ENDPOINT_URL` (required; without it PyIceberg would fall back to AWS S3) |
 | `s3.region` | `AWS_REGION`, default `us-east-1` |
 
@@ -199,7 +211,10 @@ table to a stale snapshot with no error. The live DB also moved out of the
 formerly tracked `configuration/iceberg/catalog/`, because git overwrites an
 ignored file at a path an older commit tracks.
 
-### Backup, restore, verify
+### Backup, restore, verify (SQLite catalogs only)
+
+A REST catalog has no DB: these commands refuse it, and the automatic backup
+skips it.
 
 Losing the DB fails silently: the next silver write creates an empty table at
 the same location, and orphan cleanup then treats the old data as orphans.
@@ -216,7 +231,7 @@ in `docs/commands.md`.
 
 ### Namespaces and tables
 
-`bronze`, `silver`, `gold`, `metadata` — 22 tables in `dlh_dev`. Schemas come
+`bronze`, `silver`, `gold`, `metadata`. Schemas come
 from the CSV files under `configuration/iceberg/schema/`, which are the source
 of truth; `provision_table()` creates or evolves tables from them.
 
@@ -249,15 +264,12 @@ Tests must build their connection through the same helper, never
 
 ## Migration Path: SQLite → shared catalog
 
-The SQLite catalog is the last piece of state that lives on one machine. With
-the data on R2, a second machine or CI gets its own copy of the catalog (via
-`restore-catalog`), and two writers would each move their own pointer. That is
-acceptable for a single developer and wrong for anything shared.
-
-A catalog that lives with the data removes the problem. R2 Data Catalog
-exposes an Iceberg REST catalog on an R2 bucket and is the obvious candidate;
-its pricing and limits have not been evaluated. `get_catalog()` is the only
-place that builds a catalog, so the switch is contained there.
+Production moved from the SQLite catalog `dlh_dev` to the Basin Catalog
+`dlh_basin`, an Iceberg REST catalog on the same bucket. A SQLite catalog is one
+copy per machine, so every writer had to restore it first and back it up
+afterwards, and two copies could each move their own pointer. Basin is one
+catalog for every writer. The old catalog and its files stay as the rollback
+copy for 30 days (`docs/design/basin-catalog-migration.md`).
 
 ---
 

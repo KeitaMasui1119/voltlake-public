@@ -9,7 +9,7 @@ be in the README. Setup and the quality gates are in [`development.md`](developm
 - `configuration/iceberg/.pyiceberg.yaml` holds only machine-independent
 	catalog settings (`type`, `warehouse`). `get_catalog()` adds the rest at
 	load time (`common/iceberg/catalog.py`, `build_catalog_properties()`):
-	- `uri` -- the SQLite metadata DB, always named after the catalog:
+	- `uri` -- for a `type: sql` catalog, the SQLite metadata DB, always named after the catalog:
 		`dlh_dev` -> `configuration/iceberg/local_catalog/dlh_dev.db` under the repo root.
 		**Not in git** since 2026-10-04: it is local state pointing at whichever
 		metadata file is current on object storage, and it changes on every run.
@@ -21,7 +21,17 @@ be in the README. Setup and the quality gates are in [`development.md`](developm
 	- `s3.endpoint` / `s3.region` -- from `AWS_ENDPOINT_URL` / `AWS_REGION`
 - The file is read directly, so `PYICEBERG_HOME` is not needed.
 
-### Catalog backup and restore
+### The production catalog
+
+`dlh_basin` (Basin Catalog, REST) is production and the default of every command.
+Opening it needs `BASIN_URI`, `BASIN_WAREHOUSE` and `BASIN_TOKEN` besides the
+`AWS_*` variables ([`secrets.md`](secrets.md)); the local token only reads. It
+is one catalog for every writer, so nothing is restored before a run or backed
+up after it, and the next section does not apply to it. The tables as they were
+at the cutover stay readable with `VOLTLAKE_CATALOG=dlh_dev` until the rollback
+period ends ([`design/basin-catalog-migration.md`](design/basin-catalog-migration.md)).
+
+### Catalog backup and restore (SQLite catalogs only)
 
 The catalog DB is the only thing that says which metadata file is current, and
 losing it fails silently: the next silver write creates an empty table at the
@@ -122,14 +132,14 @@ JEPX bronze appends only rows that are new or whose values changed since the lat
 ### 4) Provision silver tables from schema CSV
 
 ```bash
-uv run python src/main.py provision-silver-tables --catalog dlh_dev
+uv run python src/main.py provision-silver-tables --catalog dlh_basin
 ```
 
 Optional schema directory:
 
 ```bash
 uv run python src/main.py provision-silver-tables \
-	--catalog dlh_dev \
+	--catalog dlh_basin \
 	--schema-dir configuration/iceberg/schema/silver
 ```
 
@@ -480,7 +490,7 @@ the commands above when needed. Create the tables once per company: bronze with
 uv run --env-file .env python -m setup.manage_iceberg table \
 	--name bronze.area_supply_demand_tokyo \
 	--csv configuration/iceberg/schema/bronze/area_supply_demand/area_supply_demand_tokyo.csv create
-uv run python src/main.py provision-silver-tables --catalog dlh_dev
+uv run python src/main.py provision-silver-tables --catalog dlh_basin
 ```
 
 ### 12) HJKS outages (発電情報公開システム 停止情報)
@@ -557,7 +567,6 @@ only reads. Registered: power_usage and area_supply_demand; how to add a
 dataset is in `docs/templates/silver_checks.md`.
 
 ```bash
-uv run python src/main.py restore-catalog --force
 uv run python src/main.py check-silver
 uv run python src/main.py check-silver --dataset area_supply_demand --area tokyo --days 14
 ```
@@ -621,6 +630,6 @@ uv run python -m setup.manage_iceberg table \
 	create
 ```
 
-`--catalog` (default `dlh_dev`) goes before the `table` subcommand; `create`
+`--catalog` (default `dlh_basin`) goes before the `table` subcommand; `create`
 is idempotent (diffs and evolves an existing table's schema, additive only
 -- column removals only warn, never drop).

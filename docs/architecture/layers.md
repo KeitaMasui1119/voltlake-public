@@ -142,12 +142,12 @@ Each kind of state has exactly one owner. A layer reads the layer upstream of it
 | Silver tables | Silver transforms | Iceberg, `silver.*` | Window replace: the target window is deleted and re-written in one commit |
 | Gold tables | Gold aggregation | Iceberg, `gold.*` | Window replace, as Silver |
 | Run log (`metadata.pipeline_run_log`) | Orchestrators, through `record_pipeline_run()` | Iceberg, append only | Append only |
-| Iceberg catalog DB | The machine that runs a writing command | A local SQLite file (not in git), backed up to `metadata/catalog_backup/<catalog>/` | Yes. CI restores it before a run and backs it up after, so a manual run must `restore-catalog --force` first |
+| Iceberg catalog | Basin Catalog, a service (`dlh_basin`) | Beside the data, under `__r2_data_catalog/` | Yes, one catalog for every writer. A losing commit is retried (`common/iceberg/commit_retry.py`) |
 
 Rules that follow from this:
 
 - **Raw is the only source of truth.** Bronze and Silver (and Gold) are derived and can be dropped and rebuilt (`replay_strategy.md`).
-- **The catalog DB is state, not source.** Table data and metadata live in object storage; the SQLite file only points at them. A catalog that is behind storage must be restored (`restore-catalog`) or repaired (`verify-catalog --repair`) before anything writes through it.
+- **Never delete a file under `__r2_data_catalog/` by hand.** The service tracks those files, and removing one directly corrupts the catalog; go through `expire-snapshots` or the catalog. The SQLite catalogs (`dlh_sandbox`, and `dlh_dev` until the rollback period ends) are local state that points at files in storage.
 - **A layer is responsible for its own idempotence.** Raw skips an unchanged file by hash, bronze skips what the ingestion log lists as processed (or what it already holds), silver and gold replace their window. Re-running any step with the same input leaves the same result.
 - **One step, one writer.** Two writers to the same table or the same log must go through the same conflict-safe path (the conditional write for the log, the catalog backup/restore protocol for the DB).
 

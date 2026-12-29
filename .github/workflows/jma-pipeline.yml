@@ -5,13 +5,13 @@ name: JMA pipeline
 # Worker) and jma-xml.yml; this job only takes what is already in raw, so it
 # never fetches from JMA and cannot double up a collection run (issue #179).
 #
-# It replaces running `run-jma-orchestrator` by hand on WSL: once WSL holds a
-# token for the sandbox only (docs/design/dev-prd-environment-separation.md,
-# step 4), the production catalog is written from Actions alone.
+# It replaces running `run-jma-orchestrator` by hand on WSL, whose token
+# only reads (docs/secrets.md): the production catalog is written from Actions
+# alone.
 #
-# Runs against the production catalog (dlh_dev) with the R2_PRD_* secrets. The
-# Iceberg catalog DB is local state, so the job restores it from the newest
-# backup first; the CLI backs it up again after each command that writes to it.
+# Runs against the dev bucket with the R2_PRD_* secrets. It writes the
+# Basin Catalog (dlh_basin) with the BASIN_* secrets; the service keeps the
+# catalog, so there is no DB to restore first or back up afterwards.
 
 on:
   schedule:
@@ -39,9 +39,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Shared with every workflow that restores and backs up the dlh_dev catalog
-  # DB (see jepx-pipeline.yml): two such runs at once would erase one's catalog
-  # updates. Never jma-forecast.yml's group: the Worker starts that one every
+  # Shared with every workflow that writes the catalog (see jepx-pipeline.yml):
+  # one writer at a time. Never jma-forecast.yml's group: the Worker starts that one every
   # ten minutes, and a new run cancels the pending one in its group.
   group: dlh-dev-catalog
   cancel-in-progress: false
@@ -49,7 +48,7 @@ concurrency:
 env:
   # Stated rather than left to the stage 1 default, so stage 2 (an unset
   # VOLTLAKE_CATALOG is an error) needs no change here.
-  VOLTLAKE_CATALOG: dlh_dev
+  VOLTLAKE_CATALOG: dlh_basin
 
 jobs:
   pipeline:
@@ -64,16 +63,22 @@ jobs:
     # can write to the dev bucket, and checkout and setup-uv (third-party
     # code) have no need to see it.
     steps:
-      - name: Require the R2 secrets
+      - name: Require the R2 and Basin secrets
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: |
           missing=()
           [ -n "$AWS_ENDPOINT_URL" ] || missing+=("R2_PRD_ENDPOINT_URL")
           [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("R2_PRD_ACCESS_KEY_ID")
           [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("R2_PRD_SECRET_ACCESS_KEY")
+          [ -n "$BASIN_URI" ] || missing+=("BASIN_URI")
+          [ -n "$BASIN_WAREHOUSE" ] || missing+=("BASIN_WAREHOUSE")
+          [ -n "$BASIN_TOKEN" ] || missing+=("BASIN_TOKEN")
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::Secrets not set in this job's GitHub Environment (docs/secrets.md): ${missing[*]}"
             exit 1
@@ -109,17 +114,6 @@ jobs:
           echo "Silver range: ${from:-(staged from bronze)} .. ${to:-${from:-(staged from bronze)}}"
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-with-uv
-      - name: Restore the catalog DB
-        id: restore
-        # A fresh runner has no catalog DB. restore-catalog also checks the
-        # restored DB against the newest metadata on storage and exits 1 if it
-        # is behind: writing through a stale catalog would split it from storage.
-        env:
-          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-        run: uv run --locked python src/main.py restore-catalog
       - name: Raw to bronze to silver
         # --from-raw: loads every snapshot the ingestion log lists as pending,
         # including the ones the Worker saved (reconciled into the log first),
@@ -131,6 +125,9 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
           FROM_DATE: ${{ steps.range.outputs.from }}
           TO_DATE: ${{ steps.range.outputs.to }}
         run: |
@@ -138,16 +135,6 @@ jobs:
           [ -n "$FROM_DATE" ] && args+=(--from-date "$FROM_DATE")
           [ -n "$TO_DATE" ] && args+=(--to-date "$TO_DATE")
           uv run --locked python src/main.py run-jma-orchestrator --from-raw "${args[@]}"
-      - name: Back up the catalog DB
-        # Also after a failed step: bronze may have been written before silver
-        # failed, and the backup must not fall behind storage.
-        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
-        env:
-          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-        run: uv run --locked python src/main.py backup-catalog
       - name: Check the R2 token's expiry
         if: ${{ !cancelled() }}
         uses: ./.github/actions/check-r2-token-expiry

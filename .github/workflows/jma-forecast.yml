@@ -46,7 +46,7 @@ concurrency:
 env:
   # Stated rather than left to the stage 1 default, so stage 2 (an unset
   # VOLTLAKE_CATALOG is an error) needs no change here.
-  VOLTLAKE_CATALOG: dlh_dev
+  VOLTLAKE_CATALOG: dlh_basin
 
 jobs:
   scrape:

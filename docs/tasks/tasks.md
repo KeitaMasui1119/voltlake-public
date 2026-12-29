@@ -165,8 +165,10 @@ Silver は dbt ではなく既存データセットと同じ DuckDB + PyIceberg 
       `docs/design/basin-catalog-migration.md`）。HJKS(outages、units)、エリア需給、OCCTO エリア需要に
       オーケストレーターを足し、run id を raw の取り込み台帳・bronze・silver の `execution_id` に渡す。
       共通部分は `src/orchestration/recorded_run.py` の `RecordedRun`。スキーマ変更なし
-- [ ] JMA XML の実行履歴を有効にする（Basin 切り替えの P5 で `jma-xml.yml` に `--run-log-catalog` を足す。
-      SQLite カタログには書けないので、切り替えの前はやらない）
+- [ ] JMA XML の実行履歴を有効にする（Basin 切り替えの P5 で `jma-xml.yml` に `--run-log-catalog` を足した。
+      切り替えの後、`metadata.pipeline_run_log` に行が入ることを確かめたら閉じる）
+- [ ] Basin への切り替え（本移行）をする（手順は `docs/design/basin-catalog-migration.md` の「切り替え手順」。
+      P5 の PR のマージが切り替えそのもの）
 - [x] リトライポリシー（上限回数・非一時エラーの除外）を組み込んだ。層はオーケストレーターではなく
       `BaseHttpScraper`(HTTP の 1 リクエスト単位。設計: `docs/design/http-retry.md`） → #154
 

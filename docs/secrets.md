@@ -21,8 +21,9 @@ VoltLake のシークレットの名前、置き場所、権限、期限、作�
 | 名前 | 置き場所 | 使うもの | 中身・権限 | 期限 |
 |---|---|---|---|---|
 | `R2_PRD_ENDPOINT_URL` / `R2_PRD_ACCESS_KEY_ID` / `R2_PRD_SECRET_ACCESS_KEY` | Environment `production` と `production-admin`(同じ値) | 定期実行の8本、`prd-admin.yml`、`basin-migrate.yml`、`iceberg-maintenance.yml` | R2 API トークン `voltlake-gha-prd-rw`。Object Read & Write、本番バケットだけ | 1年。日付はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON` |
-| `R2_PRD_TOKEN_EXPIRES_ON` | リポジトリ変数(secret ではない) | 各ワークフロー末尾の期限チェック | 上のトークンの期限日 `YYYY-MM-DD` | — |
-| `BASIN_URI` / `BASIN_WAREHOUSE` / `BASIN_TOKEN` | Environment `production-admin`(P5 で定期実行が使うときは `production` にも) | `basin-migrate.yml`(P5 以降は定期実行) | 本番バケットの Data Catalog。トークンは Admin Read & Write | 発行時に決める |
+| `R2_PRD_TOKEN_EXPIRES_ON` | リポジトリ変数(secret ではない) | 各ワークフロー末尾の期限チェック | `R2_PRD_*` と `BASIN_TOKEN` のうち、早い方の期限日 `YYYY-MM-DD` | — |
+| `BASIN_URI` / `BASIN_WAREHOUSE` / `BASIN_TOKEN` | Environment `production` と `production-admin`(同じ値) | カタログを開く定期実行の8本(`jma-forecast` 以外)、`prd-admin.yml`、`basin-migrate.yml` | 本番バケットの Data Catalog(本番カタログ `dlh_basin`)。トークンは Admin Read & Write | `BASIN_TOKEN` の期限日も `R2_PRD_TOKEN_EXPIRES_ON` で見張る(早い方の日付を入れる) |
+| `BASIN_URI` / `BASIN_WAREHOUSE` / `BASIN_TOKEN`(手元) | 手元(Bitwarden、予備で `.env`) | 手元で表を読むコマンド(ダッシュボード、分析、`check-silver`) | URI と WAREHOUSE は上と同じ値。トークンは別に発行した**読み取り専用**のもの。上の書けるトークンは手元に置かない | 発行時に決める |
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Environment `production-admin` | `deploy-worker.yml` | Workers Scripts: Edit だけのトークンと、アカウント ID | 発行時に TTL を付ける |
 | `SLACK_WEBHOOK_URL` | リポジトリ secret と Worker secret(同じ値) | `notify-failure.yml`、Worker の鮮度チェック | #voltlake-alerts の Incoming Webhook | なし |
 | `R2_ENDPOINT_URL` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | リポジトリ secret と手元 | `integration.yml`、手元の R2 検証テスト | 検証用バケットだけのトークン | 発行時に決める |
@@ -46,7 +47,7 @@ Environment の secret を使うジョブは、`environment:` を書かないと
 | 使うワークフロー | `jma-forecast` `jma-xml` `jma-pipeline` `jepx-pipeline` `occto-pipeline` `power-usage-pipeline` `supply-demand-pipeline` `hjks-pipeline`、`iceberg-maintenance`(定期と、`apply` なしの手動) | `prd-admin` `basin-migrate` `deploy-worker`、`iceberg-maintenance`(`apply` 付きの手動) |
 | Deployment branches | `main` だけ | `main` だけ |
 | Required reviewers | なし | Keita(*Prevent self-review* は付けない。自分で承認するため) |
-| secret | `R2_PRD_*` | `R2_PRD_*`、`CLOUDFLARE_*`、`BASIN_*` |
+| secret | `R2_PRD_*`、`BASIN_*` | `R2_PRD_*`、`BASIN_*`、`CLOUDFLARE_*` |
 
 `deploy-worker.yml` は `main` へのマージで動くので、Worker を変える PR をマージしたら、
 Actions の画面で承認する(*Review deployments*)。承認するまでデプロイは始まらない。
@@ -87,7 +88,7 @@ Actions の画面で承認する(*Review deployments*)。承認するまでデ�
 export BW_SESSION="$(bw unlock --raw)"
 
 # 以後は、コマンドの前に付けるだけ(--env-file .env は要らない)
-tools/secrets/bws-run.sh uv run python src/main.py verify-catalog
+tools/secrets/bws-run.sh uv run python src/main.py check-silver
 tools/secrets/bws-run.sh uv run nox -s integration
 
 # .env.example と Bitwarden の名前の食い違いを確かめる(名前だけを表示する)
@@ -131,6 +132,15 @@ Bitwarden が使えないときは、これまでどおり `cp .env.example .env
 漏えいが疑われるときは、4 を先にする(古いトークンをすぐ削除し、新しいものを入れるまで定期実行は失敗してよい)。
 期限の2週間前からは、各ワークフローの最後のステップが失敗して知らせる(issue #169)。
 
+### `BASIN_TOKEN`(本番カタログのトークン)
+
+1. Cloudflare → *Manage account* → *Account API tokens* でカスタムトークンを作る。R2 Data Catalog と、
+   カタログのファイルを読み書きする R2 Storage の権限を付ける(Actions 用は読み書き、手元用は読み取りだけ)。TTL も付ける。
+   *My Profile* のトークン画面には R2 の権限の選択肢が出てこない(2026-12-30)。値が表示されるのは1回だけ。
+2. `production` と `production-admin` の両方の `BASIN_TOKEN` を新しい値にする。
+3. 期限日が `R2_PRD_TOKEN_EXPIRES_ON` より早ければ、変数をその日付にする。`BASIN_TOKEN` だけを見張る仕組みはない。
+4. 次の定期実行が成功したら、古いトークンを削除する。
+
 ### `CLOUDFLARE_API_TOKEN`
 
 Cloudflare → My Profile → API Tokens で *Roll* し、`production-admin` の値を更新する。
@@ -148,6 +158,7 @@ Worker secret とリポジトリ secret の両方を更新する。
 
 ## 履歴
 
+- Basin への切り替え(`docs/design/basin-catalog-migration.md` の P5): `BASIN_*` を `production` にも置いた。
 - 2026-12-28: `DEV_R2_*`(リポジトリ secret)を `R2_PRD_*`(Environment の secret)に改め、トークンを再発行。
   `CLOUDFLARE_*` を `production-admin` に移した。期限の日付をコードからリポジトリ変数に移した。
   手元の `.env` の原本を Bitwarden Secrets Manager にした。

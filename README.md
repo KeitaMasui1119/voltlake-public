@@ -19,8 +19,7 @@ Source → Raw     files exactly as downloaded, plus manifests and an ingestion 
 
 - **Storage**: any S3-compatible store. Four `AWS_*` variables decide which one;
   dev is Cloudflare R2.
-- **Tables**: PyIceberg with a local SQLite catalog, backed up to the bucket
-  after every command that writes it.
+- **Tables**: PyIceberg on the Cloudflare Basin Catalog, an Iceberg REST catalog.
 - **Transforms**: Polars for bronze, DuckDB for silver and gold.
 - **Entry point**: one CLI, `src/main.py`. Orchestrators (`src/orchestration/`)
   run a dataset from raw to silver or gold and record every step in a run log.

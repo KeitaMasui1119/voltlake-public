@@ -1,6 +1,6 @@
 # Basin Catalog への本移行(移行スクリプトと切り替え手順)
 
-Status: draft(**2026-12-30 に Keita が go と判定**。手順 0 は合格。R1 は実装済み(2026-12-28 にマージ、PR #57)。P1、P2a、P2b、P3 は approved、2026-12-22 第1〜5回レビュー。P4 は approved(第6〜7回)、実装済み・未実行。P6 は前半だけ approved(第8回)。それ以外は 2026-12-22 時点で設計のみ。go の条件だった確認項目 4(費用、12/30)と 7(サービス側の保守、12/25)は、どちらも合格)
+Status: ready-for-review(P5。**2026-12-30 に Keita が go と判定**。手順 0 は合格。R1 は実装済み(2026-12-28 にマージ、PR #57)。P1、P2a、P2b、P3 は approved、2026-12-22 第1〜5回レビュー。P4 は approved(第6〜7回)、実装済み・未実行。P6 は前半だけ approved(第8回)。P5 は実装済み・レビュー中(2026-12-30。マージが切り替えそのものなので、本移行までマージしない)。予行は合格(12/30)。それ以外は 2026-12-22 時点で設計のみ。go の条件だった確認項目 4(費用、12/30)と 7(サービス側の保守、12/25)は、どちらも合格)
 
 関連: `docs/design/basin-catalog-poc.md`(検証の設計と結果)、`docs/design/iceberg-maintenance.md`、`.github/workflows/CLAUDE.md`(カタログの restore / backup)。
 
@@ -44,7 +44,7 @@ Status: draft(**2026-12-30 に Keita が go と判定**。手順 0 は合格。R
 | P4 | 移行スクリプト `tools/migrate_to_basin.py` とワークフロー `basin-migrate.yml` | 下の「移行スクリプト」。**実装(2026-12-22):** 下の設計どおり。加えて次の安全策を入れた。起動時に、移行元が SQL、移行先が REST、両者が同じバケットであることを確かめる(`require_migration_pair()`)。`purge_table` を呼ぶ関数(`purge_target()`)は、呼び出し側が何を確かめたかによらず、SqlCatalog を渡されたら拒む。消せば本番のデータファイルが消えるからだ。移行元は、DuckDB でも PyIceberg でも、カタログが指す metadata ファイルから読む。パスから版を推測すると、12/19〜21 のようにカタログより先に進んだ metadata を読みうるからだ。パーティションとソート順は、列名と変換で比べる。移行先ではフィールド ID が振り直されるので、ID では比べられない。`plan` の大きさは、今のスナップショットのファイルから数える。プレフィックスを数えると、期限切れの古いファイルも入るからだ。ワークフローの入力は action、table(空白区切りで複数可)、apply。`restore-catalog --force` は `backs_up_catalog=False` なので、移行の実行は `latest.db` を上げない。レポートは成果物として 90 日残す。**まだ動かしていない。** 動かすには、`jp-power-grid-dev` で Data Catalog を有効にし、GitHub シークレット `BASIN_URI` / `BASIN_WAREHOUSE` / `BASIN_TOKEN` を足す必要がある(2026-12-28 から、置き場所は `production-admin` environment。P5 で定期実行が使うときは `production` にも。`docs/secrets.md`) |
 | R1 | 実行履歴を全パイプラインに広げる | 2026-12-28 Keita の依頼(「Basin に移行する際にそれも実装に含めて」)。`metadata.pipeline_run_log` に記録していなかった HJKS(outages、units)、エリア需給、OCCTO エリア需要に、オーケストレーター(`run-hjks-orchestrator`、`run-area-supply-demand-orchestrator`、`run-occto-area-demand-actuals-orchestrator`)を足し、ワークフローを 3 つのコマンドからそれに替えた。raw、bronze、silver のどれも、もともと `execution_id` を受け取れたので、オーケストレーターの run id を渡すだけでよかった。**テーブルのスキーマは変えない。** `execution_id` は全テーブルにある監査列で、実行ログと `raw_ingestion_log.parquet` にも列がある。そのため移行スクリプトはこれまでどおり行をそのまま写せばよく、別の移行は要らない。SQL カタログでの動きも、ワークフローが呼ぶコマンドが替わるだけなので、切り替えの前にいつでもマージできる。切り替えの前にマージすると、この 4 本の実行ログも `dlh_dev` から一緒に写る。JMA XML(raw だけ)は、カタログに書かない前提で動いている(切り替え手順 1 でも止めない)。そのため `scrape-jma-xml --run-log-catalog <名前>` を足したが、REST カタログしか受け付けず、既定では記録しない。ワークフローで有効にするのは P5 |
 | 切替 | 書き込みを止め、移行、検証、切り替え | 下の「切り替え手順」 |
-| P5 | restore / backup の段を外す | 切り替えと同じ PR。対象は、restore / backup を持つ 7 本(hjks、jepx、jma、occto、power-usage、supply-demand の各パイプラインと iceberg-maintenance)。`dlh-dev-catalog` の `concurrency` は残す。カタログの整合のためではなく、同時コミットの競合を減らすため。あわせて `jma-xml.yml` の `scrape-jma-xml` に `--run-log-catalog "$VOLTLAKE_CATALOG"` と `BASIN_*` シークレットを足す(R1)。切り替えの前に有効にしてはいけない。移行の前に `dlh_basin` の実行ログに書くと、移行スクリプトは「移行先にあるが合格していない」とみなしてそのテーブルを消し、写し直す。そのとき JMA XML の行が消える |
+| P5 | restore / backup の段を外す | 切り替えと同じ PR。対象は、restore / backup を持つ 7 本(hjks、jepx、jma、occto、power-usage、supply-demand の各パイプラインと iceberg-maintenance)と、見落としていた `prd-admin.yml`。`dlh-dev-catalog` の `concurrency` は残す。カタログの整合のためではなく、同時コミットの競合を減らすため。あわせて `jma-xml.yml` の `scrape-jma-xml` に `--run-log-catalog "$VOLTLAKE_CATALOG"` と `BASIN_*` シークレットを足す(R1)。切り替えの前に有効にしてはいけない。移行の前に `dlh_basin` の実行ログに書くと、移行スクリプトは「移行先にあるが合格していない」とみなしてそのテーブルを消し、写し直す。そのとき JMA XML の行が消える。**実装(2026-12-30):** 下の「P5 の実装」 |
 | P6 | Iceberg の保守を Basin に合わせる | 確認 7 の結果しだい。Basin の期限切れが働くなら、`iceberg-maintenance.yml` の期限切れの段は外す。孤児ファイルの削除は Basin の自動保守に含まれない(文書に「スナップショットに参照されたことのないファイルは消えない」とある)ので、今の `find_orphan_data_files()` を P1 の場所の取り方で残す。**実装(2026-12-22、前半だけ):** 孤児ファイルを探す場所を、テーブル名から組み立てた `<ns>/<table>/data/` から、テーブル自身の場所(`write.data.path`、なければ `<location>/data`)に変えた。これは切り替えの前に必要だった。名前から組み立てたままだと、切り替えの後に `dlh_basin` で保守を動かしたとき、`bronze/<table>/data/` にある `dlh_dev` の旧ファイルを数えてしまう。Basin のテーブルはそれを 1 つも参照していないので、全部が孤児として消える。それはロールバック先そのものだ。場所が、削除対象のバケットの外、または 3 階層より浅い(1 テーブルに絞れない)場合は拒む。`dlh_dev` の全 88 テーブルで、新しい場所が今の場所と一致することを確かめた(2026-12-22、読むだけ)。SQL カタログでの動きは変わらない。**残り(確認 7 の後):** Basin の期限切れが働くなら、`iceberg-maintenance.yml` から期限切れを外し、孤児の削除だけにする。保守を `dlh_basin` に向けるのは P5 で、restore / backup を外すのと一緒に行う |
 
 ### 移行スクリプト `tools/migrate_to_basin.py`
@@ -96,18 +96,44 @@ argparse のサブコマンドで作る。既定は読むだけで、書くの�
 
 全テーブルが合格するまで、切り替えには進まない。
 
+### P5 の実装(2026-12-30)
+
+既定のカタログ(`common/target_env.STAGE1_DEFAULT_CATALOG`)を `dlh_basin` にし、カタログを開く 9 本のワークフローから restore / backup の段を外して `BASIN_*` を渡した。`jma-xml.yml` は `--run-log-catalog` を渡す。`jma-forecast.yml` は raw だけなので、カタログ名だけを替え、`BASIN_*` は渡さない。`tests/test_workflow_catalog.py` が、対象のカタログ、シークレット、共有の group、古い段が残っていないことを全ワークフローで確かめる。restore / backup / verify のコードと `dlh_dev` の設定は、ロールバックのために残す。
+
+設計に書いていなかった点が 5 つ見つかり、次のように決めた。
+
+1. **`prd-admin.yml` も `dlh_dev` を復元して書き戻していた。** 切り替えの対象に加え、SQLite 専用の `verify-catalog` を選択肢から外した。
+2. **Worker の鮮度チェックが `dlh_dev` の `latest.db` の更新時刻(期限 30 時間)を見ていた。** 切り替えの後は誰も更新しないので、毎日誤報になる。この行を外した。代わりに見るものはないので、JMA の bronze / silver が**起動しなかった**ことには気づけなくなる。失敗した実行は `notify-failure.yml` が知らせ、起動しなかった分は raw が pending のまま次の実行を待つので、データは失われない。Worker の変更なので、マージすると `deploy-worker.yml` が承認待ちになる。承認が遅れると、最後のバックアップから 30 時間を過ぎた 18:20 JST に誤報が 1 日 1 回出る(実害はない)。
+3. **切り替えの後に `basin-migrate.yml` の `copy` を動かすと、新しい行を古い行で上書きする。** パイプラインが書き足したテーブルは「検証に合格していない」とみなされ、消して写し直されるからだ。移行先が既定のカタログになっていたら `copy --apply` を拒むようにした(`require_before_cutover()`)。そのため、**コピーはこの PR のマージの前に済ませる**。
+4. **`BASIN_*` は `production` environment にも要る。** 今は `production-admin` にしかない。足さずにマージすると、定期実行は最初の段で止まる。
+5. **ロールバックすると、気象庁の予報が自動では戻らない。** 「ロールバック」に書いた。
+
+ほかに、次のことが変わる。
+
+- 手元のコマンドも既定が `dlh_basin` になる。ダッシュボードや分析には、読み取り専用の `BASIN_TOKEN` が要る(`docs/secrets.md`)。用意するまでは `VOLTLAKE_CATALOG=dlh_dev` で、切り替え時点までのデータを読める。
+- `BASIN_TOKEN` の期限を見張る仕組みはない。`R2_PRD_TOKEN_EXPIRES_ON` に、早い方の期限日を入れる。
+- `iceberg-maintenance.yml` は `dlh_basin` に向け、期限切れと孤児削除の両方を残した。期限切れの段を外すかどうかは P6 の残り。
+
+### 有効化と予行の結果(2026-12-30)
+
+- **有効化:** `jp-power-grid-dev` で Data Catalog を有効にした。既存の 54,084 個のオブジェクトは変わらなかった。その後の OCCTO の定期実行(run 52557950915)も成功した。
+- **予行:** `silver.supply_demand_actuals_tohoku`(384 行)で、コピー(run 52559461709、14 秒)、検証(run 52560846620、384 / 384 行で合格)、2 回目のコピー(run 52561331218、検証済みとして飛ばした)を確かめた。既存の 54,110 個のオブジェクトは変わらず、`__r2_data_catalog/` の下に 5 個増えた。2 回目のコピーで増えたものはない。
+- **まだ確かめていないこと:** `purge_table`、128 MB を超えて複数回に分かれるトランザクション、大きいテーブルの書き込み時間、全テーブルの所要時間。
+
 ### 切り替え手順
 
+0. **準備(止める前)。** `production` environment に `BASIN_URI` / `BASIN_WAREHOUSE` / `BASIN_TOKEN` を足す。P5 の PR に main を取り込み、CI が通っていることを確かめる。移行の対象はその時点の全テーブルなので、12/22 の 88 個より増えていてよい。
 1. **書き込みを止める。**
-   - `gh workflow disable` で、カタログに書く定期ワークフロー(上の 7 本)を止める。
+   - `gh workflow disable` で、カタログに書く定期ワークフロー(上の 7 本)を止める。`prd-admin.yml` は手動なので、動かさなければよい。
    - JEPX は Worker がワークフローを起動する。ワークフローが止まっている間、Worker の起動は失敗する。ただし JEPX の raw は公開されたまま残るので、再開後の実行で取り戻せる。
    - raw だけを書くワークフロー(`jma-forecast.yml`、`jma-xml.yml`)と Worker の JMA の保存は止めない。カタログに書かないからだ。気象庁の予報は後から取れないので、止めてはいけない。
    - `gh run list --status in_progress` と `--status queued` が空になるのを待つ。
 2. `basin-migrate.yml` を `plan`、`copy --apply`、`verify` の順で動かす。シークレット `BASIN_URI` / `BASIN_WAREHOUSE` / `BASIN_TOKEN` は、この前に `production-admin` environment に足しておく(P5 では間に合わない)。全テーブル合格まで繰り返す。データは約 1.1 GB なので、1 回で終わる見込み。
-3. 切り替えの PR(P5 を含む)をマージする:既定のカタログを `dlh_basin` にし、restore / backup の段を外す。
+3. 切り替えの PR(P5 を含む)をマージする:既定のカタログを `dlh_basin` にし、restore / backup の段を外す。続けて、承認待ちになった Deploy Worker を承認する。
 4. ワークフローを戻す(`gh workflow enable`)。
 5. 各パイプラインを 1 回ずつ手で動かして、成功することを確かめる。その後、次の定期実行を確かめる。
 6. JEPX の Worker 起動が、次の 13:20 / 21:20 JST で成功することを確かめる。
+7. 次の日曜 02:50 JST までに、`iceberg-maintenance.yml` を手動(`apply` なし)で動かす。消す候補が `__r2_data_catalog/` の下だけであることを、ログで確かめる。候補に `bronze/` などがあれば、定期実行の前に止める。
 
 書き込みを止める時間は、2〜4 の間。
 
@@ -117,8 +143,12 @@ argparse のサブコマンドで作る。既定は読むだけで、書くの�
 
 - 切り替えから **30 日間**は、次のものを消さない:`dlh_dev`(SQLite と `latest.db`)、`bronze/` `silver/` `gold/` `metadata/pipeline_run_log/` の旧ファイル。
 - その間、`iceberg-maintenance.yml` は `dlh_dev` に対して動かさない。期限切れと孤児削除で、旧ファイルが消えるのを防ぐためだ。
-- 戻し方:既定のカタログを `dlh_dev` に戻し、restore / backup の段を戻す。そのあと `restore-catalog --force`。
+- 戻し方:カタログに書くワークフローを止め、P5 の PR を revert する(既定のカタログ、restore / backup の段、Worker の鮮度チェックが一度に戻る)。Deploy Worker を承認し、ワークフローを戻す。手元では `restore-catalog --force`。
 - 切り替えの後に Basin にだけ書かれた分は、各パイプラインの D-7..D-1 の取り直しで埋まる。7 日を超えて戻すときは、その期間をバックフィルする。
+- **raw の取り込み台帳で「処理済み」になった分は、自動では戻らない。** 台帳はカタログの外に 1 つだけあり、Basin に取り込んだスナップショットも処理済みになっているからだ。
+  - JMA の予報(JSON と XML):`dlh_dev` の bronze に入らないままになる。raw は残っているので、切り替え後に処理済みになったキーごとに `ingest-jma-forecast-raw-to-bronze --object-key <キー>` を動かす。気象庁からは取り直せないので、raw を消してはいけない。
+  - HJKS:次の CSV が全履歴を持つので、今の状態には追いつく。切り替え後に捕まえた途中の版は、raw からキーごとに入れ直さないと欠ける。
+  - エリア需給:次のスナップショットに今月と先月の値が入っているので追いつく。
 
 ### 後片付け(ロールバック期間の後)
 

@@ -17,7 +17,7 @@ PYTHONPATH=src uv run python -m analysis.jepx forecast-weather --until 2026-12-0
 ```
 
 `export` は元の行を `data/analysis/jepx/`(git 対象外)に保存する。手元のカタログが古いと古いデータを読むので、
-必要なら先に `restore-catalog --force`。`report` は予測の学習を含み、数分かかる。グラフの日本語は Meiryo
+`BASIN_*` が要る(`docs/secrets.md`)。`report` は予測の学習を含み、数分かかる。グラフの日本語は Meiryo
 (WSL から見える Windows のフォント)が無いと正しく出ない。
 
 「分かったこと」は集計した事実。「仮説」は理由の推測で、**検証していない**。

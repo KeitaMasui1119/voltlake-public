@@ -27,7 +27,7 @@ def test_parser_reads_namespace_subcommand() -> None:
     assert args.command == "namespace"
     assert args.action == "create"
     assert args.name == "bronze"
-    assert args.catalog == "dlh_dev"
+    assert args.catalog == "dlh_basin"
 
 
 def test_parser_reads_table_subcommand_with_csv() -> None:

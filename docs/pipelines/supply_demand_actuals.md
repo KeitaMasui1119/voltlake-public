@@ -14,7 +14,7 @@
 - **更新頻度**: 毎日、年次ファイルに前日分が加わる
 - **重要度**: 低。年次ファイルには過去の時刻がすべて残るので、取り逃しても取り直せる
 - **稼働状況**: 中国・四国は `supply-demand-pipeline.yml` で毎日(05:40 JST 目安)。東北はサイトが停止中のため、2026-12-22 から定期実行を外している
-- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`)。prd は未構築
+- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_basin`)。prd は未構築
 - **設計書**: `docs/design/power-demand-orchestrators.md`、`docs/design/dataset-scaffold.md`(暦年 CSV 型の雛形)、`docs/architecture/data_model.md` §3
 
 ## 2. 処理フロー図
@@ -42,7 +42,7 @@ flowchart TB
 - **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/supply_demand_actuals/supply_demand_actuals_<company>.csv`
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に、`supply_demand_actuals_<company>` として取得したファイルを記録する。Bronze は、その年の最新のスナップショットを取り込みログから解決する。書き込みは条件付き書き込みの再試行ループを通る
 - **実行の記録**: `metadata.pipeline_run_log` に `supply_demand_actuals_<company>` のステップが残り、`execution_id` で 1 回の実行をたどれる
-- **カタログ**: SQLite のカタログ DB は git 管理外のローカル状態。手元から流すときは、先に `restore-catalog --force` で storage に合わせ、流した後に `backup-catalog` が走る(カタログを使うコマンドの成功後に自動)
+- **カタログ**: Basin Catalog(`dlh_basin`)。サービス側がカタログを持つので、実行の前後の復元や書き戻しは要らない。接続には `BASIN_*` の 3 つが要る(`docs/secrets.md`)
 
 ## 4. 起動と運用
 
@@ -50,7 +50,7 @@ flowchart TB
 - **実行例**: `uv run python src/main.py run-supply-demand-actuals-orchestrator --company tohoku --target-date <from> --to-date <to>`。範囲は既定で前日。`--company` は `tohoku`、`chugoku`、`shikoku`
 - **Silver の範囲**: オーケストレーターでは、取り込んだ範囲が既定。`--silver-from-date` / `--silver-to-date` で上書き、`--silver-all-dates` で全期間。全期間と範囲指定の併用、`--silver-to-date` だけの指定は使用エラー
 - **排他 / 同時実行**: ワークフローが無いので `concurrency` は無い。ただし、他のワークフローが `dlh-dev-catalog` のカタログを書くので、その時間帯は避ける
-- **手動実行の前に**: JEPX(13:20 / 21:20 JST)・OCCTO(16:40 JST)の前後 30 分と、power_usage(10:10 JST)の実行中を避ける。cron の時刻どおりには始まらないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる。カタログを書くので、先に `restore-catalog --force` を実行する
+- **手動実行の前に**: JEPX(13:20 / 21:20 JST)・OCCTO(16:40 JST)の前後 30 分と、power_usage(10:10 JST)の実行中を避ける。cron の時刻どおりには始まらないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる
 - **シークレット / 期限**: 定期実行は `R2_PRD_*`(GitHub の `production` environment)。手元の `AWS_*` は読み取り専用で、本番には書けない(`docs/secrets.md`)
 - **確認方法**: `metadata.pipeline_run_log` に `supply_demand_actuals_<company>` のステップが残る。Silver の行数は、対象日 1 日あたり 24 行
 
@@ -72,7 +72,6 @@ Raw や Bronze で例外が出ても、`failed` ステップとして `metadata.
 - **復旧手順**:
   1. 範囲を取り直すとき: `run-supply-demand-actuals-orchestrator --company <company> --target-date <from> --to-date <to>`
   2. Bronze から Silver だけを作り直すとき: `ingest-supply-demand-actuals-bronze-to-silver-<company> --from-date <from> --to-date <to>`
-  3. 手動で書き込む前: `restore-catalog --force`
 
 ## 7. 既知のリスクと未決事項
 

@@ -6,7 +6,9 @@ name: JMA XML
 # late loses nothing as long as a later run happens within that window: each run
 # saves every report not stored yet. See docs/design/jma-xml-feed.md (issue #225).
 #
-# Raw only; it never touches the catalog. Bronze and silver are run separately.
+# Raw only: bronze and silver are run separately. The one thing it writes to the
+# catalog (dlh_basin) is its own row in metadata.pipeline_run_log, and a run
+# whose row cannot be written still saves its reports.
 # Writes to the dev bucket with the R2_PRD_* token, as jma-forecast.yml does.
 
 on:
@@ -25,13 +27,14 @@ permissions:
 
 concurrency:
   # One run at a time, so two runs do not both fetch the same reports. Never
-  # cancel the running one. Not the dlh-dev-catalog group: this job never
-  # touches the catalog.
+  # cancel the running one. Not the dlh-dev-catalog group: this job only
+  # appends to the run log, which retries a commit that lost a race, and a
+  # waiting pipeline must not cancel it.
   group: jma-xml
   cancel-in-progress: false
 
 env:
-  VOLTLAKE_CATALOG: dlh_dev
+  VOLTLAKE_CATALOG: dlh_basin
 
 jobs:
   scrape:
@@ -44,16 +47,22 @@ jobs:
     # A first run after a long gap fetches up to ~370 reports one second apart.
     timeout-minutes: 20
     steps:
-      - name: Require the R2 secrets
+      - name: Require the R2 and Basin secrets
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: |
           missing=()
           [ -n "$AWS_ENDPOINT_URL" ] || missing+=("R2_PRD_ENDPOINT_URL")
           [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("R2_PRD_ACCESS_KEY_ID")
           [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("R2_PRD_SECRET_ACCESS_KEY")
+          [ -n "$BASIN_URI" ] || missing+=("BASIN_URI")
+          [ -n "$BASIN_WAREHOUSE" ] || missing+=("BASIN_WAREHOUSE")
+          [ -n "$BASIN_TOKEN" ] || missing+=("BASIN_TOKEN")
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::Secrets not set in this job's GitHub Environment (docs/secrets.md): ${missing[*]}"
             exit 1
@@ -68,7 +77,12 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
-        run: uv run --locked python src/main.py scrape-jma-xml --feed long
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
+        run: >-
+          uv run --locked python src/main.py scrape-jma-xml --feed long
+          --run-log-catalog "$VOLTLAKE_CATALOG"
       - name: Check the R2 token's expiry
         if: ${{ !cancelled() }}
         uses: ./.github/actions/check-r2-token-expiry

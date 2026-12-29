@@ -9,7 +9,7 @@
 - **更新頻度**: JEPX は年度ファイルを毎回まるごと再公開する。公開時刻はリポジトリ内に記載が無く、本パイプラインは 1 日 2 回（13:20 / 21:20 JST）取りに行く
 - **重要度**: 低〜中。年度ファイルが毎回まるごと再公開されるので、取り逃しても失われない。失うのは silver / gold の鮮度だけ
 - **稼働状況**: 稼働中（dev）。Worker から起動し、GitHub の `schedule` を予備にしている
-- **環境**: dev のみ（Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`）。prd は未構築
+- **環境**: dev のみ（Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_basin`）。prd は未構築
 - **設計書**: `docs/architecture/pl_jepx_spot_price_design.md`、`docs/design/jepx-scheduled-pipeline.md`、`docs/design/jepx-dispatch-worker.md`、`docs/design/jepx-gold-quality-checks.md`
 
 ## 2. 処理フロー図
@@ -90,20 +90,20 @@ flowchart TB
 - **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver,gold}/jepx_spot_price/`
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に、どのスナップショットを取得し、bronze に入れたかを記録する。書き込みは条件付き書き込みの再試行ループを通る
 - **実行の記録**: `metadata.pipeline_run_log` に orchestrator の各ステップ(= hop)の結果が残り、`execution_id` で 1 回の実行をたどれる
-- **カタログ**: SQLite のカタログ DB は git 管理外のローカル状態。Actions は実行の最初に `restore-catalog` で復元し、最後に `backup-catalog` で `metadata/catalog_backup/dlh_dev/` へ書き戻す
+- **カタログ**: Basin Catalog(`dlh_basin`)。サービス側がカタログを持つので、実行の前後の復元や書き戻しは要らない。接続には `BASIN_*` の 3 つが要る(`docs/secrets.md`)
 
 ## 4. 起動と運用
 
 - **trigger**: Cloudflare Worker `voltlake-jma-dispatch`（`infra/cloudflare/jma-dispatch/`）の cron が `workflow_dispatch` で `jepx-pipeline.yml` を起動する。GitHub の `schedule` は、Worker やトークンが止まったときの予備で、直近 12 時間に `workflow_dispatch` の成功が無いときだけ本体を流す
 - **orchestrator**: `run-jepx-orchestrator`（source to raw から bronze to silver まで）
 - **スケジュール**: 04:20 / 12:20 UTC（13:20 / 21:20 JST）。1 回約 6 分。GitHub の `schedule` は 2026-11 に 1 日 1 回、22〜160 分遅れて動いていたため、Worker から起動している。`schedule` は 21:20 JST の 1 本だけを予備に残している(#204)
-- **排他 / 同時実行**: `concurrency` の group `dlh-dev-catalog` を、カタログを復元して書き戻す全ワークフローで共有している。GitHub は group ごとに待機中の run を 1 つしか持たないので、新しいワークフローはスケジュールをずらす
-- **手動実行の前に**: 13:20 / 21:20 JST の前後 30 分は JEPX のコマンドを手で実行しない。`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる。カタログを書くなら、先に `restore-catalog --force` を実行する
+- **排他 / 同時実行**: `concurrency` の group `dlh-dev-catalog` を、カタログを書く全ワークフローで共有している。GitHub は group ごとに待機中の run を 1 つしか持たないので、新しいワークフローはスケジュールをずらす
+- **手動実行の前に**: 13:20 / 21:20 JST の前後 30 分は JEPX のコマンドを手で実行しない。`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる
 - **シークレット / 期限**: `R2_PRD_*`（GitHub の `production` environment。期限はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON`、`docs/secrets.md`）。ワークフロー末尾のステップが、期限の 2 週間前から run を失敗させて知らせる。Worker が GitHub を呼ぶトークンの期限は `infra/cloudflare/jma-dispatch/README.md` で管理する
 - **Worker の変更**: `infra/cloudflare/jma-dispatch/` の変更(`.md` を除く)が main に入ると、`deploy-worker.yml` がテストしてからデプロイする。Worker の secret の登録(`wrangler secret put`)だけは手作業
 - **確認方法**: `gh run list --workflow jepx-pipeline.yml` で直近の run を見る。gold の鮮度と整合性は `uv run python src/main.py check-jepx-gold`（読み取りのみ）
 
-ワークフローのステップ: R2 secrets の確認 → `restore-catalog` → `run-jepx-orchestrator` → `ingest-jepx-silver-to-gold` → `check-jepx-gold` → `backup-catalog`（途中で失敗しても実行する）→ トークン期限の確認。
+ワークフローのステップ: R2 と Basin の secrets の確認 → `run-jepx-orchestrator` → `ingest-jepx-silver-to-gold` → `check-jepx-gold` → トークン期限の確認。
 
 ## 5. テストと品質チェック
 
@@ -145,13 +145,10 @@ silver にはデータを隔離する仕組みが無い。検証で落ちた行�
 - **リトライ方針**: source to raw だけが、HTTP の 1 リクエスト単位で再試行する(`BaseHttpScraper`。タイムアウト、接続断、429 / 5xx を最大 3 回試行、待ちは 2 秒 → 4 秒)。その他の 4xx は再試行しない。hop 単位の再試行は無く、再試行を使い切った失敗は、次の run を待つか手で再実行する(`docs/design/http-retry.md`、#154)
 - **復旧手順**:
   1. 範囲を source to raw から作り直すとき: `backfill-jepx --from-fiscal-year <年度> --to-fiscal-year <年度>` で再実行する。raw の保存済みスナップショットから（raw to bronze から）作り直すなら `--from-raw` を付ける。年度が 1 つ失敗しても範囲は続き、最後に失敗した年度を一覧で出して終了コード 1 になる
-  2. `restore-catalog` が「ストレージより古い」で止まったとき（途中で強制終了された run の後など）: `verify-catalog --repair` を手で実行する。自動修復は、未コミットのメタデータを採用するおそれがあるため入れていない
-  3. 手動で書き込む前: `restore-catalog --force`
 
 ## 7. 既知のリスクと未決事項
 
-- WSL と CI の両方がカタログ DB を書く。同じ時間帯に手動実行すると衝突する。実行前の復元と、実行後の書き戻しで防いでいるが、手動実行を避ける時間帯の運用に頼っている
-- Iceberg がメタデータを書いた後、ポインタを更新する前に run が落ちると、ストレージだけが先に進む。自動では直らず、手動の `verify-catalog --repair` が要る
+- 同じ表に同時に書くと、コミットが競合する。負けた側は読み直してやり直すが、回数には上限がある。Actions では `concurrency` の group で 1 本ずつにしている
 - `schedule` の予備は、直近 12 時間に `workflow_dispatch` の成功が無いときだけ動く。重ねて走っても、`concurrency` で直列になるだけで結果は同じ
 - orchestrator の `--run-gold-step` は Python の gold 実装を呼ぶ(#148)。定期実行は、hop ごとに失敗を見分けられるよう、silver to gold を別ステップのまま使う
 - `gold.jepx_spot_price_monthly` と `_events` は実装済み(#150、設計は `docs/design/jepx-gold-monthly-events.md`)。ダッシュボードで使うかは未決

@@ -49,7 +49,8 @@ from common.target_env import STAGE1_DEFAULT_CATALOG
 
 logger = logging.getLogger("migrate_to_basin")
 
-SOURCE_CATALOG = STAGE1_DEFAULT_CATALOG
+# Named, not taken from the default: the cutover moves the default to the target.
+SOURCE_CATALOG = "dlh_dev"
 TARGET_CATALOG = "dlh_basin"
 NAMESPACES = ("bronze", "silver", "gold", "metadata")
 # Where the source wrote its files; the target decides its own locations.
@@ -83,6 +84,21 @@ def require_migration_pair(
             f"Source is on {source_bucket} but target is on {target_bucket}; refusing"
         )
     return source_bucket
+
+
+def require_before_cutover(target_name: str) -> None:
+    """Refuse to copy into the catalog that is already in production.
+
+    After the cutover the pipelines write the target, so its tables hold rows
+    the source never got. A copy would find them "not verified", purge them and
+    write the source's old rows back. A rollback (reverting the cutover) moves
+    the default back to the source, and copying is allowed again.
+    """
+    if target_name == STAGE1_DEFAULT_CATALOG:
+        raise ValueError(
+            f"Target '{target_name}' is already the production catalog; copying "
+            "would replace its newer rows with the source's old ones; refusing"
+        )
 
 
 def purge_target(catalog: Catalog, identifier: str) -> None:
@@ -497,6 +513,8 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     args = build_parser().parse_args(argv)
     require_migration_pair(args.source, args.target)
+    if args.command == "copy" and args.apply:
+        require_before_cutover(args.target)
     handlers: dict[str, Callable[[argparse.Namespace], list[Any]]] = {
         "plan": cmd_plan,
         "copy": cmd_copy,

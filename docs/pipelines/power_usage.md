@@ -19,7 +19,7 @@
 - **更新頻度**: 日別ファイルは、前日分が翌日までに出そろう。中部だけは前日分を昼ごろにも更新する(2026-12-05 の観測では、前日分の更新時刻が北陸 08:00、中部 11:35、沖縄 00:13)
 - **重要度**: 低〜中。公開済みの日別ファイルは各社のサイトに残るので、取り逃しても取り直せる。ただし関西のように古い日から消える会社があり、止めたまま長く放置すると取り直せない日が出る
 - **稼働状況**: 稼働中(dev)。北海道・東京・北陸・中部・中国・関西の 6 社は、毎日 GitHub Actions の `schedule` で動く。沖縄は定期実行に入れておらず、必要なときに手元から流す
-- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`)。prd は未構築
+- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_basin`)。prd は未構築
 - **設計書**: `docs/design/power-usage-areas.md`、`docs/design/power-usage-chugoku-kansai.md`、`docs/design/power-usage-scheduled-pipeline.md`、`docs/design/power-usage-silver-read.md`、`docs/design/power-usage-bronze-range-commit.md`、`docs/design/power-demand-orchestrators.md`
 
 ## 2. 処理フロー図
@@ -100,7 +100,7 @@ ZIP に目的の日が無ければ失敗する。
 - **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/power_usage_<area>/`。会社ごとのフォルダに置くが、中身が全社で同じことをテストで守っている
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に、取得したファイルと bronze への取り込み状況を記録する。書き込みは条件付き書き込みの再試行ループを通る
 - **実行の記録**: `metadata.pipeline_run_log` に、`power_usage_<area>` という名前で orchestrator の各ステップ(= hop)の結果が残り、`execution_id` で 1 回の実行をたどれる
-- **カタログ**: SQLite のカタログ DB は git 管理外のローカル状態。Actions は実行の最初に `restore-catalog` で復元し、最後に `backup-catalog` で書き戻す
+- **カタログ**: Basin Catalog(`dlh_basin`)。サービス側がカタログを持つので、実行の前後の復元や書き戻しは要らない。接続には `BASIN_*` の 3 つが要る(`docs/secrets.md`)
 
 ## 4. 起動と運用
 
@@ -109,12 +109,12 @@ ZIP に目的の日が無ければ失敗する。
 - **スケジュール**: 01:10 UTC(10:10 JST)。`schedule` は大きくずれ、2026-12-18〜12-27 の定期実行は 15:04〜16:35 JST に始まった。7 日分を重ねて取るので、ずれても取りこぼさない
 - **対象日**: 既定は D-7〜D-1(JST)。取得済みで内容が変わらない日は、source to raw でスキップされる
 - **所要時間**: 6 社で 9〜30 分(2026-12-19〜12-27 の定期実行)。ジョブの制限は 60 分
-- **排他 / 同時実行**: `concurrency` の group `dlh-dev-catalog` を、カタログを復元して書き戻す全ワークフローで共有している。JEPX(13:20 / 21:20 JST)と OCCTO(16:40 JST)から時刻を離してある
-- **手動実行の前に**: 09:40 JST からこの実行が終わるまでは、カタログを書くコマンドを手で実行しない。10:10 は cron の時刻にすぎないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる。カタログを書くなら、先に `restore-catalog --force` を実行する
+- **排他 / 同時実行**: `concurrency` の group `dlh-dev-catalog` を、カタログを書く全ワークフローで共有している。JEPX(13:20 / 21:20 JST)と OCCTO(16:40 JST)から時刻を離してある
+- **手動実行の前に**: 09:40 JST からこの実行が終わるまでは、カタログを書くコマンドを手で実行しない。10:10 は cron の時刻にすぎないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる
 - **シークレット / 期限**: `R2_PRD_*`(GitHub の `production` environment。期限はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON`、`docs/secrets.md`)。ワークフロー末尾のステップが、期限の 2 週間前から run を失敗させて知らせる
 - **確認方法**: `gh run list --workflow power-usage-pipeline.yml` で直近の run を見る。会社ごとの結果は、実行ログの `::group::<area>` ごとに分かれる
 
-ワークフローのステップ: R2 secrets の確認 → 対象日と会社の決定(入力は検証してからコマンドに渡す)→ `restore-catalog` → 会社ごとに `run-power-usage-orchestrator` → `backup-catalog`(失敗しても実行する)→ トークン期限の確認。
+ワークフローのステップ: R2 と Basin の secrets の確認 → 対象日と会社の決定(入力は検証してからコマンドに渡す)→ 会社ごとに `run-power-usage-orchestrator` → トークン期限の確認。
 
 ## 5. テストと品質チェック
 
@@ -157,7 +157,6 @@ ZIP に目的の日が無ければ失敗する。
 - **復旧手順**:
   1. 範囲を取り直すとき: `power-usage-pipeline.yml` を `workflow_dispatch` で起動し、`from_date`、`to_date`、`areas` を指定する。手元から流すなら `run-power-usage-orchestrator --area <area> --target-date <from> --to-date <to>`
   2. bronze to silver だけをやり直すとき: `ingest-power-usage-<area>-bronze-to-silver --from-date <from> --to-date <to>`(`--to-date` だけの指定は使用エラー)。orchestrator で silver の範囲を変えるときは `--silver-from-date` / `--silver-to-date`、全期間は `--silver-all-dates`
-  3. 手動で書き込む前: `restore-catalog --force`。bronze to silver は、カタログの現在のスナップショットから bronze を読むので、古いカタログのまま流すと古い bronze を読む
 
 ## 7. 既知のリスクと未決事項
 

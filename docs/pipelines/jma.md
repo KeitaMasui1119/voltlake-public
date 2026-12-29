@@ -12,7 +12,7 @@
 - **更新頻度**: 05:00 / 11:00 / 17:00 JST の 1 日 3 回発表される。随時の訂正の報もある
 - **重要度**: 高。予報 JSON は最新の発表しか返さず、アーカイブが無い。取り逃した発表は、XML フィードが約 7 日分を保持している間だけ取り戻せる(気象庁はこの保存を約束していない)。他の取得元(JEPX、OCCTO、でんき予報)は、公開済みのファイルが残るので取り直せる
 - **稼働状況**: 稼働中(dev)。source to raw は発表のたびに、raw to bronze と bronze to silver は、毎日 19:20 JST 目安に `schedule` で動く(手動起動も可)
-- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`)。prd は未構築
+- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_basin`)。prd は未構築
 - **設計書**: `docs/architecture/pl_jma_weather_forecast_design.md`、`docs/design/jma-worker-raw-scrape.md`、`docs/design/jma-xml-feed.md`、`docs/design/jma-forecast.md`
 
 ## 2. 処理フロー図
@@ -87,7 +87,7 @@ orchestrator の `run-jma-orchestrator` は、source to raw(JSON)から bronze t
 - **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/jma_forecast/`。官署の対応表は、CSV ではなく Python の定数 `JMA_OFFICES` から作る
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に、取得した JSON と XML を記録する。Worker はこのログに書かない(ロックがなく、並行する書き込みを失うため)。代わりに `reconcile-jma-raw-log` が、Worker が保存したスナップショットをログに足す。`ingest-jma-forecast-raw-to-bronze` の先頭でも自動で呼ばれる
 - **実行の記録**: `metadata.pipeline_run_log` に orchestrator の各ステップ(= hop)が `jma_forecast` として残り、`execution_id` で 1 回の実行をたどれる。定期実行では source to raw は `skipped` になる。Worker と `jma-xml.yml` の取得は残らない
-- **カタログ**: SQLite のカタログ DB は git 管理外のローカル状態。`jma-pipeline.yml` は、最初に `restore-catalog` で復元し、最後に `backup-catalog` で書き戻す。source to raw のワークフローはカタログに触れない
+- **カタログ**: Basin Catalog(`dlh_basin`)。サービス側がカタログを持つので、実行の前後の復元や書き戻しは要らない。接続には `BASIN_*` の 3 つが要る(`docs/secrets.md`)
 
 ## 4. 起動と運用
 
@@ -97,7 +97,7 @@ orchestrator の `run-jma-orchestrator` は、source to raw(JSON)から bronze t
 - **orchestrator**: `run-jma-orchestrator`(source to raw(JSON)から bronze to silver まで)。定期実行は `--from-raw` で raw to bronze から流す
 - **スケジュール**: 発表は 05:00 / 11:00 / 17:00 JST。cron は UTC で、20 時(前日)、02 時、08 時の枠
 - **排他 / 同時実行**: source to raw のワークフローは、それぞれ専用の `concurrency` group(`jma-forecast`、`jma-xml`)を使い、カタログに触れない。`jma-pipeline.yml` は、カタログを書く他のワークフローと同じ group `dlh-dev-catalog` を共有する。`jma-forecast.yml` の group は共有しない(Worker の dispatch が続くと、待機中の run が置き換えられてしまうため)
-- **手動実行の前に**: `gh run list --status in_progress` と `--status queued` で、カタログを書く run が動いていないことを確かめる。19:20 JST の 30 分前から、その日の `jma-pipeline.yml` が終わるまでは、手でカタログを書かない。カタログを書くなら、先に `restore-catalog --force` を実行する
+- **手動実行の前に**: `gh run list --status in_progress` と `--status queued` で、カタログを書く run が動いていないことを確かめる。19:20 JST の 30 分前から、その日の `jma-pipeline.yml` が終わるまでは、手でカタログを書かない
 - **シークレット / 期限**: `R2_PRD_*`(GitHub の `production` environment。期限はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON`、`docs/secrets.md`)。Worker が GitHub を呼ぶトークン(1 年期限の fine-grained token)は Worker の secret にだけある。**この期限の日付は `infra/cloudflare/jma-dispatch/README.md` に未記入**。切れると Worker の呼び出しが 401 で失敗するが、`schedule` の予備が収集を続ける
 - **Worker の変更**: `infra/cloudflare/jma-dispatch/` の変更(`.md` を除く)が main に入ると、`deploy-worker.yml` がテストしてからデプロイする。Worker の secret の登録(`wrangler secret put`)だけは手作業
 - **確認方法**: `gh run list --workflow jma-forecast.yml`、`--workflow jma-xml.yml`、`--workflow jma-pipeline.yml` で直近の run を見る。Worker の失敗は、Cloudflare のログに出る。silver に入った発表は、`silver.jma_forecast_daily` を `report_datetime` で集計すると分かる
@@ -143,8 +143,6 @@ raw to bronze が 1 つでも失敗すると、bronze to silver は動かさな�
   1. 取り逃しを取り戻すとき: `scrape-jma-xml` を実行する(未保存の報だけを保存し、同じキーは書き直さない)。続けて `jma-pipeline.yml` で raw to bronze と bronze to silver を流す
   2. bronze to silver だけをやり直すとき: `jma-pipeline.yml` の `from_date` と `to_date`、または手元で `run-jma-orchestrator --from-raw --from-date <日付> --to-date <日付>`。`--to-date` だけの指定は使用エラーになる
   3. Worker が保存したスナップショットがログに無いとき: `reconcile-jma-raw-log`
-  4. `restore-catalog` が「ストレージより古い」で止まったとき: `verify-catalog --repair` を手で実行する
-  5. 手動で書き込む前: `restore-catalog --force`
 
 ## 7. 既知のリスクと未決事項
 

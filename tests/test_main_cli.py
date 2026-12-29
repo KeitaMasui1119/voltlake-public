@@ -56,7 +56,7 @@ def _power_usage_commands(area: str) -> dict[str, tuple[list[str], dict[str, obj
                 "object_key": None,
                 "source_file_name": None,
                 "target_date": "2026-08-16",
-                "catalog": "dlh_dev",
+                "catalog": "dlh_basin",
                 "allow_duplicate_source": False,
                 "use_ingestion_log": False,
                 "require_unprocessed": False,
@@ -65,7 +65,7 @@ def _power_usage_commands(area: str) -> dict[str, tuple[list[str], dict[str, obj
         f"ingest-power-usage-{area}-bronze-to-silver": (
             [],
             {
-                "catalog": "dlh_dev",
+                "catalog": "dlh_basin",
                 "schema_dir": str(SCHEMA_ROOT / "silver" / f"power_usage_{area}"),
                 "target_date": None,
                 "from_date": None,
@@ -89,7 +89,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "object_key": None,
             "source_file_name": None,
             "timestamp_ms": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "table": "bronze.jepx_spot_price",
             "schema_path": JEPX_BRONZE_SCHEMA_PATH,
             "allow_duplicate_source": False,
@@ -102,7 +102,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         {
             "bucket": "jp-power-grid-dev",
             "timestamp_ms": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "table": "bronze.jepx_spot_price",
             "schema_path": JEPX_BRONZE_SCHEMA_PATH,
             "allow_duplicate_source": False,
@@ -113,7 +113,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         {
             "bucket": "jp-power-grid-dev",
             "timestamp_ms": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "bronze_table": "bronze.jepx_spot_price",
             "bronze_schema_path": JEPX_BRONZE_SCHEMA_PATH,
             "allow_duplicate_source": False,
@@ -132,7 +132,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "object_key": None,
             "source_file_name": None,
             "target_date": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "table": "bronze.occto_unit_generation_actuals",
             "schema_path": OCCTO_BRONZE_SCHEMA_PATH,
             "allow_duplicate_source": False,
@@ -147,7 +147,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "object_key": None,
             "source_file_name": None,
             "target_date": "2026-08-16",
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "allow_duplicate_source": False,
             "use_ingestion_log": False,
             "require_unprocessed": False,
@@ -158,7 +158,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         {
             "bucket": "jp-power-grid-dev",
             "source_file_name": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "allow_duplicate_target_date": False,
         },
     ),
@@ -167,7 +167,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         {
             "bucket": "jp-power-grid-dev",
             "source_file_name": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "allow_duplicate_target_date": False,
         },
     ),
@@ -176,26 +176,41 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         {
             "bucket": "jp-power-grid-dev",
             "source_file_name": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "allow_duplicate_target_date": False,
         },
     ),
     "ingest-supply-demand-actuals-bronze-to-silver-tohoku": (
         [],
-        {"catalog": "dlh_dev", "target_date": None, "from_date": None, "to_date": None},
+        {
+            "catalog": "dlh_basin",
+            "target_date": None,
+            "from_date": None,
+            "to_date": None,
+        },
     ),
     "ingest-supply-demand-actuals-bronze-to-silver-chugoku": (
         [],
-        {"catalog": "dlh_dev", "target_date": None, "from_date": None, "to_date": None},
+        {
+            "catalog": "dlh_basin",
+            "target_date": None,
+            "from_date": None,
+            "to_date": None,
+        },
     ),
     "ingest-supply-demand-actuals-bronze-to-silver-shikoku": (
         [],
-        {"catalog": "dlh_dev", "target_date": None, "from_date": None, "to_date": None},
+        {
+            "catalog": "dlh_basin",
+            "target_date": None,
+            "from_date": None,
+            "to_date": None,
+        },
     ),
     "ingest-power-usage-hokuriku-bronze-to-silver": (
         [],
         {
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "schema_dir": POWER_USAGE_HOKURIKU_SILVER_SCHEMA_DIR,
             "target_date": None,
             "from_date": None,
@@ -205,7 +220,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
     "ingest-occto-bronze-to-silver": (
         [],
         {
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "bronze_location": None,
             "schema_dir": OCCTO_SILVER_SCHEMA_DIR,
             "target_date": None,
@@ -219,7 +234,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "bucket": "jp-power-grid-dev",
             "target_date": None,
             "to_date": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "bronze_table": "bronze.occto_unit_generation_actuals",
             "bronze_schema_path": OCCTO_BRONZE_SCHEMA_PATH,
             "allow_duplicate_source": False,
@@ -237,7 +252,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "bucket": "jp-power-grid-dev",
             "target_date": None,
             "to_date": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "allow_duplicate_source": False,
             "silver_from_date": None,
             "silver_to_date": None,
@@ -251,7 +266,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "bucket": "jp-power-grid-dev",
             "target_date": None,
             "to_date": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "allow_duplicate_source": False,
             "silver_from_date": None,
             "silver_to_date": None,
@@ -298,7 +313,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         {
             "area": "tokyo",
             "bucket": "jp-power-grid-dev",
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "object_key": None,
         },
     ),
@@ -306,7 +321,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         ["--area", "tokyo"],
         {
             "area": "tokyo",
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "from_date": None,
             "to_date": None,
         },
@@ -318,12 +333,12 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "bucket": "jp-power-grid-dev",
             "from_month": None,
             "to_month": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
         },
     ),
     "run-hjks-orchestrator": (
         ["--list", "outages"],
-        {"hjks_list": "outages", "bucket": "jp-power-grid-dev", "catalog": "dlh_dev"},
+        {"hjks_list": "outages", "bucket": "jp-power-grid-dev", "catalog": "dlh_basin"},
     ),
     "run-occto-area-demand-actuals-orchestrator": (
         [],
@@ -331,7 +346,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "bucket": "jp-power-grid-dev",
             "from_date": None,
             "to_date": None,
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
         },
     ),
     "scrape-hjks-outages": (
@@ -342,13 +357,13 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         [],
         {
             "bucket": "jp-power-grid-dev",
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "object_key": None,
         },
     ),
     "ingest-hjks-outages-bronze-to-silver": (
         [],
-        {"bucket": "jp-power-grid-dev", "catalog": "dlh_dev"},
+        {"bucket": "jp-power-grid-dev", "catalog": "dlh_basin"},
     ),
     "scrape-hjks-units": (
         [],
@@ -358,13 +373,13 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         [],
         {
             "bucket": "jp-power-grid-dev",
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "object_key": None,
         },
     ),
     "ingest-hjks-units-bronze-to-silver": (
         [],
-        {"catalog": "dlh_dev"},
+        {"catalog": "dlh_basin"},
     ),
     "scrape-occto-area-demand-actuals": (
         [],
@@ -374,14 +389,14 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         [],
         {
             "bucket": "jp-power-grid-dev",
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "object_key": None,
         },
     ),
     "ingest-occto-area-demand-actuals-bronze-to-silver": (
         [],
         {
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "target_date": None,
             "from_date": None,
             "to_date": None,
@@ -391,7 +406,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         [],
         {
             "bucket": "jp-power-grid-dev",
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "object_key": None,
             "allow_duplicate_source": False,
         },
@@ -399,7 +414,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
     "ingest-jma-forecast-bronze-to-silver": (
         [],
         {
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "bronze_location": None,
             "schema_dir": str(SCHEMA_ROOT / "silver" / "jma_forecast"),
             "target_date": None,
@@ -411,7 +426,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         [],
         {
             "bucket": "jp-power-grid-dev",
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "allow_duplicate_source": False,
             "from_raw": False,
             "bronze_location": None,
@@ -436,21 +451,21 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
     "provision-silver-tables": (
         [],
         {
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "schema_dir": str(SCHEMA_ROOT / "silver"),
         },
     ),
     "evolve-silver-partition-spec": (
         [],
         {
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "schema_dir": str(SCHEMA_ROOT / "silver"),
         },
     ),
     "expire-silver-snapshots": (
         [],
         {
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "layer": "silver",
             "schema_dir": None,
             "bucket": "jp-power-grid-dev",
@@ -461,7 +476,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
     "expire-snapshots": (
         ["--layer", "bronze"],
         {
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "layer": "bronze",
             "schema_dir": None,
             "bucket": "jp-power-grid-dev",
@@ -469,23 +484,23 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "delete": False,
         },
     ),
-    "backup-catalog": ([], {"catalog": "dlh_dev"}),
+    "backup-catalog": ([], {"catalog": "dlh_basin"}),
     "restore-catalog": (
         [],
-        {"catalog": "dlh_dev", "source_key": None, "force": False},
+        {"catalog": "dlh_basin", "source_key": None, "force": False},
     ),
-    "verify-catalog": ([], {"catalog": "dlh_dev", "repair": False}),
+    "verify-catalog": ([], {"catalog": "dlh_basin", "repair": False}),
     "provision-metadata-tables": (
         [],
         {
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "schema_dir": str(SCHEMA_ROOT / "metadata"),
         },
     ),
     "ingest-jepx-bronze-to-silver": (
         [],
         {
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "bronze_location": None,
             "schema_dir": JEPX_SILVER_SCHEMA_DIR,
             "fiscal_year": None,
@@ -494,7 +509,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
     "ingest-jepx-silver-to-gold": (
         [],
         {
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "area_location": None,
             "base_location": None,
             "schema_dir": JEPX_GOLD_SCHEMA_DIR,
@@ -512,7 +527,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
     ),
     "check-silver": (
         [],
-        {"catalog": "dlh_dev", "dataset": None, "area": None, "days": 7},
+        {"catalog": "dlh_basin", "dataset": None, "area": None, "days": 7},
     ),
     "backfill-jepx": (
         ["--from-fiscal-year", "2005"],
@@ -522,7 +537,7 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "from_raw": False,
             "request_delay_seconds": 3.0,
             "bucket": "jp-power-grid-dev",
-            "catalog": "dlh_dev",
+            "catalog": "dlh_basin",
             "bronze_table": "bronze.jepx_spot_price",
             "bronze_schema_path": JEPX_BRONZE_SCHEMA_PATH,
             "allow_duplicate_source": False,

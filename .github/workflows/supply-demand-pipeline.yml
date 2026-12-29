@@ -27,9 +27,9 @@ name: Supply and demand pipeline
 # are corrected the month after, which is why last month is fetched again.
 # Design: docs/design/supply-demand-scheduled-pipeline.md.
 #
-# Runs against the dev bucket with the R2_PRD_* secrets, like the OCCTO job. The
-# Iceberg catalog DB is local state, so the job restores it from the newest
-# backup first and backs it up again at the end.
+# Runs against the dev bucket with the R2_PRD_* secrets, like the OCCTO job. It writes the
+# Basin Catalog (dlh_basin) with the BASIN_* secrets; the service keeps the
+# catalog, so there is no DB to restore first or back up afterwards.
 
 on:
   schedule:
@@ -63,14 +63,13 @@ permissions:
   contents: read
 
 concurrency:
-  # Shared with every workflow that restores and backs up the dlh_dev catalog
-  # DB (see jepx-pipeline.yml): two such runs at once would erase one's catalog
-  # updates.
+  # Shared with every workflow that writes the catalog (see jepx-pipeline.yml):
+  # one writer at a time.
   group: dlh-dev-catalog
   cancel-in-progress: false
 
 env:
-  VOLTLAKE_CATALOG: dlh_dev
+  VOLTLAKE_CATALOG: dlh_basin
 
 jobs:
   pipeline:
@@ -87,16 +86,22 @@ jobs:
     # can write to the dev bucket, and checkout and setup-uv (third-party
     # code) have no need to see it.
     steps:
-      - name: Require the R2 secrets
+      - name: Require the R2 and Basin secrets
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: |
           missing=()
           [ -n "$AWS_ENDPOINT_URL" ] || missing+=("R2_PRD_ENDPOINT_URL")
           [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("R2_PRD_ACCESS_KEY_ID")
           [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("R2_PRD_SECRET_ACCESS_KEY")
+          [ -n "$BASIN_URI" ] || missing+=("BASIN_URI")
+          [ -n "$BASIN_WAREHOUSE" ] || missing+=("BASIN_WAREHOUSE")
+          [ -n "$BASIN_TOKEN" ] || missing+=("BASIN_TOKEN")
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::Secrets not set in this job's GitHub Environment (docs/secrets.md): ${missing[*]}"
             exit 1
@@ -157,20 +162,16 @@ jobs:
           echo "Target: companies [${companies[*]}] $from .. $to, areas [${areas[*]}]"
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-with-uv
-      - name: Restore the catalog DB
-        id: restore
-        env:
-          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-        run: uv run --locked python src/main.py restore-catalog
+        id: setup
       - name: supply_demand_actuals raw to silver
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
           FROM_DATE: ${{ steps.target.outputs.from }}
           TO_DATE: ${{ steps.target.outputs.to }}
           COMPANIES: ${{ steps.target.outputs.companies }}
@@ -193,12 +194,15 @@ jobs:
           fi
       - name: area_supply_demand raw to silver
         # Runs after a failure above: the two groups come from different sites.
-        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
           AREAS: ${{ steps.target.outputs.areas }}
         # Same rule as above: an area whose scrape or load failed does not stop
         # the others. An area that failed at raw is not loaded, so its bronze
@@ -223,29 +227,22 @@ jobs:
         # forbids programmatic access and is never contacted). Five requests,
         # two seconds apart. A day not yet published is simply absent from the
         # file and is picked up by a later run inside the seven-day window.
-        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
           FROM_DATE: ${{ steps.target.outputs.from }}
           TO_DATE: ${{ steps.target.outputs.to }}
         run: |
           uv run --locked python src/main.py run-occto-area-demand-actuals-orchestrator \
             --catalog "$VOLTLAKE_CATALOG" --from-date "$FROM_DATE" --to-date "$TO_DATE"
-      - name: Back up the catalog DB
-        # Also after a failed step: a command may have written some days before
-        # it failed, and the backup must not fall behind storage.
-        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
-        env:
-          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-        run: uv run --locked python src/main.py backup-catalog
       - name: Check the R2 token's expiry
-        # Last, after the pipeline and the catalog backup: from two weeks before
+        # Last, after the pipeline: from two weeks before
         # the R2_PRD_* token expires this fails the run, and GitHub's failure
         # email is the reminder. The date lives in the action (issue #169).
         if: ${{ !cancelled() }}

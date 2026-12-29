@@ -172,6 +172,34 @@ def test_the_repo_pair_passes_the_guard() -> None:
     )
 
 
+def test_copying_is_refused_once_the_target_is_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # After the cutover the target holds newer rows than the source. The copy
+    # would find every table "not verified", purge it and write old rows back.
+    opened: list[str] = []
+    monkeypatch.setattr(mig, "get_catalog", opened.append)
+    monkeypatch.setattr(mig, "STAGE1_DEFAULT_CATALOG", mig.TARGET_CATALOG)
+
+    with pytest.raises(ValueError, match="already the production catalog"):
+        mig.main(["copy", "--table", IDENT, "--apply"])
+
+    assert opened == []
+
+
+def test_copying_is_allowed_while_the_source_is_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Before the cutover, and again after a rollback (a revert of it).
+    monkeypatch.setattr(mig, "STAGE1_DEFAULT_CATALOG", mig.SOURCE_CATALOG)
+
+    mig.require_before_cutover(mig.TARGET_CATALOG)
+
+
+def test_the_source_stays_the_sqlite_catalog_whatever_the_default_is() -> None:
+    assert mig.SOURCE_CATALOG == "dlh_dev"
+
+
 def test_a_sql_catalog_is_never_purged(source: SqlCatalog) -> None:
     _make_source(source)
     with pytest.raises(ValueError, match="SQL catalog"):
