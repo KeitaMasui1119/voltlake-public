@@ -24,11 +24,9 @@ select
     area_name,
     {{ half_hour_mwh('demand_mw') }} as demand_mwh,
     cast(max(demand_mw) as double) as peak_demand_mw,
-    cast(first(slot_of_day order by demand_mw desc, slot_of_day asc) as integer)
-        as peak_slot,
+    {{ slot_of_max('demand_mw', 'slot_of_day') }} as peak_slot,
     cast(min(demand_mw) as double) as min_demand_mw,
-    cast(first(slot_of_day order by demand_mw asc, slot_of_day asc) as integer)
-        as min_slot,
+    {{ slot_of_min('demand_mw', 'slot_of_day') }} as min_slot,
     {{ half_hour_mwh('nuclear_mw') }} as nuclear_mwh,
     {{ half_hour_mwh('thermal_mw') }} as thermal_mwh,
     {{ half_hour_mwh('thermal_lng_mw') }} as thermal_lng_mwh,

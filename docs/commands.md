@@ -221,6 +221,8 @@ of a table's rows is refused unless `--allow-shrink` is passed. Design:
 |---|---|
 | `occto_area_demand` | `gold.occto_area_demand_daily`: demand, peak and minimum per day and area (10 areas) |
 | `area_supply_demand` | `gold.area_supply_demand_daily`: demand, supply by source, renewable ratio and curtailment per day and area (8 areas) |
+| `power_usage` | `gold.power_usage_daily`: demand, peak forecast error and highest usage rate per day and area (7 areas) |
+| `supply_demand_actuals` | `gold.supply_demand_actuals_daily`: demand, peak and minimum per day and area (Tohoku, Chugoku, Shikoku) |
 
 #### Build the JEPX gold tables
 

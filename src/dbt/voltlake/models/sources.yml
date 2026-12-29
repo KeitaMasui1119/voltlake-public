@@ -16,3 +16,20 @@ sources:
       - name: area_supply_demand_tohoku
       - name: area_supply_demand_tokyo
       - name: occto_area_demand_actuals
+      - name: power_usage_chubu_daily_summary
+      - name: power_usage_chubu_hourly
+      - name: power_usage_chugoku_daily_summary
+      - name: power_usage_chugoku_hourly
+      - name: power_usage_hokkaido_daily_summary
+      - name: power_usage_hokkaido_hourly
+      - name: power_usage_hokuriku_daily_summary
+      - name: power_usage_hokuriku_hourly
+      - name: power_usage_kansai_daily_summary
+      - name: power_usage_kansai_hourly
+      - name: power_usage_okinawa_daily_summary
+      - name: power_usage_okinawa_hourly
+      - name: power_usage_tokyo_daily_summary
+      - name: power_usage_tokyo_hourly
+      - name: supply_demand_actuals_chugoku
+      - name: supply_demand_actuals_shikoku
+      - name: supply_demand_actuals_tohoku

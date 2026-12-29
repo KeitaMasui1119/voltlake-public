@@ -1,0 +1,57 @@
+version: 2
+
+models:
+  - name: power_usage_daily
+    description: Daily demand, peak forecast error and usage rate of seven areas (でんき予報).
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [target_date, area_name]
+      # Per area this only warns, so that one company's outage does not hold
+      # back the others. Okinawa is loaded by hand, not on the schedule.
+      - every_group_recent:
+          arguments:
+            group_column: area_name
+            date_column: target_date
+            days: 5
+          config:
+            severity: warn
+            where: "area_name <> 'okinawa'"
+    columns:
+      - name: target_date
+        data_tests:
+          - not_null
+          - recent_within:
+              arguments:
+                days: 5
+      - name: area_name
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [hokkaido, tokyo, chubu, hokuriku, kansai, chugoku, okinawa]
+      - name: demand_mwh
+        data_tests:
+          - not_null
+          - value_between:
+              arguments:
+                min_value: 1
+                max_value: 2000000
+      - name: hour_count
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 1
+                max_value: 24
+      - name: max_usage_rate_pct
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 1
+                max_value: 110
+      - name: peak_forecast_error_ratio
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: -1
+                max_value: 1

@@ -1,0 +1,44 @@
+version: 2
+
+models:
+  - name: supply_demand_actuals_daily
+    description: Daily demand of three areas (the companies' yearly 需給実績 CSVs).
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [target_date, area_name]
+      # Per area this only warns, so that one company's outage does not hold
+      # back the others.
+      - every_group_recent:
+          arguments:
+            group_column: area_name
+            date_column: target_date
+            days: 5
+          config:
+            severity: warn
+    columns:
+      - name: target_date
+        data_tests:
+          - not_null
+          - recent_within:
+              arguments:
+                days: 5
+      - name: area_name
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [tohoku, chugoku, shikoku]
+      - name: demand_mwh
+        data_tests:
+          - not_null
+          - value_between:
+              arguments:
+                min_value: 1
+                max_value: 2000000
+      - name: hour_count
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 1
+                max_value: 24
