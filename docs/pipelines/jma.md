@@ -8,7 +8,7 @@
   - 予報 JSON: `https://www.jma.go.jp/bosai/forecast/data/forecast/{官署コード}.json`(1 官署 1 ファイルで、最新の発表だけを返す)
   - 防災情報 XML のフィード(PULL 型の長期フィード `regular_l.xml`): 府県天気予報(`VPFD51`)と府県週間天気予報(`VPFW50`)の報を、約 7 日分保持している
 - **対象**: 電力会社のエリアごとに 1 官署、計 10 官署(北海道: 札幌、東北: 仙台、東京、北陸: 金沢、中部: 名古屋、関西: 大阪、中国: 広島、四国: 高松、九州: 福岡、沖縄: 那覇)。官署の一覧の正本は `JMA_OFFICES`
-- **到達 layer**: silver まで(gold はない)
+- **到達 layer**: gold まで
 - **更新頻度**: 05:00 / 11:00 / 17:00 JST の 1 日 3 回発表される。随時の訂正の報もある
 - **重要度**: 高。予報 JSON は最新の発表しか返さず、アーカイブが無い。取り逃した発表は、XML フィードが約 7 日分を保持している間だけ取り戻せる(気象庁はこの保存を約束していない)。他の取得元(JEPX、OCCTO、でんき予報)は、公開済みのファイルが残るので取り直せる
 - **稼働状況**: 稼働中(dev)。source to raw は発表のたびに、raw to bronze と bronze to silver は、毎日 19:20 JST 目安に `schedule` で動く(手動起動も可)
@@ -71,7 +71,11 @@ orchestrator の `run-jma-orchestrator` は、source to raw(JSON)から bronze t
 | `silver.jma_forecast_temp` | 最低・最高気温(週間予報は幅も持つ) | エリア × 予報日 × 種別 × 発表時刻 |
 | `silver.jma_area_mapping` | 10 官署とエリアの対応表。source ではなく `JMA_OFFICES` から作る | エリア |
 
-**gold**: なし
+**gold**(dbt で作る。`docs/design/gold-dbt.md`)
+
+| テーブル | 中身 | 1 行の単位(主キー) |
+| --- | --- | --- |
+| `gold.jma_forecast_latest_daily` | エリアの代表都市の、いちばん新しい予報(天気、最低・最高気温、降水確率) | 対象日 × エリア |
 
 ### 3.3 hop の処理と冪等性
 

@@ -34,3 +34,7 @@ sources:
       - name: supply_demand_actuals_shikoku
       - name: supply_demand_actuals_tohoku
       - name: occto_unit_generation_actuals
+      - name: jma_area_mapping
+      - name: jma_forecast_daily
+      - name: jma_forecast_pop
+      - name: jma_forecast_temp

@@ -112,8 +112,8 @@ Raw paths are prefixes in the storage bucket. `<...>` marks a part that varies, 
 | power_usage (7 areas) | `raw/power_usage/<area>/target_date=<date>/` | `power_usage_<area>_daily_summary`, `_hourly`, `_interval5` | same three names | `power_usage_daily` (one table) | `power-usage-pipeline.yml` (Okinawa by hand) |
 | HJKS outages | `raw/hjks/outages/` | `hjks_outages` | `hjks_outages` | none | `hjks-pipeline.yml` |
 | HJKS units | `raw/hjks/units/` | `hjks_units` | `hjks_units` | none | `hjks-pipeline.yml` |
-| JMA forecast, JSON | `raw/jma/forecast/office=<office>/` | `jma_forecast` | `jma_forecast_daily`, `_pop`, `_temp`, `jma_area_mapping` | none | raw: Cloudflare Worker, `jma-forecast.yml`; bronze and silver: `jma-pipeline.yml` |
-| JMA forecast, XML | `raw/jma/forecast_xml/office=<office>/<file>` (no `ingested_at`) | same table as JSON | same tables as JSON | none | raw: `jma-xml.yml`; bronze and silver: `jma-pipeline.yml` |
+| JMA forecast, JSON | `raw/jma/forecast/office=<office>/` | `jma_forecast` | `jma_forecast_daily`, `_pop`, `_temp`, `jma_area_mapping` | `jma_forecast_latest_daily` | raw: Cloudflare Worker, `jma-forecast.yml`; bronze to gold: `jma-pipeline.yml` |
+| JMA forecast, XML | `raw/jma/forecast_xml/office=<office>/<file>` (no `ingested_at`) | same table as JSON | same tables as JSON | same table as JSON | raw: `jma-xml.yml`; bronze to gold: `jma-pipeline.yml` |
 
 `silver.jma_area_mapping` has no source file: it is built from the office list in the code. `run-jepx-raw-pipeline` is a manual-only older path that overwrites a fixed key, `raw/jepx/spot_summary/spot_summary_<FY>.csv`.
 

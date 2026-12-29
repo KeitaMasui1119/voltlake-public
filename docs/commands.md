@@ -224,6 +224,7 @@ of a table's rows is refused unless `--allow-shrink` is passed. Design:
 | `power_usage` | `gold.power_usage_daily`: demand, peak forecast error and highest usage rate per day and area (7 areas) |
 | `supply_demand_actuals` | `gold.supply_demand_actuals_daily`: demand, peak and minimum per day and area (Tohoku, Chugoku, Shikoku) |
 | `occto_unit_generation` | `gold.occto_unit_generation_daily`: output per day and unit; `gold.occto_generation_by_fuel_daily`: its sum per area and fuel |
+| `jma_forecast` | `gold.jma_forecast_latest_daily`: the newest forecast per area and day, up to a week ahead |
 
 #### Build the JEPX gold tables
 
