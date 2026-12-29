@@ -317,17 +317,31 @@ def build_bronze_row_filter(
     return And(bounds[0], bounds[1])
 
 
+def _drop_rejected_loads(
+    bronze: pl.DataFrame, rejected_loads: tuple[str, ...]
+) -> pl.DataFrame:
+    """Leave out the rows of the loads the company table rejects.
+
+    ``source_data`` is the raw object key, which carries the load's ingested_at.
+    """
+    source = pl.col("source_data").fill_null("")
+    for load in rejected_loads:
+        rejected = source.str.contains(f"/ingested_at={load}", literal=True)
+        bronze = bronze.filter(~rejected)
+    return bronze
+
+
 def _register_bronze_window(
     conn: duckdb.DuckDBPyConnection,
     catalog: Catalog,
     identifier: str,
     row_filter: BooleanExpression,
+    rejected_loads: tuple[str, ...],
 ) -> str:
     """Load one bronze table's window into ``conn`` and return its relation name."""
     relation = identifier.replace(".", "_")
-    conn.register(
-        relation, catalog.load_table(identifier).scan(row_filter=row_filter).to_arrow()
-    )
+    bronze = catalog.load_table(identifier).scan(row_filter=row_filter).to_polars()
+    conn.register(relation, _drop_rejected_loads(bronze, rejected_loads))
     return relation
 
 
@@ -416,6 +430,7 @@ def run_bronze_to_silver_power_usage(
                 catalog,
                 config.table_identifier(BRONZE_NAMESPACE, name),
                 row_filter,
+                config.rejected_loads,
             )
             frame = extract(conn, source_relation)
 
