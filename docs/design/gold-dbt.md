@@ -1,6 +1,6 @@
 # JEPX 以外の Gold を dbt で作る
 
-Status: ready-for-review
+Status: approved
 
 関連: `docs/design/basin-catalog-poc.md`(12/25 の dbt の決定)、`docs/design/jepx-gold.md`、`docs/design/basin-catalog-migration.md`。
 
@@ -234,5 +234,11 @@ OCCTO のユニット別発電実績(30 分ごとの kWh)を日にまとめ、�
 ### 第5回 (2026-12-30) — Codex: approved / Status: approved
 対象: `gold.occto_unit_generation_daily` と `gold.occto_generation_by_fuel_daily`
 ゲート: 全成功 (1996 passed)
+
+指摘なし。
+
+### 第6回 (2026-12-30) — Codex: approved / Status: approved
+対象: `gold.jma_forecast_latest_daily`
+ゲート: 全成功 (2002 passed)
 
 指摘なし。
