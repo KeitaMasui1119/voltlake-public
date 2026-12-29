@@ -87,7 +87,7 @@ Silver is the typed, deduplicated layer that analysis reads.
 
 ### Definition - Gold Layer
 
-Gold holds aggregates and pre-joined tables built from silver for a specific use. JEPX's are built in Python; the others by the dbt project `src/dbt/voltlake` (`docs/design/gold-dbt.md`).
+Gold holds aggregates and pre-joined tables built from silver for a specific use. JEPX's are built in Python; the others by the dbt project `src/dbt/voltlake` (`docs/design/gold-dbt.md`). `gold.area_market_daily` joins four sources: the JEPX gold table with the area demand, area supply-demand and HJKS marts (`supply-demand-pipeline.yml`).
 
 ### Responsibilities - Gold Layer
 

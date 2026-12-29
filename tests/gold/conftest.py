@@ -64,13 +64,15 @@ def _matches(key: Mapping[str, Any]) -> pl.Expr:
     return pl.all_horizontal([pl.col(name) == value for name, value in key.items()])
 
 
-def _create_silver_tables(conn: duckdb.DuckDBPyConnection) -> None:
-    """Every table the silver schema CSVs declare, empty."""
-    conn.execute("CREATE SCHEMA silver")
-    for path in sorted((ICEBERG_SCHEMA_ROOT / "silver").rglob("*.csv")):
+def _create_tables(
+    conn: duckdb.DuckDBPyConnection, *, layer: str, build_schema: str
+) -> None:
+    """Every table the layer's schema CSVs declare, empty."""
+    conn.execute(f"CREATE SCHEMA {build_schema}")
+    for path in sorted((ICEBERG_SCHEMA_ROOT / layer).rglob("*.csv")):
         empty = build_table_schema(str(path)).as_arrow().empty_table()
         conn.register("empty_table", empty)
-        conn.execute(f"CREATE TABLE silver.{path.stem} AS FROM empty_table")
+        conn.execute(f"CREATE TABLE {build_schema}.{path.stem} AS FROM empty_table")
         conn.unregister("empty_table")
 
 
@@ -85,12 +87,16 @@ BuildGold = Callable[..., GoldBuild]
 
 @pytest.fixture(scope="session")
 def build_gold(tmp_path_factory: pytest.TempPathFactory) -> BuildGold:
-    """``build_gold(dataset, silver={table: rows})``."""
+    """``build_gold(dataset, silver={table: rows}, gold={table: rows})``.
+
+    ``gold`` is for the published gold tables a mart reads as a source.
+    """
 
     def build(
         dataset: str,
         *,
         silver: Mapping[str, Rows],
+        gold: Mapping[str, Rows] | None = None,
         as_of_date: date = AS_OF,
     ) -> GoldBuild:
         workspace = DbtWorkspace(tmp_path_factory.mktemp(dataset, numbered=True))
@@ -98,9 +104,12 @@ def build_gold(tmp_path_factory: pytest.TempPathFactory) -> BuildGold:
             database=Path(workspace.database), configure_s3=False
         )
         try:
-            _create_silver_tables(conn)
+            _create_tables(conn, layer="silver", build_schema="silver")
+            _create_tables(conn, layer="gold", build_schema="gold_published")
             for table, rows in silver.items():
                 _insert(conn, f"silver.{table}", rows)
+            for table, rows in (gold or {}).items():
+                _insert(conn, f"gold_published.{table}", rows)
         finally:
             conn.close()
         with pytest.MonkeyPatch.context() as patch:

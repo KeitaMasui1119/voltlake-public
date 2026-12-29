@@ -226,6 +226,7 @@ of a table's rows is refused unless `--allow-shrink` is passed. Design:
 | `occto_unit_generation` | `gold.occto_unit_generation_daily`: output per day and unit; `gold.occto_generation_by_fuel_daily`: its sum per area and fuel |
 | `jma_forecast` | `gold.jma_forecast_latest_daily`: the newest forecast per area and day, up to a week ahead |
 | `hjks_outages` | `gold.hjks_outage_daily`: capacity out of service per day, area and fuel, up to a year ahead |
+| `area_market` | `gold.area_market_daily`: spot price, demand, renewables and outages side by side per day and JEPX area |
 
 #### Build the JEPX gold tables
 
