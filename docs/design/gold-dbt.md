@@ -1,6 +1,6 @@
 # JEPX 以外の Gold を dbt で作る
 
-Status: approved
+Status: ready-for-review
 
 関連: `docs/design/basin-catalog-poc.md`(12/25 の dbt の決定)、`docs/design/jepx-gold.md`、`docs/design/basin-catalog-migration.md`。
 
@@ -129,6 +129,19 @@ dbt から Iceberg に直接書く形に変えるかは、切り替えの後に�
 需給実績の 1 時間値(万 kW)を日にまとめる。需要電力量、最大・最小の需要とその時刻、時間数。供給力を公表しているのは四国だけなので、
 最大需要の時刻の供給力は四国だけに入る。今あるのは 2026-08-14 以降の 26 日分(東北は 16 日分)。
 
+### `gold.occto_unit_generation_daily`(日 × ユニット)と `gold.occto_generation_by_fuel_daily`(日 × エリア × 燃種)
+
+OCCTO のユニット別発電実績(30 分ごとの kWh)を日にまとめ、さらにエリアと燃種で足し上げる。
+
+- 最大出力は、いちばん多いコマの kWh を 2 倍した平均出力(MW)。
+- 発電所名・エリア・燃種は、その日の行の値を使う。6 ユニットは途中で変わる。
+- **日本語の区分は dbt の seed で英語名に直す**(`seeds/area_names.csv`、`seeds/occto_fuel_types.csv`)。seed は使い捨ての DuckDB の中だけに
+  でき、公開しない。知らないエリア名が来たら公開を止める。知らない燃種は `unmapped` として載せ、警告を出す(発電量は正しいため)。元の区分が空なら `unknown`。
+- 値が空のコマは 0 とみなさない。`slot_count` と `missing_slot_count` で分かるようにする(関西の揚水などに、2 年半で 4,019 コマ)。
+- 水力には揚水を含む。元のデータが分けていない。
+- **載るのは OCCTO が公開するユニットだけ**なので、エリアの発電量の合計ではない。
+- 2026-08-14〜11-21 のうち 99 日は Silver にもない。欠けた日は行を作らない。
+
 ほかのデータの表は、それぞれの PR でここに足す。
 
 ## タスク
@@ -140,7 +153,8 @@ dbt から Iceberg に直接書く形に変えるかは、切り替えの後に�
 - [x] 本番で動かし、Gold を Silver と突き合わせる(PR 1 のマージ後)
 - [x] `gold.area_supply_demand_daily`
 - [x] `gold.power_usage_daily`、`gold.supply_demand_actuals_daily`
-- [ ] OCCTO ユニット別、気象庁の予報、HJKS の停止情報
+- [x] `gold.occto_unit_generation_daily`、`gold.occto_generation_by_fuel_daily`
+- [ ] 気象庁の予報、HJKS の停止情報
 - [ ] データをまたぐ「日 × エリア」の表
 
 ## 受け入れ条件
@@ -165,6 +179,8 @@ dbt から Iceberg に直接書く形に変えるかは、切り替えの後に�
   - 電源別の合計と需要の差が 0.5% を超えるのは、東京の 2024 年 1 月の 6 日だけ(公表ファイル側の誤り)。
 - 同日、`power_usage`(1,568 行)と `supply_demand_actuals`(68 行)も手元で作った。Silver から Polars で別に計算した値(需要、最大、予想と
   その差、前日予想、最大使用率、時間数)と全行一致した。OCCTO のエリア別需要との差は、中国の −0.96% を除いて 0.25% 以内。
+- 同日、`occto_unit_generation` も手元で作った。ユニット別 429,339 行、燃種別 52,184 行で、手元の構築は 9.9 秒。Silver の 20,608,272 行から
+  Polars で別に計算した値(発電量、最大、稼働コマ数、値のあるコマ数)と全行一致し、3 つの表の発電量の合計も一致した。
 
 ## レビュー指摘
 

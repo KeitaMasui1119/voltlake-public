@@ -8,6 +8,7 @@ version: "1.0.0"
 profile: "voltlake"
 
 model-paths: ["models"]
+seed-paths: ["seeds"]
 macro-paths: ["macros"]
 test-paths: ["tests"]
 
@@ -31,3 +32,8 @@ models:
       # One folder per dataset: `run-gold-orchestrator --dataset <folder>`.
       +materialized: table
       +schema: gold
+
+seeds:
+  voltlake:
+    # Label translations; built in the throwaway file only, never published.
+    +schema: seeds

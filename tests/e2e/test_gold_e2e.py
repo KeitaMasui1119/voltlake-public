@@ -85,6 +85,17 @@ SMALLEST_SILVER: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] = {
         ]
         for company in ("tohoku", "chugoku", "shikoku")
     },
+    "occto_unit_generation": {
+        "occto_unit_generation_actuals": [
+            {
+                "target_date": LAST_DAY,
+                "time_code": 1,
+                "area": "東京",
+                "power_generation_method_and_fuel_type": "原子力",
+                "generation_kwh": 650_000,
+            }
+        ]
+    },
 }
 
 # What a required column that no model reads is filled with, by Iceberg type.

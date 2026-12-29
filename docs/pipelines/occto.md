@@ -5,7 +5,7 @@
 - **パイプライン名**: OCCTO ユニット別発電実績 / `pl_occto_unit_generation_actuals`
 - **目的**: 電力広域的運営推進機関(OCCTO)が公開する、発電所のユニットごと・30 分ごとの発電実績(kWh)を長期の時系列で蓄え、電源種別や地域ごとの発電の動きを分析できるようにする
 - **source**: OCCTO「発電情報公開システム」(`https://hatsuden-kokai.occto.or.jp/hks-web-public/`)。免責事項への同意、検索、CSV ダウンロードの順に取得し、1 日 1 ファイル(1 ファイル 471 行程度)を得る
-- **到達 layer**: silver まで(gold はない)
+- **到達 layer**: gold まで
 - **更新頻度**: 前日分が、翌日の 15:30 JST ごろに公開される。公開済みの日のファイルは消えない。未公開の日は、200 で HTML を返す
 - **重要度**: 低。公開済みの日のファイルは残るので、取り逃しても後から取り直せる。失うのは silver の鮮度だけ
 - **稼働状況**: 稼働中(dev)。毎日、GitHub Actions の `schedule` で動く
@@ -58,7 +58,12 @@ flowchart TB
 | --- | --- | --- |
 | `silver.occto_unit_generation_actuals` | コマごとの発電量(kWh)。エリア、発電所名、発電方式・燃種も持つ | 発電所コード × ユニット名 × 対象日 × コマ(1 ユニット・1 日で 48 行) |
 
-**gold**: なし
+**gold**(dbt で作る。`docs/design/gold-dbt.md`)
+
+| テーブル | 中身 | 1 行の単位(主キー) |
+| --- | --- | --- |
+| `gold.occto_unit_generation_daily` | 発電電力量(MWh)、最大出力(MW)、発電したコマ数 | 発電所コード × ユニット名 × 対象日 |
+| `gold.occto_generation_by_fuel_daily` | 上の表を足し上げた発電電力量とユニット数 | 対象日 × エリア × 発電方式・燃種 |
 
 ### 3.3 hop の処理と冪等性
 
@@ -87,7 +92,7 @@ flowchart TB
 - **シークレット / 期限**: `R2_PRD_*`(GitHub の `production` environment。期限はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON`、`docs/secrets.md`)。ワークフロー末尾のステップが、期限の 2 週間前から run を失敗させて知らせる
 - **確認方法**: `gh run list --workflow occto-pipeline.yml` で直近の run を見る。取り込めた日付は、実行ログの `Target dates: <from> .. <to>` と、各ステップの結果で分かる
 
-ワークフローのステップ: R2 secrets の確認 → 対象日の決定 → `restore-catalog` → `run-occto-orchestrator --target-date <from> --to-date <to>` → `backup-catalog`(途中で失敗しても実行する)→ トークン期限の確認。
+ワークフローのステップ: R2 secrets の確認 → 対象日の決定 → `restore-catalog` → `run-occto-orchestrator --target-date <from> --to-date <to>` → `run-gold-orchestrator --dataset occto_unit_generation` → `backup-catalog`(gold と backup は、途中で失敗しても実行する)→ トークン期限の確認。
 
 ## 5. テストと品質チェック
 
@@ -105,7 +110,7 @@ flowchart TB
 
 ### 5.2 データのチェック(実行のたびに動かす)
 
-gold のチェックが無いので、silver の行数検証が、取り込みの失敗を見つける主な経路になっている。
+gold は、dbt のデータテスト(キーの重複、鮮度、値の範囲、エリアと燃種の対応)に通ったときだけ置き換える(`src/dbt/voltlake/models/marts/occto_unit_generation/_occto_unit_generation.yml`)。
 
 | 項目 | 対象の hop | 内容(実装) | 失敗したとき |
 | --- | --- | --- | --- |

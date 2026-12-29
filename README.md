@@ -42,8 +42,8 @@ Source → Raw     files exactly as downloaded, plus manifests and an ingestion 
 | JMA forecast | Japan Meteorological Agency (気象庁) | one forecast office per power area, JSON and XML | every issuance |
 
 Every dataset above goes through raw, bronze and silver; JEPX, OCCTO area
-demand, area_supply_demand, power_usage and supply_demand_actuals have gold
-tables, the others are being added. The raw prefixes, table names and workflows per dataset are in
+demand, area_supply_demand, power_usage, supply_demand_actuals and OCCTO unit
+generation have gold tables, the others are being added. The raw prefixes, table names and workflows per dataset are in
 [`docs/architecture/layers.md`](docs/architecture/layers.md#datasets-by-layer).
 
 The table and column design is in

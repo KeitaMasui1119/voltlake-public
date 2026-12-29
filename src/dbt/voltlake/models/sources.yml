@@ -33,3 +33,4 @@ sources:
       - name: supply_demand_actuals_chugoku
       - name: supply_demand_actuals_shikoku
       - name: supply_demand_actuals_tohoku
+      - name: occto_unit_generation_actuals
