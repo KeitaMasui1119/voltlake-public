@@ -1,7 +1,7 @@
 name: JMA pipeline
 
 # Loads the JMA forecast from raw into bronze and silver once a day, and on
-# demand. Raw is collected by jma-forecast.yml (started by the Cloudflare
+# demand, then rebuilds gold.jma_forecast_latest_daily. Raw is collected by jma-forecast.yml (started by the Cloudflare
 # Worker) and jma-xml.yml; this job only takes what is already in raw, so it
 # never fetches from JMA and cannot double up a collection run (issue #179).
 #
@@ -114,6 +114,7 @@ jobs:
           echo "Silver range: ${from:-(staged from bronze)} .. ${to:-${from:-(staged from bronze)}}"
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-with-uv
+        id: setup
       - name: Raw to bronze to silver
         # --from-raw: loads every snapshot the ingestion log lists as pending,
         # including the ones the Worker saved (reconciled into the log first),
@@ -135,6 +136,22 @@ jobs:
           [ -n "$FROM_DATE" ] && args+=(--from-date "$FROM_DATE")
           [ -n "$TO_DATE" ] && args+=(--to-date "$TO_DATE")
           uv run --locked python src/main.py run-jma-orchestrator --from-raw "${args[@]}"
+      - name: Gold (dbt build, tests, publish)
+        # Also after a failure above: the table is rebuilt whole from the silver
+        # there is, and nothing is published if one of its tests fails
+        # (docs/design/gold-dbt.md).
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
+        run: |
+          uv run --locked python src/main.py run-gold-orchestrator \
+            --dataset jma_forecast --catalog "$VOLTLAKE_CATALOG"
       - name: Check the R2 token's expiry
         if: ${{ !cancelled() }}
         uses: ./.github/actions/check-r2-token-expiry

@@ -1,0 +1,15 @@
+version: 2
+
+seeds:
+  - name: area_names
+    description: The ten areas' names in the sources, and the names every table here uses.
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [area_ja]
+  - name: fuel_types
+    description: The fuel labels OCCTO and HJKS share, and the names gold uses.
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [fuel_type_ja]

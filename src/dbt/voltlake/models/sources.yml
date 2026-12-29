@@ -1,0 +1,57 @@
+version: 2
+
+# A source's name is the Iceberg namespace and `schema` is where
+# orchestration/pl_gold.py mounts it in the build file, one view per table. Only
+# the tables a run needs are mounted (dbt's own dependency graph says which).
+sources:
+  - name: silver
+    schema: silver
+    tables:
+      - name: area_supply_demand_chubu
+      - name: area_supply_demand_chugoku
+      - name: area_supply_demand_hokkaido
+      - name: area_supply_demand_hokuriku
+      - name: area_supply_demand_kansai
+      - name: area_supply_demand_shikoku
+      - name: area_supply_demand_tohoku
+      - name: area_supply_demand_tokyo
+      - name: occto_area_demand_actuals
+      - name: power_usage_chubu_daily_summary
+      - name: power_usage_chubu_hourly
+      - name: power_usage_chugoku_daily_summary
+      - name: power_usage_chugoku_hourly
+      - name: power_usage_hokkaido_daily_summary
+      - name: power_usage_hokkaido_hourly
+      - name: power_usage_hokuriku_daily_summary
+      - name: power_usage_hokuriku_hourly
+      - name: power_usage_kansai_daily_summary
+      - name: power_usage_kansai_hourly
+      - name: power_usage_okinawa_daily_summary
+      - name: power_usage_okinawa_hourly
+      - name: power_usage_tokyo_daily_summary
+      - name: power_usage_tokyo_hourly
+      - name: supply_demand_actuals_chugoku
+      - name: supply_demand_actuals_shikoku
+      - name: supply_demand_actuals_tohoku
+      - name: occto_unit_generation_actuals
+      - name: jma_area_mapping
+      - name: jma_forecast_daily
+      - name: jma_forecast_pop
+      - name: jma_forecast_temp
+      - name: hjks_outages
+        columns:
+          # The mart runs a year ahead, so its dates cannot show a stalled feed.
+          - name: source_updated_at
+            data_tests:
+              - recent_within:
+                  arguments:
+                    days: 5
+      - name: hjks_units
+
+  # Gold tables that Python builds, read as they were last published. Mounted
+  # beside the build's own `gold` schema, not in it. A gold table that dbt builds
+  # is read with ref() instead.
+  - name: gold
+    schema: gold_published
+    tables:
+      - name: jepx_spot_price_daily

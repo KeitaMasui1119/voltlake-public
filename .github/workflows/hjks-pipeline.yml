@@ -1,7 +1,7 @@
 name: HJKS pipeline
 
 # Collects the HJKS outage list (発電情報公開システム 停止情報) once a day, raw to
-# silver. The CSV is the whole history on every download, but the publisher
+# silver, then rebuilds gold.hjks_outage_daily. The CSV is the whole history on every download, but the publisher
 # rewrites rows in place: after a missed run the next download catches up with
 # the current state, and the versions rewritten in between are lost. Raw saves a
 # snapshot only when the file changed.
@@ -71,6 +71,7 @@ jobs:
           fi
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-with-uv
+        id: setup
       - name: Raw, bronze and silver
         # One download of each list per run, a minute apart: a second download
         # within about 25 seconds got a 403 from the site, so the unit list waits
@@ -90,6 +91,22 @@ jobs:
           uv run --locked python src/main.py run-hjks-orchestrator --list outages --catalog "$VOLTLAKE_CATALOG"
           sleep 60
           uv run --locked python src/main.py run-hjks-orchestrator --list units --catalog "$VOLTLAKE_CATALOG"
+      - name: Gold (dbt build, tests, publish)
+        # Also after a failure above: the table is rebuilt whole from the silver
+        # there is, and nothing is published if one of its tests fails
+        # (docs/design/gold-dbt.md).
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
+        run: |
+          uv run --locked python src/main.py run-gold-orchestrator \
+            --dataset hjks_outages --catalog "$VOLTLAKE_CATALOG"
       - name: Check the R2 token's expiry
         # Last, after the pipeline: from two weeks before
         # the R2_PRD_* token expires this fails the run, and GitHub's failure

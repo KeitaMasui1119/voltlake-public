@@ -108,7 +108,7 @@ same moment both keep their rows (issue #210,
 
 Four environment variables decide which store every client talks to. boto3
 (`common/storage_client.py`), DuckDB (`common/duckdb_utils.py`), PyIceberg
-(`common/iceberg/catalog.py`) and dbt (`src/dbt/jepx_power/profiles.yml`) all
+(`common/iceberg/catalog.py`) and dbt (`src/dbt/voltlake/profiles.yml`) all
 read them, so pointing the platform at another S3-compatible store changes
 `.env` and nothing else. `.env.example` lists them.
 

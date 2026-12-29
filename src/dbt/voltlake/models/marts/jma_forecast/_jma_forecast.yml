@@ -1,0 +1,47 @@
+version: 2
+
+models:
+  - name: jma_forecast_latest_daily
+    description: The newest JMA forecast held for each area's representative city and day.
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [target_date, area_name]
+      - every_group_recent:
+          arguments:
+            group_column: area_name
+            date_column: report_datetime
+            days: 3
+          config:
+            severity: warn
+    columns:
+      - name: report_datetime
+        data_tests:
+          - not_null
+          - recent_within:
+              arguments:
+                days: 3
+      - name: city_name
+        data_tests:
+          - not_null
+      - name: weather_code
+        data_tests:
+          - not_null
+      - name: temp_min_c
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: -45
+                max_value: 45
+      - name: temp_max_c
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: -45
+                max_value: 45
+      - name: pop_pct
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 0
+                max_value: 100

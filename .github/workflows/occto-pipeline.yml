@@ -1,6 +1,7 @@
 name: OCCTO pipeline
 
-# Collects OCCTO's unit generation actuals every day, raw to silver. A day's
+# Collects OCCTO's unit generation actuals every day, raw to silver, then
+# rebuilds the two gold tables made from it (run-gold-orchestrator). A day's
 # file stays published, so a missed run loses nothing: each run re-covers the
 # last seven days, and days already fetched are skipped at raw. Until this job
 # existed the pipeline was run by hand and dev held a few scattered days.
@@ -47,7 +48,7 @@ env:
 
 jobs:
   pipeline:
-    name: OCCTO raw to silver (R2 dev)
+    name: OCCTO raw to gold (R2 dev)
     # The secrets live in the `production` GitHub Environment (docs/secrets.md):
     # runs from main only, no reviewers, so the schedule and the Worker's
     # dispatch run unattended.
@@ -120,6 +121,7 @@ jobs:
           echo "Target dates: $from .. $to"
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-with-uv
+        id: setup
       - name: Raw, bronze and silver
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
@@ -134,6 +136,22 @@ jobs:
         run: >-
           uv run --locked python src/main.py run-occto-orchestrator
           --target-date "$FROM_DATE" --to-date "$TO_DATE"
+      - name: Gold (dbt build, tests, publish)
+        # Also after a failure above: the tables are rebuilt whole from the
+        # silver there is, and nothing is published if one of their tests fails
+        # (docs/design/gold-dbt.md).
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
+        run: |
+          uv run --locked python src/main.py run-gold-orchestrator \
+            --dataset occto_unit_generation --catalog "$VOLTLAKE_CATALOG"
       - name: Check the R2 token's expiry
         # Last, after the pipeline: from two weeks before
         # the R2_PRD_* token expires this fails the run, and GitHub's failure

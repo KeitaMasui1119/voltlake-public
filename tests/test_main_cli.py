@@ -525,6 +525,14 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
             "max_age_days": 3,
         },
     ),
+    "run-gold-orchestrator": (
+        ["--dataset", "occto_area_demand"],
+        {
+            "catalog": "dlh_basin",
+            "dataset": ["occto_area_demand"],
+            "allow_shrink": False,
+        },
+    ),
     "check-silver": (
         [],
         {"catalog": "dlh_basin", "dataset": None, "area": None, "days": 7},

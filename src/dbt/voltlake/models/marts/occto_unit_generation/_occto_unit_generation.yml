@@ -1,0 +1,56 @@
+version: 2
+
+models:
+  - name: occto_unit_generation_daily
+    description: Daily output of each generating unit (OCCTO unit generation actuals).
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [target_date, power_plant_code, unit_name]
+    columns:
+      - name: target_date
+        data_tests:
+          - not_null
+          - recent_within:
+              arguments:
+                days: 5
+      - name: area_name
+        data_tests:
+          # Null when the source's area is not in the area_names seed.
+          - not_null
+      - name: fuel_type
+        data_tests:
+          - not_null
+          # A new label must be added to the seed, but the day's output is right
+          # without it.
+          - accepted_values:
+              arguments:
+                values: [thermal_gas, thermal_coal, thermal_oil, nuclear, hydro, other, unknown]
+              config:
+                severity: warn
+      - name: max_output_mw
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 0
+                max_value: 3000
+      - name: slot_count
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 0
+                max_value: 48
+
+  - name: occto_generation_by_fuel_daily
+    description: Daily output of the published units per area and fuel.
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [target_date, area_name, fuel_type]
+    columns:
+      - name: generation_mwh
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 0
+                max_value: 2000000

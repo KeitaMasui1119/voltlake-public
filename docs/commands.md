@@ -213,6 +213,31 @@ leaves only the silver rebuild to do (Silver Corruption Recovery). Clearing
 the affected bronze rows first is what makes it re-ingest them (Bronze
 Corruption Recovery).
 
+#### Build the other gold tables (dbt)
+
+```bash
+uv run python src/main.py run-gold-orchestrator --dataset occto_area_demand
+```
+
+Builds a dataset's marts (`src/dbt/voltlake/models/marts/<dataset>/`) from silver
+in a throwaway DuckDB file, runs their data tests, and replaces the Iceberg
+tables only when everything passed, so a failure leaves the published tables as
+they were. Several datasets can be given; one that fails does not stop the
+others, and the command then exits 1. A build that would drop more than a tenth
+of a table's rows is refused unless `--allow-shrink` is passed. Design:
+[`docs/design/gold-dbt.md`](design/gold-dbt.md).
+
+| Dataset | Tables |
+|---|---|
+| `occto_area_demand` | `gold.occto_area_demand_daily`: demand, peak and minimum per day and area (10 areas) |
+| `area_supply_demand` | `gold.area_supply_demand_daily`: demand, supply by source, renewable ratio and curtailment per day and area (8 areas) |
+| `power_usage` | `gold.power_usage_daily`: demand, peak forecast error and highest usage rate per day and area (7 areas) |
+| `supply_demand_actuals` | `gold.supply_demand_actuals_daily`: demand, peak and minimum per day and area (Tohoku, Chugoku, Shikoku) |
+| `occto_unit_generation` | `gold.occto_unit_generation_daily`: output per day and unit; `gold.occto_generation_by_fuel_daily`: its sum per area and fuel |
+| `jma_forecast` | `gold.jma_forecast_latest_daily`: the newest forecast per area and day, up to a week ahead |
+| `hjks_outages` | `gold.hjks_outage_daily`: capacity out of service per day, area and fuel, up to a year ahead |
+| `area_market` | `gold.area_market_daily`: spot price, demand, renewables and outages side by side per day and JEPX area |
+
 #### Build the JEPX gold tables
 
 ```bash

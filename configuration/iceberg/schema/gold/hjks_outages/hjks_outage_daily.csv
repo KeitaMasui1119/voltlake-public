@@ -1,0 +1,10 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,target_date,date,TRUE,TRUE,"Day (JST), from 2016-04-01 to a year ahead",,対象日,
+2,area_name,string,TRUE,TRUE,Power area (ten areas),,エリア名,
+3,fuel_type,string,TRUE,TRUE,"Fuel (thermal_gas, thermal_coal, thermal_oil, nuclear, hydro, other; unknown when the source leaves it blank)",,発電形式,
+4,outage_mw,double,FALSE,TRUE,Capacity out at any time of the day (MW): authorized output of stopped units plus the reduction of held-down ones; the upper bound,,停止・低下した出力(MW),
+5,full_day_outage_mw,double,FALSE,TRUE,Part of outage_mw declared out for the whole day (MW); the lower bound,,終日停止・低下した出力(MW),
+6,planned_outage_mw,double,FALSE,TRUE,Part of outage_mw in planned stops (MW),,計画停止(MW),
+7,unplanned_outage_mw,double,FALSE,TRUE,Part of outage_mw in unplanned stops (MW),,計画外停止(MW),
+8,output_reduction_mw,double,FALSE,TRUE,Part of outage_mw in output reductions (MW),,出力低下(MW),
+9,unit_count,int,FALSE,TRUE,Units stopped or held down at any time of the day,,ユニット数,

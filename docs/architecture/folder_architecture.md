@@ -28,7 +28,7 @@
 │       └── **schema/** — **全テーブルスキーマの正本**（CSV）
 │           ├── **bronze/** — 29 ファイル
 │           ├── **silver/** — 34 ファイル
-│           ├── **gold/** — 5 ファイル（JEPX）
+│           ├── **gold/** — データセットごとに 1 フォルダ（JEPX は 5 ファイル）
 │           └── **metadata/** — 1 ファイル（`pipeline_run_log`）
 ├── **data/** — 北陸のでんき予報 CSV 3 件だけ（bronze のテストが読む実ファイル）。
 │   パイプラインはここを読まない（データの正本はオブジェクトストレージ）
@@ -66,9 +66,8 @@
 │   ├── **dashboard/** — gold を読む Streamlit アプリ（`app.py` / `queries.py` / `charts.py` /
 │   │   `theme.py`）
 │   └── **dbt/**
-│       └── **jepx_power/** — `dbt_project.yml`, `profiles.yml`
-│           （**モデルはまだない**。silver / gold は Python + DuckDB + PyIceberg で実装済みで、
-│           dbt は今後の導入に向けて枠だけ保持）
+│       └── **voltlake/** — JEPX 以外の gold を作る dbt プロジェクト（`models/marts/<dataset>/`。
+│           テストに通った結果だけを `orchestration/pl_gold.py` が Iceberg に書く）
 ├── **tools/scaffold/** — 新しいデータセットのひな形を作るスクリプト
 ├── **notebooks/** — 本番経路ではない分析ノートブック（`analysis/` 2 ファイル、出力は保存しない）
 └── **tests/** — `src/` と同じ構成の pytest テスト。`e2e/` は moto の S3 で通しの実行、

@@ -87,12 +87,12 @@ Silver is the typed, deduplicated layer that analysis reads.
 
 ### Definition - Gold Layer
 
-Gold holds aggregates and pre-joined tables built from silver for a specific use. Only JEPX has one today.
+Gold holds aggregates and pre-joined tables built from silver for a specific use. JEPX's are built in Python; the others by the dbt project `src/dbt/voltlake` (`docs/design/gold-dbt.md`). `gold.area_market_daily` joins four sources: the JEPX gold table with the area demand, area supply-demand and HJKS marts (`supply-demand-pipeline.yml`).
 
 ### Responsibilities - Gold Layer
 
 - Aggregate and join silver into reporting-ready tables.
-- Verify the result (`check-jepx-gold`).
+- Verify the result: `check-jepx-gold` after the write for JEPX, dbt data tests before the write for the others.
 
 ### Not Responsible For - Gold Layer
 
@@ -105,15 +105,15 @@ Raw paths are prefixes in the storage bucket. `<...>` marks a part that varies, 
 | Dataset | Raw | Bronze (`bronze.`) | Silver (`silver.`) | Gold (`gold.`) | Scheduled by |
 |---|---|---|---|---|---|
 | JEPX spot price | `raw/jepx/spot_price/year=<FY>/` | `jepx_spot_price` | `jepx_spot_price_base`, `_block`, `_area` | `jepx_spot_price_daily`, `_period_profile`, `_monthly`, `_events`, `_area_spread` | `jepx-pipeline.yml` |
-| OCCTO unit generation | `raw/occto/unit_generation/target_date=<date>/` | `occto_unit_generation_actuals` | `occto_unit_generation_actuals` | none | `occto-pipeline.yml` |
-| OCCTO area demand | `raw/occto/area_demand_actuals/target_range=<from>_<to>/` | `occto_area_demand_actuals` | `occto_area_demand_actuals` | none | `supply-demand-pipeline.yml` |
-| area_supply_demand (8 areas) | `raw/area_supply_demand/<area>/month=<month>/` | `area_supply_demand_<area>` | `area_supply_demand_<area>` | none | `supply-demand-pipeline.yml` (Tohoku paused while its site is down) |
-| supply_demand_actuals (Tohoku, Chugoku, Shikoku) | `raw/supply_demand_actuals/<company>/year=<year>/` | `supply_demand_actuals_<company>` | `supply_demand_actuals_<company>` | none | `supply-demand-pipeline.yml` (Tohoku paused while its site is down) |
-| power_usage (7 areas) | `raw/power_usage/<area>/target_date=<date>/` | `power_usage_<area>_daily_summary`, `_hourly`, `_interval5` | same three names | none | `power-usage-pipeline.yml` (Okinawa by hand) |
-| HJKS outages | `raw/hjks/outages/` | `hjks_outages` | `hjks_outages` | none | `hjks-pipeline.yml` |
-| HJKS units | `raw/hjks/units/` | `hjks_units` | `hjks_units` | none | `hjks-pipeline.yml` |
-| JMA forecast, JSON | `raw/jma/forecast/office=<office>/` | `jma_forecast` | `jma_forecast_daily`, `_pop`, `_temp`, `jma_area_mapping` | none | raw: Cloudflare Worker, `jma-forecast.yml`; bronze and silver: `jma-pipeline.yml` |
-| JMA forecast, XML | `raw/jma/forecast_xml/office=<office>/<file>` (no `ingested_at`) | same table as JSON | same tables as JSON | none | raw: `jma-xml.yml`; bronze and silver: `jma-pipeline.yml` |
+| OCCTO unit generation | `raw/occto/unit_generation/target_date=<date>/` | `occto_unit_generation_actuals` | `occto_unit_generation_actuals` | `occto_unit_generation_daily`, `occto_generation_by_fuel_daily` | `occto-pipeline.yml` |
+| OCCTO area demand | `raw/occto/area_demand_actuals/target_range=<from>_<to>/` | `occto_area_demand_actuals` | `occto_area_demand_actuals` | `occto_area_demand_daily` | `supply-demand-pipeline.yml` |
+| area_supply_demand (8 areas) | `raw/area_supply_demand/<area>/month=<month>/` | `area_supply_demand_<area>` | `area_supply_demand_<area>` | `area_supply_demand_daily` (one table) | `supply-demand-pipeline.yml` (Tohoku paused while its site is down) |
+| supply_demand_actuals (Tohoku, Chugoku, Shikoku) | `raw/supply_demand_actuals/<company>/year=<year>/` | `supply_demand_actuals_<company>` | `supply_demand_actuals_<company>` | `supply_demand_actuals_daily` (one table) | `supply-demand-pipeline.yml` (Tohoku paused while its site is down) |
+| power_usage (7 areas) | `raw/power_usage/<area>/target_date=<date>/` | `power_usage_<area>_daily_summary`, `_hourly`, `_interval5` | same three names | `power_usage_daily` (one table) | `power-usage-pipeline.yml` (Okinawa by hand) |
+| HJKS outages | `raw/hjks/outages/` | `hjks_outages` | `hjks_outages` | `hjks_outage_daily` | `hjks-pipeline.yml` |
+| HJKS units | `raw/hjks/units/` | `hjks_units` | `hjks_units` | none (read for `hjks_outage_daily`) | `hjks-pipeline.yml` |
+| JMA forecast, JSON | `raw/jma/forecast/office=<office>/` | `jma_forecast` | `jma_forecast_daily`, `_pop`, `_temp`, `jma_area_mapping` | `jma_forecast_latest_daily` | raw: Cloudflare Worker, `jma-forecast.yml`; bronze to gold: `jma-pipeline.yml` |
+| JMA forecast, XML | `raw/jma/forecast_xml/office=<office>/<file>` (no `ingested_at`) | same table as JSON | same tables as JSON | same table as JSON | raw: `jma-xml.yml`; bronze to gold: `jma-pipeline.yml` |
 
 `silver.jma_area_mapping` has no source file: it is built from the office list in the code. `run-jepx-raw-pipeline` is a manual-only older path that overwrites a fixed key, `raw/jepx/spot_summary/spot_summary_<FY>.csv`.
 
@@ -161,7 +161,7 @@ A layer may start only when its entry criteria hold, and it is done only when it
 | Bronze | The ingestion log lists a snapshot that is not processed yet (or, for sources that reuse a key, the target date is not in bronze yet). The schema CSV is provisioned | Every column of the schema CSV is written (all strings) and the five audit fields (`source_data`, `status`, `ingestion_time`, `ingestion_date`, `execution_id`) are set. Rows are appended (only new or changed rows where the source is revised later). The snapshot is marked processed. A parse error fails the step; only "nothing unprocessed" is `SKIPPED` |
 | Silver | Bronze holds rows for the target window | One row per business key (`ensure_unique_keys()` rejects duplicates). Rows that fail validation are not written and are counted in the log. The window is replaced in one commit, with the audit fields stamped (`status = loaded`) |
 | Gold | The silver tables it joins are current for the window | The frames are key-checked before any table is written. The window is replaced. `check-jepx-gold` verifies the result and fails the run when it does not hold |
-| Run | A run has one `execution_id` | Every step's result is in `metadata.pipeline_run_log`, including failed ones. A failed step makes the command exit with 1. The catalog is backed up after a successful command that took `--catalog` |
+| Run | A run has one `execution_id` | Every step's result is in `metadata.pipeline_run_log`, including failed ones. A failed step makes the command exit with 1. A SQLite catalog is backed up after a command that took it as `--catalog`; Basin needs no backup |
 
 ## Partitioning / Granularity View
 

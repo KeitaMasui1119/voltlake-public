@@ -131,10 +131,10 @@ appearing in `src/`. A source keyed by date, or not CSV, is not covered. Design:
 - `src/setup/`: infra provisioning (bucket creation, `manage_iceberg.py` admin CLI --
 	`build_parser()` / `handle_namespace()` / `handle_table()` are split out and
 	independently testable; see `tests/setup/`)
-- `src/dbt/jepx_power/`: dbt project with no models yet. Gold went the same
-	Python/DuckDB/PyIceberg route as silver, so dbt is unused today, but it is
-	planned -- which is why `dbt-core` and `dbt-duckdb` stay in `pyproject.toml`
-	despite importing nowhere. SQLFluff comes in with the first models
+- `src/dbt/voltlake/`: dbt project that builds the gold tables other than JEPX's,
+	in a throwaway DuckDB file; `orchestration/pl_gold.py` publishes them to Iceberg
+	only when every data test passed ([design](design/gold-dbt.md)). `nox -s lint`
+	runs SQLFluff over its models
 - `src/analysis/`: read-only analyses of the gold tables, outside the pipeline. JEPX price analysis: [`docs/analysis/jepx/`](analysis/jepx/README.md)
 - `notebooks/`: ad-hoc analysis notebooks (not part of the production path). Start a new one by copying `notebooks/_template.ipynb` (read-only Gold query, source line, parameters cell); the `nbstripout` pre-commit hook removes cell outputs on commit
 - `tests/`: pytest tests mirroring `src/`'s package layout (`pipeline/`,

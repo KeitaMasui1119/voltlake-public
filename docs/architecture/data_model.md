@@ -9,7 +9,7 @@ Define namespace, primary keys, and partition design for all tables across layer
 - Applies to Bronze and Silver layers.
 - The schema CSVs in `configuration/iceberg/schema/` are the source of truth for columns and types; bronze columns are all strings.
 - Excludes Raw layer (file-based storage).
-- Excludes Gold layer (JEPX only; see `docs/design/jepx-gold.md`).
+- Excludes Gold layer (JEPX: `docs/design/jepx-gold.md`; the others: `docs/design/gold-dbt.md`).
 
 ---
 

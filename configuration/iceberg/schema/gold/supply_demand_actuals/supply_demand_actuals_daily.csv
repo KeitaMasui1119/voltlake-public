@@ -1,0 +1,10 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,target_date,date,TRUE,TRUE,Target date (JST),,対象日,
+2,area_name,string,TRUE,TRUE,"Area name (tohoku, chugoku, shikoku)",,エリア名,
+3,demand_mwh,double,FALSE,FALSE,Demand over the hours present (MWh); a partial sum when hour_count is under 24,,需要電力量(MWh),
+4,peak_demand_mw,double,FALSE,FALSE,Highest hourly demand (average MW over the hour),,最大需要(MW),
+5,peak_hour,int,FALSE,FALSE,Start hour (0-23) of the highest hourly demand; the earliest on a tie,,最大需要の時刻,
+6,min_demand_mw,double,FALSE,FALSE,Lowest hourly demand (average MW over the hour),,最小需要(MW),
+7,min_hour,int,FALSE,FALSE,Start hour (0-23) of the lowest hourly demand; the earliest on a tie,,最小需要の時刻,
+8,supply_capacity_at_peak_mw,double,FALSE,FALSE,Supply capacity in the peak hour (MW); only Shikoku publishes it,,最大需要時の供給力(MW),
+9,hour_count,int,FALSE,TRUE,Hours with an actual value for this date and area; 24 when complete,,実在時間数,

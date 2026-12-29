@@ -1,0 +1,11 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,target_date,date,TRUE,TRUE,Target date (JST),,対象日,
+2,power_plant_code,string,TRUE,TRUE,Power plant code; several units can share one,,発電所コード,
+3,unit_name,string,TRUE,TRUE,Unit name,,ユニット名,
+4,power_plant_name,string,FALSE,FALSE,Power plant name on that day,,発電所名,
+5,area_name,string,FALSE,FALSE,Area name (ten areas) on that day,,エリア名,
+6,fuel_type,string,FALSE,TRUE,"Fuel (thermal_gas, thermal_coal, thermal_oil, nuclear, hydro, other; unknown when the source leaves it blank). Hydro includes pumped storage",,発電方式・燃種,
+7,generation_mwh,double,FALSE,FALSE,Generation over the slots with a value (MWh); null when none has,,発電電力量(MWh),
+8,max_output_mw,double,FALSE,FALSE,Highest half-hour average output (MW),,最大出力(MW),
+9,operating_slot_count,int,FALSE,TRUE,Half-hour slots with output above zero,,発電したコマ数,
+10,slot_count,int,FALSE,TRUE,Half-hour slots with a value; 48 when complete,,値のあるコマ数,
