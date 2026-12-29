@@ -545,6 +545,9 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
       **色は順位ではなく実体に従う**（`assign_series_slots`）。年度を1つ外しても
       残りの線の色が変わらない。実装当初は選択順で色を割り当てており、
       アンチパターンを踏んでいたのを修正した。
+- [x] ダッシュボードに、JEPX 以外の gold のページを足す(2026-12-30)
+      「需給と停止」: 価格と需給 / 停止出力 / 電源構成 / 需要予想の誤差 の 4 タブ。
+      設計: `docs/design/dashboard-power-system.md`。
 - [x] `gold_jepx_monthly` / `gold_jepx_price_events` を実装する → #150
       完了。`gold.jepx_spot_price_monthly`(月 × エリア。Silver から直接集計、前年同月比は保存しない)と
       `gold.jepx_spot_price_events`(連続したスパイク / 下限張り付きのコマの塊。受渡日で区切る)。
