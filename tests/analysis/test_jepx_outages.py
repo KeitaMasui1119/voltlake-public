@@ -223,6 +223,32 @@ def test_event_response_interval_covers_events_that_disagree() -> None:
     assert row["high"].item() == pytest.approx(4.0)
 
 
+def test_event_response_interval_includes_the_spread_of_the_quiet_days() -> None:
+    """Every event is alike, but the quiet weeks they are compared with are not."""
+    # Arrange: from a Monday, ten quiet weeks at +3 or -3, then ten event weeks.
+    monday = date(2025, 1, 6)
+    days = [monday + timedelta(days=i) for i in range(140)]
+    changes = pl.DataFrame(
+        {
+            "area_name": ["tokyo"] * 140,
+            "day": days,
+            "change": [
+                (3.0 if i // 7 % 2 else -3.0) if i < 70 else 1.0 for i in range(140)
+            ],
+        }
+    )
+    events = pl.DataFrame({"area_name": ["tokyo"] * 9, "day": days[73:136:7]})
+    quiet = pl.DataFrame({"area_name": ["tokyo"] * 70, "day": days[:70]})
+
+    # Act
+    row = event_response(changes, events, quiet).filter(pl.col("offset") == 0)
+
+    # Assert
+    assert row["effect"].item() == pytest.approx(1.0)
+    assert row["low"].item() < 0.0
+    assert row["high"].item() > 2.0
+
+
 def _scored_rows(days: int) -> pl.DataFrame:
     """Rows whose price above the level follows the outage and nothing else."""
     return pl.DataFrame(

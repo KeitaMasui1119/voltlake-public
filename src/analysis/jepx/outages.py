@@ -166,33 +166,70 @@ def _week_interval(rows: pl.DataFrame, value: str) -> tuple[float, float]:
     return float(low), float(high)
 
 
+type WeeklySums = tuple[np.ndarray, np.ndarray]
+
+
+def _weekly_changes(
+    rows: pl.DataFrame, weeks: list[date], areas: list[str]
+) -> WeeklySums:
+    """The sum and the count of ``change``, each shaped (weeks, areas)."""
+    totals = np.zeros((len(weeks), len(areas)))
+    counts = np.zeros_like(totals)
+    week = pl.col("day").dt.truncate("1w").alias("week")
+    sums = rows.group_by(week, "area_name").agg(
+        pl.col("change").sum().alias("total"), pl.len().alias("n")
+    )
+    for row in sums.iter_rows(named=True):
+        cell = weeks.index(row["week"]), areas.index(row["area_name"])
+        totals[cell], counts[cell] = row["total"], row["n"]
+    return totals, counts
+
+
+def _effects(picks: np.ndarray, events: WeeklySums, usual: WeeklySums) -> np.ndarray:
+    """The mean change over the usual one, for each row of ``picks``.
+
+    A row says how often each week is taken. It gives NaN when it takes no
+    event, or no quiet day of an area whose events it takes.
+    """
+    total, count = picks @ events[0], picks @ events[1]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        usual_change = (picks @ usual[0]) / (picks @ usual[1])
+        excess = total - np.where(count > 0, count * usual_change, 0.0)
+        return excess.sum(axis=1) / count.sum(axis=1)
+
+
 def event_response(
     changes: pl.DataFrame, events: pl.DataFrame, quiet: pl.DataFrame
 ) -> pl.DataFrame:
-    """The week-ago change around the events, over that of the area's quiet days."""
-    usual = (
-        changes.join(quiet, on=["area_name", "day"], how="semi")
-        .group_by("area_name")
-        .agg(pl.col("change").mean().alias("usual"))
+    """The week-ago change around the events, over that of the area's quiet days.
+
+    The 95% interval draws whole weeks again, and with them both the events and
+    the quiet days, so it holds the spread of the comparison as well.
+    """
+    quiet_changes = changes.join(quiet, on=["area_name", "day"], how="semi")
+    areas = quiet_changes["area_name"].unique().sort().to_list()
+    weeks = changes["day"].dt.truncate("1w").unique().sort().to_list()
+    usual = _weekly_changes(quiet_changes, weeks, areas)
+    draws = np.random.default_rng(0).multinomial(
+        len(weeks), np.full(len(weeks), 1 / len(weeks)), BOOTSTRAP_DRAWS
     )
+    once = np.ones((1, len(weeks)))
     rows = []
     for offset in EVENT_DAYS:
-        shifted = changes.select(
-            "area_name", pl.col("day") - timedelta(days=offset), "change"
+        priced = (
+            events.filter(pl.col("area_name").is_in(areas))
+            .select("area_name", pl.col("day") + timedelta(days=offset))
+            .join(changes, on=["area_name", "day"], how="inner")
         )
-        excess = (
-            events.join(shifted, on=["area_name", "day"], how="inner")
-            .join(usual, on="area_name", how="inner")
-            .with_columns((pl.col("change") - pl.col("usual")).alias("excess"))
-        )
-        low, high = _week_interval(excess, "excess")
+        sums = _weekly_changes(priced, weeks, areas)
+        low, high = np.nanquantile(_effects(draws, sums, usual), [0.025, 0.975])
         rows.append(
             {
                 "offset": offset,
-                "effect": excess["excess"].mean(),
-                "low": low,
-                "high": high,
-                "n": excess.height,
+                "effect": float(_effects(once, sums, usual)[0]),
+                "low": float(low),
+                "high": float(high),
+                "n": priced.height,
             }
         )
     return pl.DataFrame(rows)
