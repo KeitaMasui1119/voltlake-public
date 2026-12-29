@@ -96,6 +96,20 @@ SMALLEST_SILVER: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] = {
             }
         ]
     },
+    "jma_forecast": {
+        "jma_forecast_daily": [
+            {
+                "area_name": "tokyo",
+                "forecast_date": LAST_DAY,
+                "source_kind": "short",
+                "weather_code": "100",
+                "report_datetime": datetime.combine(LAST_DAY, time(5), tzinfo=JST),
+            }
+        ],
+        "jma_forecast_temp": [],
+        "jma_forecast_pop": [],
+        "jma_area_mapping": [{"area_name": "tokyo", "city_name": "東京"}],
+    },
 }
 
 # What a required column that no model reads is filled with, by Iceberg type.

@@ -1,0 +1,11 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,target_date,date,TRUE,TRUE,Forecast target date (JST); up to seven days ahead,,予報の対象日,
+2,area_name,string,TRUE,TRUE,Power area (ten areas),,エリア名,
+3,city_name,string,FALSE,TRUE,Representative city the forecast is for,,代表都市,
+4,weather_code,string,FALSE,TRUE,JMA weather code,,天気コード,
+5,weather_text,string,FALSE,FALSE,Weather text; null while only the weekly forecast covers the day,,天気の文,
+6,temp_min_c,double,FALSE,FALSE,Minimum temperature (C); last given the day before,,最低気温(℃),
+7,temp_max_c,double,FALSE,FALSE,Maximum temperature (C),,最高気温(℃),
+8,pop_pct,int,FALSE,FALSE,"Probability of precipitation (%): highest of the day's six-hour periods, or the weekly forecast's daily value before those are given",,降水確率(%),
+9,source_kind,string,FALSE,TRUE,Forecast the weather code is from: short (3-day) or weekly (7-day),,予報の種類,
+10,report_datetime,timestamptz,FALSE,TRUE,Issuance time of the newest forecast for the day,,発表時刻,
