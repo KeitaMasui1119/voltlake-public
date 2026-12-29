@@ -17,7 +17,13 @@ import duckdb
 import polars as pl
 import pytest
 
-from common.dbt_project import DbtWorkspace, dataset_marts, failed_results, run_dbt
+from common.dbt_project import (
+    DbtWorkspace,
+    dataset_marts,
+    failed_results,
+    run_dbt,
+    warned_results,
+)
 from common.duckdb_utils import create_duckdb_connection
 from common.gold_publish import check_columns, gold_schema_path, key_columns
 from common.iceberg.schema import build_table_schema
@@ -35,7 +41,9 @@ class GoldBuild:
 
     def __init__(self, workspace: DbtWorkspace, dataset: str, exit_code: int) -> None:
         self.exit_code = exit_code
-        self.failures = failed_results(workspace.read_artifact("run_results"))
+        run_results = workspace.read_artifact("run_results")
+        self.failures = failed_results(run_results)
+        self.warnings = warned_results(run_results)
         self.marts: dict[str, pl.DataFrame] = {}
         if exit_code == 0:
             for mart in dataset_marts(workspace.read_artifact("manifest"), dataset):

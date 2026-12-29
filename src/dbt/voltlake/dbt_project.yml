@@ -23,6 +23,10 @@ vars:
 
 models:
   voltlake:
+    staging:
+      # Shared by marts; built in the throwaway file only, never published.
+      +materialized: view
+      +schema: staging
     marts:
       # One folder per dataset: `run-gold-orchestrator --dataset <folder>`.
       +materialized: table

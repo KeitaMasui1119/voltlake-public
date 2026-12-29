@@ -247,7 +247,7 @@ jobs:
           AWS_REGION: auto
         run: |
           uv run --locked python src/main.py run-gold-orchestrator \
-            --dataset occto_area_demand --catalog "$VOLTLAKE_CATALOG"
+            --dataset occto_area_demand area_supply_demand --catalog "$VOLTLAKE_CATALOG"
       - name: Back up the catalog DB
         # Also after a failed step: a command may have written some days before
         # it failed, and the backup must not fall behind storage.
