@@ -1,6 +1,6 @@
 # JEPX 以外の Gold を dbt で作る
 
-Status: ready-for-review
+Status: approved
 
 関連: `docs/design/basin-catalog-poc.md`(12/25 の dbt の決定)、`docs/design/jepx-gold.md`、`docs/design/basin-catalog-migration.md`。
 
@@ -301,5 +301,11 @@ HJKS の停止情報を、日ごとに「どれだけの出力が止まってい
 ### 第8回 (2026-12-30) — Codex: approved / Status: approved
 対象: `gold.area_market_daily`
 ゲート: 全成功 (2018 passed)
+
+指摘なし。
+
+### 第9回 (2026-12-30) — Codex: approved / Status: approved
+対象: `gold.hjks_outage_daily` の修正(運転終了日で停止を終わらせる)と、本番の初回構築の記録
+ゲート: 全成功 (2019 passed)
 
 指摘なし。
