@@ -87,12 +87,12 @@ Silver is the typed, deduplicated layer that analysis reads.
 
 ### Definition - Gold Layer
 
-Gold holds aggregates and pre-joined tables built from silver for a specific use. Only JEPX has one today.
+Gold holds aggregates and pre-joined tables built from silver for a specific use. JEPX's are built in Python; the others by the dbt project `src/dbt/voltlake` (`docs/design/gold-dbt.md`).
 
 ### Responsibilities - Gold Layer
 
 - Aggregate and join silver into reporting-ready tables.
-- Verify the result (`check-jepx-gold`).
+- Verify the result: `check-jepx-gold` after the write for JEPX, dbt data tests before the write for the others.
 
 ### Not Responsible For - Gold Layer
 
@@ -106,7 +106,7 @@ Raw paths are prefixes in the storage bucket. `<...>` marks a part that varies, 
 |---|---|---|---|---|---|
 | JEPX spot price | `raw/jepx/spot_price/year=<FY>/` | `jepx_spot_price` | `jepx_spot_price_base`, `_block`, `_area` | `jepx_spot_price_daily`, `_period_profile`, `_monthly`, `_events`, `_area_spread` | `jepx-pipeline.yml` |
 | OCCTO unit generation | `raw/occto/unit_generation/target_date=<date>/` | `occto_unit_generation_actuals` | `occto_unit_generation_actuals` | none | `occto-pipeline.yml` |
-| OCCTO area demand | `raw/occto/area_demand_actuals/target_range=<from>_<to>/` | `occto_area_demand_actuals` | `occto_area_demand_actuals` | none | `supply-demand-pipeline.yml` |
+| OCCTO area demand | `raw/occto/area_demand_actuals/target_range=<from>_<to>/` | `occto_area_demand_actuals` | `occto_area_demand_actuals` | `occto_area_demand_daily` | `supply-demand-pipeline.yml` |
 | area_supply_demand (8 areas) | `raw/area_supply_demand/<area>/month=<month>/` | `area_supply_demand_<area>` | `area_supply_demand_<area>` | none | `supply-demand-pipeline.yml` (Tohoku paused while its site is down) |
 | supply_demand_actuals (Tohoku, Chugoku, Shikoku) | `raw/supply_demand_actuals/<company>/year=<year>/` | `supply_demand_actuals_<company>` | `supply_demand_actuals_<company>` | none | `supply-demand-pipeline.yml` (Tohoku paused while its site is down) |
 | power_usage (7 areas) | `raw/power_usage/<area>/target_date=<date>/` | `power_usage_<area>_daily_summary`, `_hourly`, `_interval5` | same three names | none | `power-usage-pipeline.yml` (Okinawa by hand) |

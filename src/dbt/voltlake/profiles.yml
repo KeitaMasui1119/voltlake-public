@@ -1,18 +1,19 @@
-jepx_power:
+voltlake:
+  target: build
   outputs:
-    dev:
+    build:
       type: duckdb
-      # Relative to the project directory: run dbt from there, because dbt-duckdb
-      # resolves the path against the working directory.
-      path: jepx_power.duckdb
-      threads: 2
+      # The throwaway file orchestration/pl_gold.py creates for one run.
+      path: "{{ env_var('VOLTLAKE_DBT_DB') }}"
+      threads: 4
       extensions:
         - httpfs
         - iceberg
-      # Endpoint and TLS come from AWS_ENDPOINT_URL, split the same way as
-      # common/duckdb_utils.py's _split_endpoint(): DuckDB wants host:port
-      # without a scheme, plus a separate TLS flag.
+      # The same settings as common/duckdb_utils.py's create_duckdb_connection():
+      # the silver views scan object storage from dbt's own connection. DuckDB
+      # wants host:port without a scheme, plus a separate TLS flag.
       settings:
+        TimeZone: UTC
         s3_endpoint: "{{ env_var('AWS_ENDPOINT_URL') | replace('https://', '') | replace('http://', '') }}"
         s3_use_ssl: "{{ env_var('AWS_ENDPOINT_URL').startswith('https://') }}"
         s3_url_style: path
@@ -20,5 +21,3 @@ jepx_power:
         s3_access_key_id: "{{ env_var('AWS_ACCESS_KEY_ID') }}"
         s3_secret_access_key: "{{ env_var('AWS_SECRET_ACCESS_KEY') }}"
         unsafe_enable_version_guessing: true
-
-  target: dev

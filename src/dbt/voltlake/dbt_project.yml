@@ -1,0 +1,29 @@
+# Builds the gold tables other than JEPX's (docs/design/gold-dbt.md).
+#
+# dbt never writes to Iceberg here. orchestration/pl_gold.py mounts the silver
+# tables as views in a throwaway DuckDB file, runs `dbt build` on that file, and
+# publishes the marts to the catalog only when every model and test passed.
+name: "voltlake"
+version: "1.0.0"
+profile: "voltlake"
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+
+clean-targets: ["target", "dbt_packages"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+vars:
+  # Today in JST, passed by the orchestrator. A model or test that needs "now"
+  # reads this, so a build is a function of its inputs.
+  as_of_date: "1970-01-01"
+
+models:
+  voltlake:
+    marts:
+      # One folder per dataset: `run-gold-orchestrator --dataset <folder>`.
+      +materialized: table
+      +schema: gold

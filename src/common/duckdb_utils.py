@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -67,8 +68,13 @@ def _read_s3_env() -> tuple[str, str, str]:
     return endpoint_url, access_key, secret_key
 
 
-def create_duckdb_connection(*, configure_s3: bool = True) -> duckdb.DuckDBPyConnection:
-    """Open a DuckDB connection prepared for reading a bronze Iceberg table.
+def create_duckdb_connection(
+    *, configure_s3: bool = True, database: str | Path = ":memory:"
+) -> duckdb.DuckDBPyConnection:
+    """Open a DuckDB connection prepared for reading an Iceberg table.
+
+    ``database`` is a DuckDB file to open instead of an in-memory database (the
+    gold build hands one to dbt; see orchestration/pl_gold.py).
 
     ``icu`` is statically linked into DuckDB and auto-loads, so no extension
     install is needed for ``AT TIME ZONE``. Pass ``configure_s3=False`` to
@@ -90,7 +96,7 @@ def create_duckdb_connection(*, configure_s3: bool = True) -> duckdb.DuckDBPyCon
     # missing variable would otherwise surface as a network error offline.
     s3_env = _read_s3_env() if configure_s3 else None
 
-    conn = duckdb.connect()
+    conn = duckdb.connect(str(database))
     conn.execute("SET GLOBAL TimeZone = 'UTC';")
     if s3_env is None:
         return conn
