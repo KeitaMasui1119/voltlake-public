@@ -1,0 +1,8 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,target_date,date,TRUE,TRUE,Target date (JST),,対象日,
+2,area_name,string,TRUE,TRUE,Area name (ten areas),,エリア名,
+3,fuel_type,string,TRUE,TRUE,"Fuel (thermal_gas, thermal_coal, thermal_oil, nuclear, hydro, other; unknown when the source leaves it blank). Hydro includes pumped storage",,発電方式・燃種,
+4,generation_mwh,double,FALSE,FALSE,Generation of the published units (MWh),,発電電力量(MWh),
+5,unit_count,int,FALSE,TRUE,"Units published for this day, area and fuel",,ユニット数,
+6,operating_unit_count,int,FALSE,TRUE,Units with output in at least one slot,,発電したユニット数,
+7,missing_slot_count,int,FALSE,TRUE,Unit slots without a value; 0 when complete,,欠けたコマ数,

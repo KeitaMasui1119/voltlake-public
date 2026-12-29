@@ -1,0 +1,7 @@
+fuel_type_ja,fuel_type
+火力（ガス）,thermal_gas
+火力（石炭）,thermal_coal
+火力（石油）,thermal_oil
+原子力,nuclear
+水力,hydro
+その他,other
