@@ -27,14 +27,23 @@ with listed_units as (
     where is_latest_version
 ),
 
--- By plant code and unit name: OCCTO changes plant names over time.
+-- The units that are not listed under any plant name. By plant code and unit
+-- name, since a plant's name changes over time in both sources.
 last_reported as (
     select
-        power_plant_code as plant_code,
-        unit_name,
-        max(target_date) as last_reported_date
-    from {{ source('silver', 'occto_unit_generation_actuals') }}
-    group by power_plant_code, unit_name
+        reports.power_plant_code as plant_code,
+        reports.unit_name,
+        max(reports.target_date) as last_reported_date
+    from {{ source('silver', 'occto_unit_generation_actuals') }} as reports
+    where
+        not exists (
+            select 1
+            from listed_units
+            where
+                listed_units.plant_code = reports.power_plant_code
+                and listed_units.unit_name = reports.unit_name
+        )
+    group by reports.power_plant_code, reports.unit_name
 ),
 
 outages as (
@@ -67,8 +76,7 @@ outages as (
             and outages.unit_name = listed_units.unit_name
     left join last_reported
         on
-            listed_units.plant_code is null
-            and outages.plant_code = last_reported.plant_code
+            outages.plant_code = last_reported.plant_code
             and outages.unit_name = last_reported.unit_name
     where
         outages.is_in_latest_snapshot

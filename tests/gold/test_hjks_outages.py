@@ -115,6 +115,10 @@ def built(build_gold: BuildGold) -> GoldBuild:
                 # reported them for a while; the second stop is later than that.
                 _outage("8号", _jst(2026, 3, 1), None, area="kyushu"),
                 _outage("8号", _jst(2026, 4, 1), None, area="kyushu", row_hash="b"),
+                # Listed under the plant's new name: still there, so not dated by
+                # OCCTO, and left out as long as the names differ.
+                _outage("2号", _jst(2026, 8, 1), None, area="tohoku")
+                | {"plant_name": "発電所（旧名称）"},
                 # Listed as well as reported: OCCTO's last day does not matter.
                 _outage("4号", _jst(2026, 1, 1), None, area="kansai", fuel="原子力"),
                 # Placeholder dates, and planned work past the last day.
@@ -130,6 +134,7 @@ def built(build_gold: BuildGold) -> GoldBuild:
             "occto_unit_generation_actuals": [
                 *_reported("8号", date(2026, 3, 30)),
                 *_reported("4号", date(2026, 2, 1)),
+                *_reported("2号", date(2026, 12, 28)),
             ],
         },
     )
@@ -211,6 +216,12 @@ def test_an_open_outage_of_an_unlisted_unit_ends_on_its_last_day_at_occto(
     assert set(days["outage_mw"]) == {1000.0}
     assert set(days["full_day_outage_mw"]) == {1000.0}
     assert set(days["unit_count"]) == {1}
+
+
+def test_a_unit_listed_under_another_plant_name_is_not_taken_for_a_retired_one(
+    built: GoldBuild,
+) -> None:
+    assert built.marts[MART].filter(area_name="tohoku").is_empty()
 
 
 def test_placeholder_dates_are_left_out_and_later_work_is_cut_at_a_year_ahead(
