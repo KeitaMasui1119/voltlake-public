@@ -8,7 +8,7 @@ name: Basin PoC
 # Deliberately not in the dlh-dev-catalog concurrency group and with no
 # restore-catalog / backup-catalog: a REST catalog has no local DB, and running
 # beside the scheduled pipelines shows the two do not interfere. It gets only
-# the BASIN_POC_* secrets, never DEV_R2_*, so it holds no credential that can
+# the BASIN_POC_* secrets, never R2_PRD_*, so it holds no credential that can
 # write the production bucket.
 
 on:

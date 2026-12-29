@@ -111,7 +111,7 @@ ZIP に目的の日が無ければ失敗する。
 - **所要時間**: 6 社で 9〜30 分(2026-12-19〜12-27 の定期実行)。ジョブの制限は 60 分
 - **排他 / 同時実行**: `concurrency` の group `dlh-dev-catalog` を、カタログを復元して書き戻す全ワークフローで共有している。JEPX(13:20 / 21:20 JST)と OCCTO(16:40 JST)から時刻を離してある
 - **手動実行の前に**: 09:40 JST からこの実行が終わるまでは、カタログを書くコマンドを手で実行しない。10:10 は cron の時刻にすぎないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる。カタログを書くなら、先に `restore-catalog --force` を実行する
-- **シークレット / 期限**: `DEV_R2_*`(`.env` の `AWS_*` と同じトークン、期限 2027-10-29)。ワークフロー末尾のステップが、期限の 2 週間前から run を失敗させて知らせる
+- **シークレット / 期限**: `R2_PRD_*`(GitHub の `production` environment。期限はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON`、`docs/secrets.md`)。ワークフロー末尾のステップが、期限の 2 週間前から run を失敗させて知らせる
 - **確認方法**: `gh run list --workflow power-usage-pipeline.yml` で直近の run を見る。会社ごとの結果は、実行ログの `::group::<area>` ごとに分かれる
 
 ワークフローのステップ: R2 secrets の確認 → 対象日と会社の決定(入力は検証してからコマンドに渡す)→ `restore-catalog` → 会社ごとに `run-power-usage-orchestrator` → `backup-catalog`(失敗しても実行する)→ トークン期限の確認。

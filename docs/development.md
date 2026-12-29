@@ -40,7 +40,11 @@ passes. Commands for running the pipeline are in [`commands.md`](commands.md).
 	baked in, and fails with `pre-commit not found` once that path stops
 	existing.
 
-4. Copy `.env.example` to `.env` and fill in the S3-compatible credentials and endpoint:
+4. Supply the S3-compatible credentials and endpoint. The preferred way keeps
+	them in Bitwarden Secrets Manager and runs commands through
+	`tools/secrets/bws-run.sh` (`docs/secrets.md`); the fallback is to copy
+	`.env.example` to `.env` and fill it in. Either way, locally these are the
+	read-only token:
 
 	- `AWS_ACCESS_KEY_ID`
 	- `AWS_SECRET_ACCESS_KEY`

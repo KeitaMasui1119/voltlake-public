@@ -380,9 +380,9 @@ The command exits non-zero if any office failed, after saving the others.
 `.github/workflows/jma-forecast.yml` runs it against the dev bucket, dispatched by a Cloudflare Worker every ten minutes
 for the hour after each issuance (JMA issues at 05:00 / 11:00 / 17:00 JST; `infra/cloudflare/jma-dispatch/`, issue #178)
 and backed up by a sparse `schedule` at :10 and :40 of each issuance hour (GitHub drops many scheduled runs, issue #173), using the
-`DEV_R2_ENDPOINT_URL` / `DEV_R2_ACCESS_KEY_ID` / `DEV_R2_SECRET_ACCESS_KEY`
-repository secrets: a token scoped to `jp-power-grid-dev` only, the same one
-as `.env`'s `AWS_*`. Raw objects are
+`R2_PRD_ENDPOINT_URL` / `R2_PRD_ACCESS_KEY_ID` / `R2_PRD_SECRET_ACCESS_KEY`
+secrets of the `production` GitHub Environment: a token scoped to
+`jp-power-grid-dev` only (`docs/secrets.md`). Raw objects are
 `raw/jma/forecast/office=<code>/ingested_at=<ts>/forecast.json`.
 
 Bronze flattens each snapshot into one row per value -- block, series, area,

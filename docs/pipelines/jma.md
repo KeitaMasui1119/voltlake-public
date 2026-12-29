@@ -98,7 +98,7 @@ orchestrator の `run-jma-orchestrator` は、source to raw(JSON)から bronze t
 - **スケジュール**: 発表は 05:00 / 11:00 / 17:00 JST。cron は UTC で、20 時(前日)、02 時、08 時の枠
 - **排他 / 同時実行**: source to raw のワークフローは、それぞれ専用の `concurrency` group(`jma-forecast`、`jma-xml`)を使い、カタログに触れない。`jma-pipeline.yml` は、カタログを書く他のワークフローと同じ group `dlh-dev-catalog` を共有する。`jma-forecast.yml` の group は共有しない(Worker の dispatch が続くと、待機中の run が置き換えられてしまうため)
 - **手動実行の前に**: `gh run list --status in_progress` と `--status queued` で、カタログを書く run が動いていないことを確かめる。19:20 JST の 30 分前から、その日の `jma-pipeline.yml` が終わるまでは、手でカタログを書かない。カタログを書くなら、先に `restore-catalog --force` を実行する
-- **シークレット / 期限**: `DEV_R2_*`(`.env` の `AWS_*` と同じトークン、期限 2027-10-29)。Worker が GitHub を呼ぶトークン(1 年期限の fine-grained token)は Worker の secret にだけある。**この期限の日付は `infra/cloudflare/jma-dispatch/README.md` に未記入**。切れると Worker の呼び出しが 401 で失敗するが、`schedule` の予備が収集を続ける
+- **シークレット / 期限**: `R2_PRD_*`(GitHub の `production` environment。期限はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON`、`docs/secrets.md`)。Worker が GitHub を呼ぶトークン(1 年期限の fine-grained token)は Worker の secret にだけある。**この期限の日付は `infra/cloudflare/jma-dispatch/README.md` に未記入**。切れると Worker の呼び出しが 401 で失敗するが、`schedule` の予備が収集を続ける
 - **Worker の変更**: `infra/cloudflare/jma-dispatch/` の変更(`.md` を除く)が main に入ると、`deploy-worker.yml` がテストしてからデプロイする。Worker の secret の登録(`wrangler secret put`)だけは手作業
 - **確認方法**: `gh run list --workflow jma-forecast.yml`、`--workflow jma-xml.yml`、`--workflow jma-pipeline.yml` で直近の run を見る。Worker の失敗は、Cloudflare のログに出る。silver に入った発表は、`silver.jma_forecast_daily` を `report_datetime` で集計すると分かる
 

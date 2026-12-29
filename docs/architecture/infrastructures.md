@@ -59,15 +59,16 @@ retention (see "Retention on prd").
 `.github/workflows/jma-forecast.yml` writes raw JMA forecast snapshots to
 `jp-power-grid-dev` three times a day (05:10 / 11:10 / 17:10 JST, each with a spare run at :40
 because GitHub drops a scheduled run under load). It uses the
-`DEV_R2_ENDPOINT_URL`, `DEV_R2_ACCESS_KEY_ID` and `DEV_R2_SECRET_ACCESS_KEY`
-repository secrets: an R2 token with Object Read & Write on that one bucket.
-They are separate from the `R2_*` secrets, which belong to the verification
-bucket and cannot write to dev. They hold the same token as the developer's
-`.env` (`AWS_*`, expires 2027-10-29): one renewal covers both, and a leak from
-either place means reissuing it and updating `.env` and the secrets together.
-From 14 days before the expiry, the workflow's last step fails every run (the
-scrape has already saved by then), so GitHub's failure email is the reminder;
-renewing includes setting the new date in its `TOKEN_EXPIRES_ON` (issue #169).
+`R2_PRD_ENDPOINT_URL`, `R2_PRD_ACCESS_KEY_ID` and `R2_PRD_SECRET_ACCESS_KEY`
+secrets of the `production` GitHub Environment (main only): an R2 token with
+Object Read & Write on that one bucket. They are separate from the `R2_*`
+repository secrets, which belong to the verification bucket and cannot write
+to dev. Since 2026-12-28 this token is held only in GitHub: the developer's
+`.env` has a separate read-only token, so a local command cannot write to
+production (`docs/secrets.md`). From 14 days before the expiry (the repository
+variable `R2_PRD_TOKEN_EXPIRES_ON`), the workflow's last step fails every run
+(the scrape has already saved by then), so GitHub's failure email is the
+reminder (issue #169).
 
 An R2 token cannot be scoped below a bucket, so this one can read, overwrite
 and delete all of dev. That was accepted on 2026-11-01: once every pipeline

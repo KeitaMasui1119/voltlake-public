@@ -51,7 +51,7 @@ flowchart TB
 - **Silver の範囲**: オーケストレーターでは、取り込んだ範囲が既定。`--silver-from-date` / `--silver-to-date` で上書き、`--silver-all-dates` で全期間。全期間と範囲指定の併用、`--silver-to-date` だけの指定は使用エラー
 - **排他 / 同時実行**: ワークフローが無いので `concurrency` は無い。ただし、他のワークフローが `dlh-dev-catalog` のカタログを書くので、その時間帯は避ける
 - **手動実行の前に**: JEPX(13:20 / 21:20 JST)・OCCTO(16:40 JST)の前後 30 分と、power_usage(10:10 JST)の実行中を避ける。cron の時刻どおりには始まらないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる。カタログを書くので、先に `restore-catalog --force` を実行する
-- **シークレット / 期限**: `.env` の `AWS_*`(`DEV_R2_*` と同じトークン、期限 2027-10-29)
+- **シークレット / 期限**: 定期実行は `R2_PRD_*`(GitHub の `production` environment)。手元の `AWS_*` は読み取り専用で、本番には書けない(`docs/secrets.md`)
 - **確認方法**: `metadata.pipeline_run_log` に `supply_demand_actuals_<company>` のステップが残る。Silver の行数は、対象日 1 日あたり 24 行
 
 ## 5. 品質チェック

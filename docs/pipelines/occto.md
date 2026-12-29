@@ -84,7 +84,7 @@ flowchart TB
 - **対象日**: 既定は直近 7 日分。最後の日は「公開済みの最新の日」で、15:30 JST より前に手動で起動した場合は、前日ではなく前々日になる。取得済みの日は source to raw でスキップされるので、追加の負荷は 1 回あたり CSV 数件のダウンロードだけ
 - **排他 / 同時実行**: `concurrency` の group `dlh-dev-catalog` を、カタログを復元して書き戻す全ワークフローで共有している。JEPX(13:20 / 21:20 JST)と時刻をずらしてある
 - **手動実行の前に**: 16:40 JST の前後 30 分は OCCTO のコマンドを手で実行しない。`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる。カタログを書くなら、先に `restore-catalog --force` を実行する
-- **シークレット / 期限**: `DEV_R2_*`(`.env` の `AWS_*` と同じトークン、期限 2027-10-29)。ワークフロー末尾のステップが、期限の 2 週間前から run を失敗させて知らせる
+- **シークレット / 期限**: `R2_PRD_*`(GitHub の `production` environment。期限はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON`、`docs/secrets.md`)。ワークフロー末尾のステップが、期限の 2 週間前から run を失敗させて知らせる
 - **確認方法**: `gh run list --workflow occto-pipeline.yml` で直近の run を見る。取り込めた日付は、実行ログの `Target dates: <from> .. <to>` と、各ステップの結果で分かる
 
 ワークフローのステップ: R2 secrets の確認 → 対象日の決定 → `restore-catalog` → `run-occto-orchestrator --target-date <from> --to-date <to>` → `backup-catalog`(途中で失敗しても実行する)→ トークン期限の確認。

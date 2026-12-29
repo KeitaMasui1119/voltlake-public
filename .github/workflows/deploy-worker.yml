@@ -11,7 +11,8 @@ name: Deploy Worker
 # the patterns). This file is listed too, so a change to how it deploys is
 # tried at once. A manual run redeploys main as it is.
 #
-# Secrets (repository secrets, set once by hand; README "Automatic deploy"):
+# Secrets (in the `production-admin` GitHub Environment, docs/secrets.md;
+# README "Automatic deploy"). Each deploy waits for a reviewer's approval:
 #   CLOUDFLARE_API_TOKEN   an API token that can only edit Workers scripts
 #   CLOUDFLARE_ACCOUNT_ID  the account the Worker lives in
 # The Worker's own secrets (GITHUB_TOKEN, SLACK_WEBHOOK_URL) stay on Cloudflare
@@ -40,6 +41,10 @@ concurrency:
 jobs:
   deploy:
     name: Test and deploy the Cloudflare Worker
+    # The secrets live in the `production-admin` GitHub Environment
+    # (docs/secrets.md): runs from main only, and each run waits for a
+    # reviewer's approval before the job starts.
+    environment: production-admin
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -67,7 +72,7 @@ jobs:
           [ -n "$CLOUDFLARE_API_TOKEN" ] || missing+=(CLOUDFLARE_API_TOKEN)
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || missing+=(CLOUDFLARE_ACCOUNT_ID)
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::Repository secret(s) not set: ${missing[*]}. See infra/cloudflare/jma-dispatch/README.md, \"Automatic deploy\"."
+            echo "::error::Not set in the production-admin environment: ${missing[*]}. See docs/secrets.md and infra/cloudflare/jma-dispatch/README.md, \"Automatic deploy\"."
             exit 1
           fi
       - name: Deploy (wrangler deploy)

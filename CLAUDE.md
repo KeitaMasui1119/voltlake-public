@@ -114,7 +114,7 @@ AWS_SECRET_ACCESS_KEY
 AWS_REGION             # auto for R2; defaults to us-east-1, which R2 treats as auto
 ```
 
-These four decide which object storage every client talks to — boto3, DuckDB, PyIceberg and dbt all read them — so switching stores changes `.env`, not code. `.env.example` lists them.
+These four decide which object storage every client talks to — boto3, DuckDB, PyIceberg and dbt all read them — so switching stores changes `.env`, not code. `.env.example` lists them and every other variable the local tools read. Locally they come from Bitwarden Secrets Manager through `tools/secrets/bws-run.sh <command>` (plain `.env` with `uv run --env-file .env` stays as the fallback) and hold a read-only token; `docs/secrets.md` has the setup and every secret's place, permission and reissue steps.
 
 **Dev data lives on R2** (`jp-power-grid-dev`; `jp-power-grid-r2-poc` is the bucket the weekly R2 integration tests write to; it holds no pipeline data). What R2 does not do shapes the code: no S3 Object Lock and no bucket versioning (both 501 NotImplemented), so prd retention is planned as R2 Bucket Lock rules on the raw snapshot prefixes — and a bucket lock blocks overwrites as well as deletes, so **never rewrite a fixed key under a snapshot prefix** (manifests and the ingestion log are rewritten in place and must stay outside one).
 
@@ -132,7 +132,7 @@ These four decide which object storage every client talks to — boto3, DuckDB, 
 - **Before any manual run that writes the catalog, run `restore-catalog --force`** — every CI run advances storage and `latest.db`, and writing through a stale catalog would split it from storage.
 - **`latest.db` is written with `If-Match` on the ETag recorded at restore** (`<name>.db.latest-etag`), because the concurrency group cannot see a WSL run. A backup from a copy someone else's backup has overtaken fails with `CatalogBackupConflictError` instead of erasing their updates (the 2026-12-18 lost update); recover with `restore-catalog --force`, then `verify-catalog --repair`.
 - **A Worker change deploys when it reaches `main`** (`deploy-worker.yml`: only for changes under `infra/cloudflare/jma-dispatch/` other than `.md`, tests first, one deploy at a time). The Worker's own secrets stay on Cloudflare; `wrangler secret put` is still by hand.
-- **Token**: the `DEV_R2_*` secrets are the same token as `.env`'s `AWS_*` (expires 2027-10-29). A leak from either place means reissuing it and updating both, and `TOKEN_EXPIRES_ON` in `.github/actions/check-r2-token-expiry/action.yml` must be updated on renewal (issue #169).
+- **Secrets** (`docs/secrets.md` lists every one, where it lives and how to reissue it): the token that writes to production is `R2_PRD_*`, held only in the GitHub Environments `production` (scheduled pipelines; main only, no reviewers) and `production-admin` (`prd-admin.yml`, `basin-migrate.yml`, `deploy-worker.yml`, and a manual `iceberg-maintenance.yml` with `apply`; main only, each run waits for approval). A job that needs a production secret declares its environment (`tests/test_workflow_environments.py`). Its expiry is the repository variable `R2_PRD_TOKEN_EXPIRES_ON`; the check step fails runs from 14 days before it (issue #169). The local `.env` / Bitwarden holds a separate read-only token, so a local command cannot write to production.
 
 ### Where the dev loop runs
 
