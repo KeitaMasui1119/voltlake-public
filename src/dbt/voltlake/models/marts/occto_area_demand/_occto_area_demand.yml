@@ -1,0 +1,37 @@
+version: 2
+
+models:
+  - name: occto_area_demand_daily
+    description: Daily electricity demand of the ten areas (OCCTO area demand actuals).
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [target_date, area_name]
+    columns:
+      - name: target_date
+        data_tests:
+          - not_null
+          - recent_within:
+              arguments:
+                days: 5
+      - name: area_name
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [hokkaido, tohoku, tokyo, chubu, hokuriku, kansai, chugoku, shikoku, kyushu, okinawa]
+      - name: demand_mwh
+        data_tests:
+          - not_null
+      - name: peak_demand_mw
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 0
+                max_value: 100000
+      - name: hour_count
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 1
+                max_value: 24

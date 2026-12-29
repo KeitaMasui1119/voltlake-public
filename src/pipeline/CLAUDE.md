@@ -20,4 +20,4 @@ Bronze → Silver, all the same DuckDB-scan-then-PyIceberg-window-replace shape;
 
 ## Gold
 
-Silver → Gold aggregation, JEPX only: see `jepx/CLAUDE.md`.
+Silver → Gold in this folder is JEPX only: see `jepx/CLAUDE.md`. Every other dataset's gold is a dbt model under `src/dbt/voltlake/models/marts/<dataset>/`, run and published by `orchestration/pl_gold.py` (`docs/design/gold-dbt.md`).

@@ -31,6 +31,9 @@ nox.options.sessions = [
 
 PYTHON_PATHS = ("src/", "tests/", "tools/")
 
+# Its rules are in src/dbt/voltlake/.sqlfluff.
+DBT_MODELS_DIR = "src/dbt/voltlake/models"
+
 # The one non-Python piece: a Cloudflare Worker (issue #178). Plain JavaScript
 # with no dependencies at test time, so the session needs only `node`.
 WORKER_DIR = "infra/cloudflare/jma-dispatch"
@@ -53,8 +56,9 @@ AUDIT_IGNORE_UNTIL_FIXED: tuple[str, ...] = (
 
 @nox.session
 def lint(session: nox.Session) -> None:
-    """Ruff lint, including the S (bandit) security rules."""
+    """Ruff lint, including the S (bandit) security rules, and SQLFluff on dbt."""
     session.run("ruff", "check", *PYTHON_PATHS, external=True)
+    session.run("sqlfluff", "lint", DBT_MODELS_DIR, external=True)
 
 
 @nox.session(name="format_check")

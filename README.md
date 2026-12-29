@@ -14,14 +14,16 @@ and the scheduled collection runs on GitHub Actions and a Cloudflare Worker.
 Source → Raw     files exactly as downloaded, plus manifests and an ingestion log
        → Bronze  PyIceberg tables, every column a string, source shape kept, audit columns
        → Silver  DuckDB transforms into typed, deduplicated tables (window replace, not upsert)
-       → Gold    DuckDB aggregates (JEPX only: daily, intraday profile, area spread, monthly, events)
+       → Gold    aggregates for one use: JEPX in DuckDB from Python, the others in dbt
 ```
 
 - **Storage**: any S3-compatible store. Four `AWS_*` variables decide which one;
   dev is Cloudflare R2.
 - **Tables**: PyIceberg with a local SQLite catalog, backed up to the bucket
   after every command that writes it.
-- **Transforms**: Polars for bronze, DuckDB for silver and gold.
+- **Transforms**: Polars for bronze, DuckDB for silver and gold, with dbt on top
+  for the gold tables other than JEPX's: a table is published only when its data
+  tests passed.
 - **Entry point**: one CLI, `src/main.py`. Orchestrators (`src/orchestration/`)
   run a dataset from raw to silver or gold and record every step in a run log.
 - **Dashboard**: a Streamlit app over the JEPX gold tables (`src/dashboard/`).
@@ -39,8 +41,8 @@ Source → Raw     files exactly as downloaded, plus manifests and an ingestion 
 | HJKS outages and units | 発電情報公開システム (HJKS) | every outage version, the unit list | daily |
 | JMA forecast | Japan Meteorological Agency (気象庁) | one forecast office per power area, JSON and XML | every issuance |
 
-Every dataset above goes through raw, bronze and silver; only JEPX has a gold
-layer. The raw prefixes, table names and workflows per dataset are in
+Every dataset above goes through raw, bronze and silver; JEPX and OCCTO area
+demand have gold tables, the others are being added. The raw prefixes, table names and workflows per dataset are in
 [`docs/architecture/layers.md`](docs/architecture/layers.md#datasets-by-layer).
 
 The table and column design is in

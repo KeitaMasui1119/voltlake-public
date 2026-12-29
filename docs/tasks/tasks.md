@@ -474,6 +474,15 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
 
 ---
 
+## 9-0. JEPX 以外の Gold 層（dbt）
+
+設計とデータごとの進み具合は [`gold-dbt.md`](../design/gold-dbt.md) を参照。
+
+- [x] dbt プロジェクトと書き込みの仕組み、`gold.occto_area_demand_daily`
+- [ ] 残りのデータと、データをまたぐ「日 × エリア」の表
+
+---
+
 ## 9. JEPX Gold 層
 
 設計は [`jepx-gold.md`](../design/jepx-gold.md) を参照。

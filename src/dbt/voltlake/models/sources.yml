@@ -1,0 +1,10 @@
+version: 2
+
+# A source's name is the Iceberg namespace and `schema` is where
+# orchestration/pl_gold.py mounts it in the build file, one view per table. Only
+# the tables a run needs are mounted (dbt's own dependency graph says which).
+sources:
+  - name: silver
+    schema: silver
+    tables:
+      - name: occto_area_demand_actuals
