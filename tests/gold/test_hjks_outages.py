@@ -14,6 +14,8 @@ MART = "hjks_outage_daily"
 JST = ZoneInfo("Asia/Tokyo")
 LAST_DAY = AS_OF + timedelta(days=365)
 UPDATED = datetime.combine(AS_OF, time(1), tzinfo=JST)
+# Unit 7 has ended since; the others have the placeholder, or nothing.
+END_DATES = {"7号": date(2026, 9, 30), "4号": None}
 LISTED = ("1号", "2号", "3号", "4号", "5号", "6号", "7号")
 
 
@@ -47,6 +49,23 @@ def _outage(
     }
 
 
+def _reported(unit: str, last_day: date) -> list[dict[str, Any]]:
+    """The last two days of a unit in OCCTO's generation reports, idle."""
+    return [
+        {
+            "target_date": day,
+            "time_code": time_code,
+            "power_plant_code": "P1",
+            # OCCTO renames plants; the code and the unit name stay.
+            "power_plant_name": "発電所（新名称）",
+            "unit_name": unit,
+            "generation_kwh": 0,
+        }
+        for day in (last_day - timedelta(days=1), last_day)
+        for time_code in (1, 2)
+    ]
+
+
 def _jst(year: int, month: int, day: int, hour: int = 0) -> datetime:
     return datetime(year, month, day, hour, tzinfo=JST)
 
@@ -62,10 +81,7 @@ def built(build_gold: BuildGold) -> GoldBuild:
                     "plant_name": "発電所",
                     "unit_name": unit,
                     "is_latest_version": True,
-                    # Unit 7 has ended since; the others have the placeholder.
-                    "operation_end_date": date(2026, 9, 30)
-                    if unit == "7号"
-                    else date(9999, 12, 31),
+                    "operation_end_date": END_DATES.get(unit, date(9999, 12, 31)),
                 }
                 for unit in LISTED
             ],
@@ -95,6 +111,12 @@ def built(build_gold: BuildGold) -> GoldBuild:
                 _outage("4号", _jst(2015, 1, 1), None, area="kansai", fuel="原子力"),
                 _outage("廃止", _jst(2015, 1, 1), None, area="kansai", fuel="原子力"),
                 _outage("7号", _jst(2026, 9, 1), None, area="hokuriku"),
+                # Retired before the unit list was collected, but OCCTO still
+                # reported them for a while; the second stop is later than that.
+                _outage("8号", _jst(2026, 3, 1), None, area="kyushu"),
+                _outage("8号", _jst(2026, 4, 1), None, area="kyushu", row_hash="b"),
+                # Listed as well as reported: OCCTO's last day does not matter.
+                _outage("4号", _jst(2026, 1, 1), None, area="kansai", fuel="原子力"),
                 # Placeholder dates, and planned work past the last day.
                 _outage("5号", _jst(2999, 12, 31), date(9999, 12, 31), area="chubu"),
                 _outage(
@@ -104,6 +126,10 @@ def built(build_gold: BuildGold) -> GoldBuild:
                     area="shikoku",
                     fuel=None,
                 ),
+            ],
+            "occto_unit_generation_actuals": [
+                *_reported("8号", date(2026, 3, 30)),
+                *_reported("4号", date(2026, 2, 1)),
             ],
         },
     )
@@ -172,6 +198,19 @@ def test_an_open_outage_ends_when_its_unit_ends_operation(built: GoldBuild) -> N
         date(2026, 9, 30),
     )
     assert days["full_day_outage_mw"][-1] == 1000
+
+
+def test_an_open_outage_of_an_unlisted_unit_ends_on_its_last_day_at_occto(
+    built: GoldBuild,
+) -> None:
+    days = built.marts[MART].filter(area_name="kyushu").sort("target_date")
+
+    assert days["target_date"].to_list() == [
+        date(2026, 3, 1) + timedelta(days=offset) for offset in range(30)
+    ]
+    assert set(days["outage_mw"]) == {1000.0}
+    assert set(days["full_day_outage_mw"]) == {1000.0}
+    assert set(days["unit_count"]) == {1}
 
 
 def test_placeholder_dates_are_left_out_and_later_work_is_cut_at_a_year_ahead(

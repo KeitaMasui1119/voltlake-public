@@ -10,9 +10,10 @@
 -- * No recovery date means out until further notice, so it runs to the last day,
 --   or to the day the unit ends operation: a retired unit leaves the published
 --   list, but its newest row stays in silver with that date.
--- * An outage without a recovery date of a unit silver has no row for is left
---   out: the plant was retired before the unit list was first collected
---   (2026-12-12), and nothing here says when.
+-- * A unit silver has no row for was retired before the unit list was first
+--   collected (2026-12-12). Its outage without a recovery date runs to the last
+--   day OCCTO's generation reports hold the unit. They start on 2024-03-25: a
+--   unit gone before then is left out, since nothing here says when it ended.
 -- * Placeholder dates (2999, 9999) fall outside the days here.
 {% set first_day = "date '2016-04-01'" %}
 {% set last_day = "(date '" ~ var("as_of_date") ~ "' + 365)" %}
@@ -24,6 +25,16 @@ with listed_units as (
         operation_end_date
     from {{ source('silver', 'hjks_units') }}
     where is_latest_version
+),
+
+-- By plant code and unit name: OCCTO changes plant names over time.
+last_reported as (
+    select
+        power_plant_code as plant_code,
+        unit_name,
+        max(target_date) as last_reported_date
+    from {{ source('silver', 'occto_unit_generation_actuals') }}
+    group by power_plant_code, unit_name
 ),
 
 outages as (
@@ -39,8 +50,11 @@ outages as (
             as start_date,
         -- Null while the publisher gives none.
         outages.recovery_date,
-        coalesce(outages.recovery_date, listed_units.operation_end_date)
-            as last_date,
+        coalesce(
+            outages.recovery_date,
+            listed_units.operation_end_date,
+            last_reported.last_reported_date
+        ) as last_date,
         case outages.outage_category
             when '出力低下' then outages.reduced_output_kw
             else outages.authorized_output_kw
@@ -51,11 +65,17 @@ outages as (
             outages.plant_code = listed_units.plant_code
             and outages.plant_name = listed_units.plant_name
             and outages.unit_name = listed_units.unit_name
+    left join last_reported
+        on
+            listed_units.plant_code is null
+            and outages.plant_code = last_reported.plant_code
+            and outages.unit_name = last_reported.unit_name
     where
         outages.is_in_latest_snapshot
         and (
             outages.recovery_date is not null
             or listed_units.plant_code is not null
+            or last_reported.plant_code is not null
         )
 ),
 
