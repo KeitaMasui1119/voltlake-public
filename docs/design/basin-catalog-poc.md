@@ -87,14 +87,14 @@ PYTHONPATH=src uv run --env-file .env python tools/basin_poc.py register-test
 set -a && . ./.env && set +a && AWS_ACCESS_KEY_ID=$BASIN_POC_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$BASIN_POC_S3_SECRET_ACCESS_KEY VOLTLAKE_CATALOG=dlh_basin_poc uv run python src/main.py ingest-power-usage-hokkaido-raw-to-bronze --object-key <key> --target-date 2026-11-01
 ```
 
-## 結果(2026-12-21〜22 実施。7 は 12/25 に確認、4 は後日)
+## 結果(2026-12-21〜22 実施。7 は 12/25、4 は 12/30 に確認)
 
 | # | 確認項目 | 結果 | メモ |
 | --- | --- | --- | --- |
 | 1 | 手元と Actions の両方から書ける | 合格 | 手元が 11/1〜15、Actions が 11/16〜30。restore / backup なしで互いの書き込みが見え、daily_summary は 30 行・30 スナップショット |
 | 2 | 同時コミット | 再試行込みで合格 | 外側の再試行なしでは Actions 側に `CommitFailedException` が 2 回出て、その 2 行が入らなかった(20 + 18 = 38)。PyIceberg 0.12 にも内部の再試行(`commit.retry.num-retries`、既定 4 回、100 ms から倍々に待つ)はあり、ログには 4 回とも出ている。しかし Basin のコミットは 1 回に数秒かかるので、その 4 回を使い切ってから失敗した(2026-12-22 に Actions のログで確認。当初「自動では再試行しない」と書いたのは誤り)。読み直して最大 5 回の再試行を入れると、競合 2 回を吸収して 40/40(78 行)。壊れた metadata はなし(3 経路とも 78 行) |
 | 3 | DuckDB ATTACH の行数一致 | 合格 | 3 テーブルとも PyIceberg・ATTACH・パス直読みで一致(30 / 30 / 29) |
-| 4 | 費用(1 週間のカタログ操作) | 未(12/28 以降に確認) | 12/25 の追加試験の操作も数に入る |
+| 4 | 費用(1 週間のカタログ操作) | 合格(12/30) | 12/21〜12/28(UTC)のカタログ操作は 3,598 回、圧縮で読んだ量は約 11.3 MB で、どちらも無料枠内。12/25 の追加試験の操作も入っている。指標からの判断で、請求額は見ていない。詳しくは下の「費用の結果」 |
 | 5 | register_table | 不合格 | `InvalidLocation`: metadata が `s3://<bucket>/__r2_data_catalog` の外にあると登録できない。本番の 88 テーブルはそのままでは登録できず、本移行は書き直す方式になる |
 | 6 | パス直読み | 合格 | `iceberg_scan` に PyIceberg の `table.location()` を渡し、版の推測(`unsafe_enable_version_guessing`)で gzip の metadata も読めた |
 | 7 | サービス側の保守 | 合格(12/25) | 圧縮は 12/22 に、期限切れは 12/25 13:25 に動き、daily_summary のスナップショットは 32 個から設定どおりの 5 個に減った。12/22 に wrangler で入れた daily_summary の期限切れ(2 日・5 件)は効いておらず、12/25 に API で入れ直した。表単位の期限切れはカタログ全体を先に有効にしないと 40013 で拒否される。詳しくは下の「自動保守の結果」 |
@@ -186,8 +186,21 @@ pre-hook の DELETE とモデルの INSERT は 1 回のコミットになり、�
 
 - **wrangler の表単位の設定は効かない。** `basin catalog snapshot-expiration enable <bucket> <namespace> <table>` は、期間と件数を `older_than_days` / `retain_last` という名前で送る。API が読むのは `max_snapshot_age` / `min_snapshots_to_keep` で、違う名前は黙って捨てる。wrangler は成功と表示するが、実際に効いているのはカタログ全体の 30 日・100 件のままだった。12/22 に使った 4.176.1 も、12/25 時点で最新の 4.177.0 も同じ。カタログ全体の設定は正しい名前で送る。
 - **表単位の期限切れは API で設定し、読み返して確かめる。** Cloudflare API の `POST /accounts/<account>/r2-catalog/<bucket>/namespaces/<namespace>/tables/<table>/maintenance-configs` に `{"snapshot_expiration": {"state": "enabled", "max_snapshot_age": "2d", "min_snapshots_to_keep": 5}}` を送る。同じ URL の GET で設定を、`…/maintenance-runs` の GET で実行履歴を読める。
-- **新しい書き込みのない表では、保守は動かないと見られる。** 予定時刻が来ても実行されず、次の予定が 1〜2 時間先に延びる。daily_summary には消せるスナップショットが 26 個あったのに、書き込むまで動かなかった。Cloudflare の文書には書かれていない動きで、期限切れで確かめたのはこの 1 表だけ。毎日書く表なら支障はない見込み。
+- **新しい書き込みのない表では、保守が動かないことがある。** 12/25 の daily_summary では、予定時刻が来ても実行されず、次の予定が 1〜2 時間先に延びる。daily_summary には消せるスナップショットが 26 個あったのに、書き込むまで動かなかった。Cloudflare の文書には書かれていない動きで、期限切れで確かめたのはこの 1 表だけ。毎日書く表なら支障はない見込み。一方、12/26〜12/28 の指標では、書き込みのない `dbt_poc.prov_refresh` で保守が毎時動いていた(消したものも、まとめたものもない)。表によって違う理由は分かっていない。
 - **古いデータファイルが消えるかは、まだ分からない。** 残った 5 個のスナップショットが、圧縮前のファイルも含めて 32 個すべてを参照しているので、消してよいファイルがなかった。マニフェストリストは 5 個に減ったが、metadata.json は 34 個すべて残っている。
+
+### 費用の結果(確認項目 4、2026-12-30 時点)
+
+| 項目 | 12/21〜12/28(UTC)の使用量 | 無料枠(月) | 超過分の単価 |
+| --- | --- | --- | --- |
+| カタログ操作 | 3,598 回 | 100 万回 | 100 万回あたり 9 ドル |
+| 圧縮で読んだ量 | 約 11.3 MB(書き出しは約 0.7 MB) | 10 GB | 1 GB あたり 0.005 ドル |
+| 圧縮したファイル | 227 個 | 100 万個 | 100 万個あたり 2 ドル |
+
+スナップショットの期限切れは無料。料金は 2026-12-30 に Cloudflare の Basin Catalog の料金ページで確かめた。
+
+- **本移行の後も、カタログ操作は無料枠に収まる見込み。** 書き込みのない `dbt_poc.prov_refresh` では、毎時の保守だけで 1 時間に 6 回の操作が記録された。本番の 88 表すべてで同じことが起きても、月に約 38 万回。各パイプラインの操作はこれに加わる(まだ測っていない)。
+- **見方:** 使用量を出す wrangler のコマンドはない。GraphQL Analytics API の `r2CatalogDataOperationsAdaptiveGroups`(操作)と `r2CatalogTableMaintenanceAdaptiveGroups`(保守)を読む。`wrangler login` 済みなら、`wrangler auth token` のトークンで読める。
 
 ### 決定(2026-12-25 Keita)
 
@@ -197,7 +210,7 @@ pre-hook の DELETE とモデルの INSERT は 1 回のコミットになり、�
 ### まだ確かめていないこと
 
 - 期限切れで参照されなくなったデータファイルを、Basin が消すかどうか。文書には消すとある。消えなくても、今の `find_orphan_data_files()` を残せば片付けられる(`basin-catalog-migration.md` の P6)。
-- 費用(確認項目 4、12/28 以降)。
+- 請求画面での実際の金額。費用は指標と料金表から判断した。
 - GitHub Actions からの dbt の実行と、手元との同時書き込み。12/25 の競合は、すべて手元の中で起こした。
 - コミットの応答が途切れたときの復旧。
 - 競合のエラーが勧める `write.delete.isolation-level=snapshot`。同じ日への追記と重なったときに行が重複しないかを確かめていないので、設定しない。
