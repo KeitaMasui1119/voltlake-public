@@ -1,0 +1,50 @@
+version: 2
+
+models:
+  - name: area_market_daily
+    description: >-
+      Spot price, demand, renewable output and capacity out of service per JEPX
+      area and day.
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [target_date, area_name]
+      - every_group_recent:
+          arguments:
+            group_column: area_name
+            date_column: target_date
+            days: 5
+          config:
+            severity: warn
+            # Kyushu's supply-demand file is not collected.
+            where: "renewable_mwh is not null or area_name = 'kyushu'"
+    columns:
+      - name: target_date
+        data_tests:
+          - not_null
+          - recent_within:
+              arguments:
+                days: 3
+          - recent_within:
+              name: area_market_daily_demand_is_recent
+              arguments:
+                days: 5
+                where: demand_mwh is not null
+      - name: area_name
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - hokkaido
+                  - tohoku
+                  - tokyo
+                  - chubu
+                  - hokuriku
+                  - kansai
+                  - chugoku
+                  - shikoku
+                  - kyushu
+      - name: avg_price
+        data_tests:
+          - not_null

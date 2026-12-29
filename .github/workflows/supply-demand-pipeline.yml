@@ -238,7 +238,8 @@ jobs:
       - name: Gold (dbt build, tests, publish)
         # Also after a failure above: each dataset is rebuilt whole from the
         # silver there is, and publishes nothing if one of its tests fails
-        # (docs/design/gold-dbt.md).
+        # (docs/design/gold-dbt.md). area_market also reads JEPX and HJKS, as they
+        # stood after their own runs the evening before.
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
@@ -248,6 +249,7 @@ jobs:
         run: |
           uv run --locked python src/main.py run-gold-orchestrator \
             --dataset occto_area_demand area_supply_demand supply_demand_actuals \
+            area_market \
             --catalog "$VOLTLAKE_CATALOG"
       - name: Back up the catalog DB
         # Also after a failed step: a command may have written some days before

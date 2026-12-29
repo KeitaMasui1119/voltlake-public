@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -33,9 +34,9 @@ AS_OF = date(2026, 12, 30)
 LAST_DAY = AS_OF - timedelta(days=2)
 
 
-# The smallest silver a dataset builds from: {dataset: {silver table: rows}}.
-# Every dataset needs an entry; tests/gold/ is where the numbers are checked.
-SMALLEST_SILVER: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] = {
+# The least each dataset builds from: {dataset: {silver table: rows}}. Every
+# dataset needs an entry; tests/gold/ is where the numbers are checked.
+_ONE_SOURCE: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] = {
     "occto_area_demand": {
         "occto_area_demand_actuals": [
             {
@@ -125,6 +126,32 @@ SMALLEST_SILVER: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] = {
     },
 }
 
+SMALLEST_INPUTS: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] = {
+    **_ONE_SOURCE,
+    # Reads the marts of three other datasets, so their silver tables, and the
+    # JEPX gold table as it was published.
+    "area_market": {
+        **_ONE_SOURCE["area_supply_demand"],
+        **_ONE_SOURCE["hjks_outages"],
+        "occto_area_demand_actuals": [
+            {
+                "target_date": LAST_DAY,
+                "hour_of_day": hour,
+                "area": "kyushu",
+                "demand_mwh": 1.0,
+            }
+            for hour in range(24)
+        ],
+        "gold.jepx_spot_price_daily": [
+            {
+                "delivery_date": LAST_DAY,
+                "area_name": "kyushu",
+                "avg_price": Decimal("12.5"),
+            }
+        ],
+    },
+}
+
 # What a required column that no model reads is filled with, by Iceberg type.
 FILLERS: Mapping[str, Any] = {
     "timestamptz": datetime(2026, 12, 28, tzinfo=UTC),
@@ -136,21 +163,27 @@ FILLERS: Mapping[str, Any] = {
 }
 
 
-def _silver_schema_path(table: str) -> Path:
-    [path] = (ICEBERG_SCHEMA_ROOT / "silver").rglob(f"{table}.csv")
+def _qualified(table: str) -> str:
+    """A name in SMALLEST_INPUTS is a silver table unless it names its layer."""
+    return table if "." in table else f"silver.{table}"
+
+
+def _schema_path(table: str) -> Path:
+    layer, name = table.split(".")
+    [path] = (ICEBERG_SCHEMA_ROOT / layer).rglob(f"{name}.csv")
     return path
 
 
 def _write_rows(
     catalog: Catalog, table: str, rows: Sequence[Mapping[str, Any]]
 ) -> None:
-    """Write rows to a silver table, filling the required columns they leave out.
+    """Write rows to ``<layer>.<name>``, filling the required columns left out.
 
     No rows makes an empty table: a dataset must build when one company has none.
     """
-    path = _silver_schema_path(table)
+    path = _schema_path(table)
     if not rows:
-        provision_table(catalog, f"silver.{table}", str(path))
+        provision_table(catalog, table, str(path))
         return
     schema = build_table_schema(str(path))
     fillers = {
@@ -165,7 +198,7 @@ def _write_rows(
     assert isinstance(frame, pl.DataFrame)
     write_window_replace(
         catalog,
-        table_identifier=f"silver.{table}",
+        table_identifier=table,
         schema_path=str(path),
         frame=frame,
         key_cols=tuple(sorted(schema.identifier_field_names())),
@@ -243,11 +276,11 @@ def test_gold_is_published_replaced_and_kept_when_a_test_fails(
 
 
 @pytest.mark.parametrize("dataset", mart_datasets())
-def test_every_dataset_reads_its_silver_tables_and_publishes_its_marts(
+def test_every_dataset_reads_its_input_tables_and_publishes_its_marts(
     provisioned_catalog: Catalog, catalog_name: str, dataset: str
 ) -> None:
-    for table, rows in SMALLEST_SILVER[dataset].items():
-        _write_rows(provisioned_catalog, table, rows)
+    for table, rows in SMALLEST_INPUTS[dataset].items():
+        _write_rows(provisioned_catalog, _qualified(table), rows)
 
     results = run_gold_orchestrated_pipeline(
         dataset=dataset, catalog_name=catalog_name, as_of_date=AS_OF

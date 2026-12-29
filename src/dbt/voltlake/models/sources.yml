@@ -47,3 +47,11 @@ sources:
                   arguments:
                     days: 5
       - name: hjks_units
+
+  # Gold tables that Python builds, read as they were last published. Mounted
+  # beside the build's own `gold` schema, not in it. A gold table that dbt builds
+  # is read with ref() instead.
+  - name: gold
+    schema: gold_published
+    tables:
+      - name: jepx_spot_price_daily

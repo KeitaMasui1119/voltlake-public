@@ -481,7 +481,7 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
 - [x] dbt プロジェクトと書き込みの仕組み、`gold.occto_area_demand_daily`
 - [x] `gold.area_supply_demand_daily`、`gold.power_usage_daily`、`gold.supply_demand_actuals_daily`、
       `gold.occto_unit_generation_daily`、`gold.occto_generation_by_fuel_daily`、`gold.jma_forecast_latest_daily`、
-      `gold.hjks_outage_daily`
+      `gold.hjks_outage_daily`、`gold.area_market_daily`(価格・需要・再エネ・停止を日 × エリアで並べた表)
 - [ ] `silver.power_usage_hokuriku_*` の 2020-04-01〜2025-12-12 を取り直す（中身が沖縄の値。`gold-dbt.md`）。
       取り直したら `src/dbt/voltlake/macros/power_usage.sql` の除外を外す
 - [ ] 残りのデータと、データをまたぐ「日 × エリア」の表
