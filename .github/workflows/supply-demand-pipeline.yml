@@ -239,7 +239,7 @@ jobs:
         # Also after a failure above: each dataset is rebuilt whole from the
         # silver there is, and publishes nothing if one of its tests fails
         # (docs/design/gold-dbt.md). area_market also reads JEPX and HJKS, as they
-        # stood after their own runs the evening before.
+        # stand after their own latest runs.
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
