@@ -1,6 +1,6 @@
 # JEPX 以外の Gold を dbt で作る
 
-Status: ready-for-review
+Status: approved
 
 関連: `docs/design/basin-catalog-poc.md`(12/25 の dbt の決定)、`docs/design/jepx-gold.md`、`docs/design/basin-catalog-migration.md`。
 
@@ -192,3 +192,9 @@ dbt から Iceberg に直接書く形に変えるかは、切り替えの後に�
 ゲート: 全成功 (1974 passed)
 
 指摘なし。
+
+### 第4回 (2026-12-30) — Codex: approved / Status: approved
+対象: `gold.power_usage_daily` と `gold.supply_demand_actuals_daily`
+ゲート: 全成功 (1987 passed)
+
+指摘なし。レビューのあとに変えたのは、`docs/pipelines/` の 3 つの文書の「gold はない」という記述だけ。

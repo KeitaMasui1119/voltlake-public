@@ -27,7 +27,7 @@ flowchart TB
   MAN["手元から手動実行"] -.-> SRC
 ```
 
-`run-supply-demand-actuals-orchestrator --company <company>` が Raw から Silver までを 1 コマンドで流す。Raw は年ごとに 1 回、Bronze は日ごと、Silver は範囲全体で 1 回。Gold はない。
+`run-supply-demand-actuals-orchestrator --company <company>` が Raw から Silver までを 1 コマンドで流す。Raw は年ごとに 1 回、Bronze は日ごと、Silver は範囲全体で 1 回。Gold の `gold.supply_demand_actuals_daily`(日 × エリア)は、ワークフローの別の段が dbt で作る(`docs/design/gold-dbt.md`)。
 
 ## 3. 各層の仕様
 

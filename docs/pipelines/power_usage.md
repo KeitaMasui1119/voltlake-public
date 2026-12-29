@@ -15,7 +15,7 @@
   | hokkaido | 01 | `https://denkiyoho.hepco.co.jp/area/data/juyo_01_{YYYYMMDD}.csv` | 最古 2021-04-01(四半期 ZIP の掲載範囲)。日別は直近 1 日ほどで、他は四半期 ZIP |
   | tokyo | 03 | `https://www.tepco.co.jp/forecast/html/images/juyo_03_{YYYYMMDD}.csv` | 最古 2022-04-01(月別 ZIP の掲載範囲)。日別 URL はページに載っておらず、2024-04 以降が 200。他は月別 ZIP |
   | okinawa | 10 | `https://www.okiden.co.jp/denki2/juyo_10_{YYYYMMDD}.csv` | 最古 2016-04-01(200 を確認。下限は未確認) |
-- **到達 layer**: silver まで(gold はない)
+- **到達 layer**: gold まで
 - **更新頻度**: 日別ファイルは、前日分が翌日までに出そろう。中部だけは前日分を昼ごろにも更新する(2026-12-05 の観測では、前日分の更新時刻が北陸 08:00、中部 11:35、沖縄 00:13)
 - **重要度**: 低〜中。公開済みの日別ファイルは各社のサイトに残るので、取り逃しても取り直せる。ただし関西のように古い日から消える会社があり、止めたまま長く放置すると取り直せない日が出る
 - **稼働状況**: 稼働中(dev)。北海道・東京・北陸・中部・中国・関西の 6 社は、毎日 GitHub Actions の `schedule` で動く。沖縄は定期実行に入れておらず、必要なときに手元から流す
@@ -74,7 +74,11 @@ flowchart TB
 | `silver.power_usage_<area>_hourly` | 1 時間ごとの需要の実績と予想、使用率、供給力(電力の単位は万 kW) | 対象日 × 時(1 日 24 行) |
 | `silver.power_usage_<area>_interval5` | 5 分ごとの需要と太陽光の実績(万 kW) | 対象日 × 5 分のコマ(1 日 288 行) |
 
-**gold**: なし
+**gold**(dbt で作る。`docs/design/gold-dbt.md`)
+
+| テーブル | 中身 | 1 行の単位(主キー) |
+| --- | --- | --- |
+| `gold.power_usage_daily` | 需要、最大需要と当日・前日の予想との差、最大使用率(MW、MWh)。7 社で 1 つの表 | 対象日 × エリア |
 
 ### 3.3 hop の処理と冪等性
 
