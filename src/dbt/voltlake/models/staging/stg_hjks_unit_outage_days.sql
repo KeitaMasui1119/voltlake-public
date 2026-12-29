@@ -7,16 +7,21 @@
 --   (94% of the days only such a row covers had no output).
 -- * recovery_date is a day the unit is back during: half of those days have
 --   output, so it counts as part of the outage but not as a full day.
--- * No recovery date means out until further notice, so it runs to the last day.
---   Of those, a unit that has left the list of units is a retired plant and is
---   left out. Placeholder dates (2999, 9999) fall outside the days here.
+-- * No recovery date means out until further notice, so it runs to the last day,
+--   or to the day the unit ends operation: a retired unit leaves the published
+--   list, but its newest row stays in silver with that date.
+-- * An outage without a recovery date of a unit silver has no row for is left
+--   out: the plant was retired before the unit list was first collected
+--   (2026-12-12), and nothing here says when.
+-- * Placeholder dates (2999, 9999) fall outside the days here.
 {% set first_day = "date '2016-04-01'" %}
 {% set last_day = "(date '" ~ var("as_of_date") ~ "' + 365)" %}
 with listed_units as (
-    select distinct
+    select
         plant_code,
         plant_name,
-        unit_name
+        unit_name,
+        operation_end_date
     from {{ source('silver', 'hjks_units') }}
     where is_latest_version
 ),
@@ -34,6 +39,8 @@ outages as (
             as start_date,
         -- Null while the publisher gives none.
         outages.recovery_date,
+        coalesce(outages.recovery_date, listed_units.operation_end_date)
+            as last_date,
         case outages.outage_category
             when '出力低下' then outages.reduced_output_kw
             else outages.authorized_output_kw
@@ -59,7 +66,7 @@ outage_days as (
             unnest(
                 generate_series(
                     greatest(start_date, {{ first_day }}),
-                    least(coalesce(recovery_date, {{ last_day }}), {{ last_day }}),
+                    least(coalesce(last_date, {{ last_day }}), {{ last_day }}),
                     interval 1 day
                 )
             ) as date

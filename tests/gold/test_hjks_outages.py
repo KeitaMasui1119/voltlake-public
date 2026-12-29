@@ -14,7 +14,7 @@ MART = "hjks_outage_daily"
 JST = ZoneInfo("Asia/Tokyo")
 LAST_DAY = AS_OF + timedelta(days=365)
 UPDATED = datetime.combine(AS_OF, time(1), tzinfo=JST)
-LISTED = ("1号", "2号", "3号", "4号", "5号", "6号")
+LISTED = ("1号", "2号", "3号", "4号", "5号", "6号", "7号")
 
 
 def _outage(
@@ -62,6 +62,10 @@ def built(build_gold: BuildGold) -> GoldBuild:
                     "plant_name": "発電所",
                     "unit_name": unit,
                     "is_latest_version": True,
+                    # Unit 7 has ended since; the others have the placeholder.
+                    "operation_end_date": date(2026, 9, 30)
+                    if unit == "7号"
+                    else date(9999, 12, 31),
                 }
                 for unit in LISTED
             ],
@@ -90,6 +94,7 @@ def built(build_gold: BuildGold) -> GoldBuild:
                 # Out until further notice, and the same for a retired unit.
                 _outage("4号", _jst(2015, 1, 1), None, area="kansai", fuel="原子力"),
                 _outage("廃止", _jst(2015, 1, 1), None, area="kansai", fuel="原子力"),
+                _outage("7号", _jst(2026, 9, 1), None, area="hokuriku"),
                 # Placeholder dates, and planned work past the last day.
                 _outage("5号", _jst(2999, 12, 31), date(9999, 12, 31), area="chubu"),
                 _outage(
@@ -157,6 +162,16 @@ def test_no_recovery_date_runs_to_the_last_day_unless_the_unit_is_gone(
     assert set(kansai["outage_mw"]) == {1000.0}
     assert set(kansai["full_day_outage_mw"]) == {1000.0}
     assert set(kansai["fuel_type"]) == {"nuclear"}
+
+
+def test_an_open_outage_ends_when_its_unit_ends_operation(built: GoldBuild) -> None:
+    days = built.marts[MART].filter(area_name="hokuriku").sort("target_date")
+
+    assert (days["target_date"][0], days["target_date"][-1]) == (
+        date(2026, 9, 1),
+        date(2026, 9, 30),
+    )
+    assert days["full_day_outage_mw"][-1] == 1000
 
 
 def test_placeholder_dates_are_left_out_and_later_work_is_cut_at_a_year_ahead(
