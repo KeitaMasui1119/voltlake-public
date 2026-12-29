@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 import duckdb
+
+# Not used here, but it must be loaded before any page draws. Streamlit imports
+# pandas on first use, and Plotly takes it from sys.modules without waiting for
+# that import to finish, so two sessions opening at once broke the price page.
+import pandas  # noqa: F401
 import polars as pl
 import streamlit as st
 
