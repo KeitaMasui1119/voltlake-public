@@ -132,7 +132,7 @@ def midday_floor_by_solar_share(joined: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _features(frame: pl.DataFrame, extra: tuple[str, ...]) -> np.ndarray:
+def model_features(frame: pl.DataFrame, extra: tuple[str, ...]) -> np.ndarray:
     columns = [
         pl.col("slot"),
         pl.col("day").dt.weekday().alias("weekday"),
@@ -190,8 +190,8 @@ def explain_price(leveled: pl.DataFrame, split: date) -> pl.DataFrame:
                 predicted = np.zeros(test.height)
             else:
                 model = HistGradientBoostingRegressor(**MODEL_PARAMS)
-                model.fit(_features(train, extra), train["vs_level"].to_numpy())
-                predicted = model.predict(_features(test, extra))
+                model.fit(model_features(train, extra), train["vs_level"].to_numpy())
+                predicted = model.predict(model_features(test, extra))
             error = np.abs(predicted - test["vs_level"].to_numpy())
             rows.append(
                 {

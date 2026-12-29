@@ -12,9 +12,18 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 from pathlib import Path
 
+import polars as pl
+
 from analysis.jepx.drivers_report import DEFAULT_SPLIT, run_drivers
 from analysis.jepx.forecast_weather import run_forecast_weather
-from analysis.jepx.load import export_prices, export_supply, read_prices, read_supply
+from analysis.jepx.load import (
+    export_outages,
+    export_prices,
+    export_supply,
+    read_prices,
+    read_supply,
+)
+from analysis.jepx.outages_report import run_outages
 from analysis.jepx.report import run_report
 from analysis.jepx.weather import (
     export_weather,
@@ -28,6 +37,7 @@ DEFAULT_DATA = REPO_ROOT / "data" / "analysis" / "jepx" / "area_spread.parquet"
 DEFAULT_SUPPLY = REPO_ROOT / "data" / "analysis" / "jepx" / "area_supply_demand.parquet"
 DEFAULT_WEATHER = REPO_ROOT / "data" / "analysis" / "jepx" / "weather.parquet"
 DEFAULT_LEADS = REPO_ROOT / "data" / "analysis" / "jepx" / "weather_leads.parquet"
+DEFAULT_OUTAGES = REPO_ROOT / "data" / "analysis" / "jepx" / "outages.parquet"
 DEFAULT_OUT = REPO_ROOT / "docs" / "analysis" / "jepx" / "img"
 
 
@@ -78,6 +88,19 @@ def _parser() -> argparse.ArgumentParser:
     drivers.add_argument("--until", type=date.fromisoformat, help="last delivery day")
     drivers.add_argument("--weather", type=Path, default=DEFAULT_WEATHER)
     drivers.add_argument("--split", type=date.fromisoformat, default=DEFAULT_SPLIT)
+    outage_rows = commands.add_parser(
+        "export-outages", help="copy the gold daily outages to Parquet"
+    )
+    outage_rows.add_argument("--catalog", default=default_catalog())
+    outage_rows.add_argument("--outages", type=Path, default=DEFAULT_OUTAGES)
+    outages = commands.add_parser("outages", help="stage 5: do outages move the price")
+    outages.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    outages.add_argument("--outages", type=Path, default=DEFAULT_OUTAGES)
+    outages.add_argument("--weather", type=Path, default=DEFAULT_WEATHER)
+    outages.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    outages.add_argument(
+        "--until", type=date.fromisoformat, required=True, help="last delivery day"
+    )
     return parser
 
 
@@ -90,6 +113,21 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.command == "export-supply":
         rows = export_supply(args.catalog, args.supply)
         print(f"wrote {rows} rows to {args.supply}")
+        return
+    if args.command == "export-outages":
+        rows = export_outages(args.catalog, args.outages)
+        print(f"wrote {rows} rows to {args.outages}")
+        return
+    if args.command == "outages":
+        print(
+            run_outages(
+                read_prices(args.data, args.until),
+                pl.read_parquet(args.outages),
+                read_weather(args.weather),
+                args.out,
+                until=args.until,
+            )
+        )
         return
     if args.command == "export-weather":
         start = args.start or date(2024, 1, 1)
