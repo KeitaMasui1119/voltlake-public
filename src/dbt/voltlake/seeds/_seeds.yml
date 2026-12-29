@@ -7,8 +7,8 @@ seeds:
       - unique_key:
           arguments:
             columns: [area_ja]
-  - name: occto_fuel_types
-    description: OCCTO's 発電方式・燃種 labels and the names gold uses.
+  - name: fuel_types
+    description: The fuel labels OCCTO and HJKS share, and the names gold uses.
     data_tests:
       - unique_key:
           arguments:

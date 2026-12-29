@@ -1,0 +1,45 @@
+version: 2
+
+models:
+  - name: hjks_outage_daily
+    description: >-
+      Capacity out of service per day, area and fuel (HJKS), from 2016-04-01 to a
+      year ahead.
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [target_date, area_name, fuel_type]
+    columns:
+      - name: target_date
+        data_tests:
+          - not_null
+      - name: area_name
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - hokkaido
+                  - tohoku
+                  - tokyo
+                  - chubu
+                  - hokuriku
+                  - kansai
+                  - chugoku
+                  - shikoku
+                  - kyushu
+                  - okinawa
+      - name: fuel_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [thermal_gas, thermal_coal, thermal_oil, nuclear, hydro, other, unknown]
+              config:
+                severity: warn
+      - name: outage_mw
+        data_tests:
+          - not_null
+          - value_between:
+              arguments:
+                min_value: 0
+                max_value: 60000

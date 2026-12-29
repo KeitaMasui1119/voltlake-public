@@ -38,3 +38,12 @@ sources:
       - name: jma_forecast_daily
       - name: jma_forecast_pop
       - name: jma_forecast_temp
+      - name: hjks_outages
+        columns:
+          # The mart runs a year ahead, so its dates cannot show a stalled feed.
+          - name: source_updated_at
+            data_tests:
+              - recent_within:
+                  arguments:
+                    days: 5
+      - name: hjks_units

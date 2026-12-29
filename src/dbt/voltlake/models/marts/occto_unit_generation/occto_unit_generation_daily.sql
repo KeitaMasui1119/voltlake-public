@@ -37,5 +37,5 @@ select
 from days
 left join {{ ref('area_names') }} as area_names
     on days.area_ja = area_names.area_ja
-left join {{ ref('occto_fuel_types') }} as fuel_types
+left join {{ ref('fuel_types') }} as fuel_types
     on days.fuel_type_ja = fuel_types.fuel_type_ja
