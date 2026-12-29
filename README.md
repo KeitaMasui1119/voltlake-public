@@ -41,8 +41,8 @@ Source → Raw     files exactly as downloaded, plus manifests and an ingestion 
 | HJKS outages and units | 発電情報公開システム (HJKS) | every outage version, the unit list | daily |
 | JMA forecast | Japan Meteorological Agency (気象庁) | one forecast office per power area, JSON and XML | every issuance |
 
-Every dataset above goes through raw, bronze and silver; JEPX and OCCTO area
-demand have gold tables, the others are being added. The raw prefixes, table names and workflows per dataset are in
+Every dataset above goes through raw, bronze and silver; JEPX, OCCTO area
+demand and area_supply_demand have gold tables, the others are being added. The raw prefixes, table names and workflows per dataset are in
 [`docs/architecture/layers.md`](docs/architecture/layers.md#datasets-by-layer).
 
 The table and column design is in

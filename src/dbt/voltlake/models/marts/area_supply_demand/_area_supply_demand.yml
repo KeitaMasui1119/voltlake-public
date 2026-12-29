@@ -1,0 +1,50 @@
+version: 2
+
+models:
+  - name: area_supply_demand_daily
+    description: Daily demand and supply by source of eight areas (area supply-demand files).
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [target_date, area_name]
+      # One company's site can stay down for weeks (Tohoku's did), and the other
+      # areas must still be published: per area this only warns.
+      - every_group_recent:
+          arguments:
+            group_column: area_name
+            date_column: target_date
+            days: 5
+          config:
+            severity: warn
+    columns:
+      - name: target_date
+        data_tests:
+          - not_null
+          - recent_within:
+              arguments:
+                days: 5
+      - name: area_name
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [hokkaido, tohoku, tokyo, chubu, hokuriku, kansai, chugoku, shikoku]
+      - name: demand_mwh
+        data_tests:
+          - not_null
+          - value_between:
+              arguments:
+                min_value: 1
+                max_value: 2000000
+      - name: renewable_to_demand_ratio
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 0
+                max_value: 5
+      - name: slot_count
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 1
+                max_value: 48

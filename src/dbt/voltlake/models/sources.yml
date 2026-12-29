@@ -7,4 +7,12 @@ sources:
   - name: silver
     schema: silver
     tables:
+      - name: area_supply_demand_chubu
+      - name: area_supply_demand_chugoku
+      - name: area_supply_demand_hokkaido
+      - name: area_supply_demand_hokuriku
+      - name: area_supply_demand_kansai
+      - name: area_supply_demand_shikoku
+      - name: area_supply_demand_tohoku
+      - name: area_supply_demand_tokyo
       - name: occto_area_demand_actuals
