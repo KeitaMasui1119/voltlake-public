@@ -40,6 +40,10 @@ on:
         description: "Space-separated areas out of hokkaido tokyo hokuriku chubu okinawa chugoku kansai (default: all but okinawa)"
         required: false
         default: ""
+      silver_from_date:
+        description: "One area only: rebuild silver from this earlier date (default: from_date). Days before from_date with no accepted file are REMOVED from silver"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -95,6 +99,7 @@ jobs:
           FROM_INPUT: ${{ inputs.from_date }}
           TO_INPUT: ${{ inputs.to_date }}
           AREAS_INPUT: ${{ inputs.areas }}
+          SILVER_FROM_INPUT: ${{ inputs.silver_from_date }}
         run: |
           is_date() {
             [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && date -d "$1" >/dev/null 2>&1
@@ -128,10 +133,28 @@ jobs:
                 ;;
             esac
           done
+          # An earlier start replaces more of silver than was fetched, which
+          # clears the days a rejected bulk load left behind
+          # (docs/design/power-usage-areas.md). One area at a time: a list, or
+          # the default, would clear days nobody meant.
+          silver_from="${SILVER_FROM_INPUT:-$from}"
+          if ! is_date "$silver_from"; then
+            echo "::error::Not a YYYY-MM-DD date: $silver_from"
+            exit 1
+          fi
+          if [[ "$silver_from" > "$from" ]]; then
+            echo "::error::silver_from_date ($silver_from) is after from_date ($from)"
+            exit 1
+          fi
+          if [ "$silver_from" != "$from" ] && [ "${#areas[@]}" -ne 1 ]; then
+            echo "::error::silver_from_date needs exactly one area, got: ${areas[*]}"
+            exit 1
+          fi
+          echo "silver_from=$silver_from" >> "$GITHUB_OUTPUT"
           echo "from=$from" >> "$GITHUB_OUTPUT"
           echo "to=$to" >> "$GITHUB_OUTPUT"
           echo "areas=${areas[*]}" >> "$GITHUB_OUTPUT"
-          echo "Target: ${areas[*]}, $from .. $to"
+          echo "Target: ${areas[*]}, $from .. $to, silver from $silver_from"
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-with-uv
       - name: Restore the catalog DB
@@ -150,6 +173,7 @@ jobs:
           AWS_REGION: auto
           FROM_DATE: ${{ steps.target.outputs.from }}
           TO_DATE: ${{ steps.target.outputs.to }}
+          SILVER_FROM_DATE: ${{ steps.target.outputs.silver_from }}
           AREAS: ${{ steps.target.outputs.areas }}
         # One company's site being down must not stop the other two, so every
         # area runs and the step fails afterwards if any of them did.
@@ -158,7 +182,8 @@ jobs:
           for area in $AREAS; do
             echo "::group::$area"
             if ! uv run --locked python src/main.py run-power-usage-orchestrator \
-              --area "$area" --target-date "$FROM_DATE" --to-date "$TO_DATE"; then
+              --area "$area" --target-date "$FROM_DATE" --to-date "$TO_DATE" \
+              --silver-from-date "$SILVER_FROM_DATE" --silver-to-date "$TO_DATE"; then
               failed+=("$area")
             fi
             echo "::endgroup::"

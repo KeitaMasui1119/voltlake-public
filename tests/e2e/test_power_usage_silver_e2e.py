@@ -8,6 +8,7 @@ read (docs/design/power-usage-silver-read.md).
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -26,6 +27,7 @@ from pyiceberg.table import Table
 from common.iceberg.catalog import provision_table
 from common.iceberg_window_write import column_bound
 from common.polars_utils import add_metadata
+from pipeline.power_usage import bronze_to_silver_power_usage
 from pipeline.power_usage.bronze_to_silver_power_usage import (
     build_bronze_row_filter,
     run_bronze_to_silver_power_usage,
@@ -203,6 +205,38 @@ def test_a_rejected_load_is_not_read_even_when_its_file_is_newer(
     assert daily["today_peak_supply_capacity"].to_list() == [100, 201, 300, 400]
     for name in ("hourly", "interval5"):
         assert _silver(bronze_catalog, name)["actual_demand"].max() == 400
+
+
+def test_an_earlier_silver_start_clears_what_a_rejected_load_left(
+    bronze_catalog: Catalog, catalog_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange: silver still holds a day built before the load was rejected.
+    for name in TABLE_NAMES:
+        _append_bronze_row(
+            bronze_catalog.load_table(AREA.table_identifier("bronze", name)),
+            name,
+            ("2026-11-26", "2026/11/27 00:13 UPDATE", "999"),
+            source_data="raw/power_usage/hokuriku/ingested_at=20260815T015951/a.csv",
+        )
+    with monkeypatch.context() as before_the_rule:
+        accepting = {**AREAS, AREA.area: replace(AREA, rejected_loads=())}
+        before_the_rule.setattr(bronze_to_silver_power_usage, "AREAS", accepting)
+        run_bronze_to_silver_power_usage(area=AREA.area, catalog_name=catalog_name)
+    assert _silver(bronze_catalog, "hourly")["target_date"].min() == date(2026, 11, 26)
+
+    # Act: the window starts before the first day with an accepted file.
+    run_bronze_to_silver_power_usage(
+        area=AREA.area,
+        catalog_name=catalog_name,
+        from_date=date(2026, 11, 20),
+        to_date=date(2026, 11, 27),
+    )
+
+    # Assert: only the rejected day is gone.
+    kept = [date(2026, 11, day) for day in (27, 28, 29, 30)]
+    for name in TABLE_NAMES:
+        days = _silver(bronze_catalog, name)["target_date"].unique().sort().to_list()
+        assert days == kept
 
 
 def _from(day: str) -> BooleanExpression:
