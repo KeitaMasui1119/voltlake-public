@@ -252,3 +252,8 @@ argparse のサブコマンドで作る。既定は読むだけで、書くの�
 
 未検証: 切り替え前の準備(書き込みの停止、全テーブルのコピーと検証、`production` environment の `BASIN_*`)と、切り替え後の保守の試し実行。どれも本移行のときにしか確かめられない。
 Claude の見解: ワークフローを Basin に対して動かしたことはまだない。gold の段を足す別の PR が先に main に入るので、取り込んだ後にその段へ `BASIN_*` を足し、差分をもう一度確かめる。→ 12/30 朝に PR #74〜#81 を取り込み、gold の 5 つの段に `BASIN_*` を渡した。gold は `table_location()` と `get_catalog()` を通すので、コードの変更は要らなかった。
+
+### 第10回 (2026-12-30) — Codex: approved / Status: approved(P5、main の取り込み分)
+対象: main(PR #74〜#81、dbt の gold)を取り込んだ差分だけ。gold のコードが REST カタログで動くか、移行スクリプトが新しい gold の 9 テーブルを扱えるかも見てもらった。ゲート: `uv run nox` 全成功(2055 passed)、actionlint 成功
+
+指摘なし。
