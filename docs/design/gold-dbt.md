@@ -1,6 +1,6 @@
 # JEPX 以外の Gold を dbt で作る
 
-Status: ready-for-review
+Status: approved
 
 関連: `docs/design/basin-catalog-poc.md`(12/25 の dbt の決定)、`docs/design/jepx-gold.md`、`docs/design/basin-catalog-migration.md`。
 
@@ -116,7 +116,7 @@ dbt から Iceberg に直接書く形に変えるかは、切り替えの後に�
 - [x] 実行(`common/dbt_project.py`)、書き込み(`common/gold_publish.py`)、オーケストレータ、CLI
 - [x] `gold.occto_area_demand_daily` と、`supply-demand-pipeline.yml` への組み込み
 - [x] SQLFluff を `nox -s lint` に追加
-- [ ] 本番で動かし、Gold を Silver と突き合わせる(PR 1 のマージ後)
+- [x] 本番で動かし、Gold を Silver と突き合わせる(PR 1 のマージ後)
 - [x] `gold.area_supply_demand_daily`
 - [ ] でんき予報、需給実績、OCCTO ユニット別、気象庁の予報、HJKS の停止情報
 - [ ] データをまたぐ「日 × エリア」の表
@@ -135,6 +135,8 @@ dbt から Iceberg に直接書く形に変えるかは、切り替えの後に�
 
 - 2026-12-30、本番の Silver を読み取り専用で読み、手元で `occto_area_demand` を作った(公開はしていない)。10,020 行、2024-04-01〜2026-12-28、
   全日 24 時間そろい、データテスト 8 件はすべて合格、8.9 秒。
+- 同日、本番で初めて動かした(run 52567483761)。Gold の段は 30 秒。`gold.occto_area_demand_daily` は 10,020 行で、Silver から Polars で
+  別に計算した需要・最大・最小・時間数と全行一致し、需要の合計も一致した。実行ログの `run_id` と行の `execution_id` も同じ。
 - 同日、`area_supply_demand` も同じ方法で作った。8,273 行、2024-01-01〜2026-12-29、12.4 秒。東北の鮮度だけが警告になった。
   - Silver から Polars で別に計算した値(需要、太陽光、石炭、連系線、最大需要、コマ数)と、8 エリアの全日で一致した。
   - 48 コマそろった日の需要は、OCCTO のエリア別需要と平均 0.07% 以内で合う(最大の差は東北の 3.0%、四国の 2.1%)。
@@ -156,7 +158,13 @@ dbt から Iceberg に直接書く形に変えるかは、切り替えの後に�
 
 | # | 重要度 | 箇所 | 指摘(要約) | 対応 |
 |---|---|---|---|---|
-| 1 | blocking | area_supply_demand_daily.sql:64 | 設計書は「`slot_count` が 48 の日だけを使う」としているのに、途中までの日も載せている | 設計書の書き方が原因。途中までの日も載せ、使う側が選ぶ意図だったので、文を直した |
-| 2 | blocking | tests/e2e/test_gold_e2e.py | 受け入れ条件 2 の通しのテストが OCCTO だけで、エリア需給の Silver の読み込みと書き込みを確かめていない | すべてのデータについて、Silver から書き込みまでを moto で通すテストを足した |
+| 1 | blocking | area_supply_demand_daily.sql:64 | 設計書は「`slot_count` が 48 の日だけを使う」としているのに、途中までの日も載せている | 設計書の書き方が原因。途中までの日も載せ、使う側が選ぶ意図だったので、文を直した。済(第3回で確認) |
+| 2 | blocking | tests/e2e/test_gold_e2e.py | 受け入れ条件 2 の通しのテストが OCCTO だけで、エリア需給の Silver の読み込みと書き込みを確かめていない | すべてのデータについて、Silver から書き込みまでを moto で通すテストを足した。済(第3回で確認) |
 
 > The existing moto S3 end-to-end test exercises only OCCTO.
+
+### 第3回 (2026-12-30) — Codex: approved / Status: approved
+対象: 第2回の修正
+ゲート: 全成功 (1974 passed)
+
+指摘なし。
