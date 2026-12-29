@@ -1,0 +1,178 @@
+"""gold.hjks_outage_daily: disclosed outages as capacity out of service per day."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from .conftest import AS_OF, BuildGold, GoldBuild
+
+MART = "hjks_outage_daily"
+JST = ZoneInfo("Asia/Tokyo")
+LAST_DAY = AS_OF + timedelta(days=365)
+UPDATED = datetime.combine(AS_OF, time(1), tzinfo=JST)
+LISTED = ("1号", "2号", "3号", "4号", "5号", "6号")
+
+
+def _outage(
+    unit: str,
+    start: datetime,
+    recovery: date | None,
+    *,
+    category: str = "計画停止",
+    reduced: int | None = None,
+    area: str = "tokyo",
+    fuel: str | None = "火力（ガス）",
+    row_hash: str = "a",
+    listed_now: bool = True,
+    updated: datetime = UPDATED,
+) -> dict[str, Any]:
+    return {
+        "plant_code": "P1",
+        "plant_name": "発電所",
+        "unit_name": unit,
+        "area_name": area,
+        "plant_type": fuel,
+        "authorized_output_kw": 1_000_000,
+        "outage_category": category,
+        "reduced_output_kw": reduced,
+        "outage_start": start,
+        "recovery_date": recovery,
+        "row_hash": row_hash,
+        "is_in_latest_snapshot": listed_now,
+        "source_updated_at": updated,
+    }
+
+
+def _jst(year: int, month: int, day: int, hour: int = 0) -> datetime:
+    return datetime(year, month, day, hour, tzinfo=JST)
+
+
+@pytest.fixture(scope="module")
+def built(build_gold: BuildGold) -> GoldBuild:
+    return build_gold(
+        "hjks_outages",
+        silver={
+            "hjks_units": [
+                {
+                    "plant_code": "P1",
+                    "plant_name": "発電所",
+                    "unit_name": unit,
+                    "is_latest_version": True,
+                }
+                for unit in LISTED
+            ],
+            "hjks_outages": [
+                # 08:00 JST on the 10th is still the 9th in UTC.
+                _outage("1号", _jst(2026, 6, 10, 8), date(2026, 6, 12)),
+                # Held down by 300 MW from midnight, stopped on the 11th.
+                _outage(
+                    "2号",
+                    _jst(2026, 6, 10),
+                    date(2026, 6, 12),
+                    category="出力低下",
+                    reduced=300_000,
+                ),
+                _outage(
+                    "2号",
+                    _jst(2026, 6, 11, 9),
+                    date(2026, 6, 11),
+                    category="計画外停止",
+                ),
+                # The same outage listed twice, the older row ending later.
+                _outage("3号", _jst(2026, 7, 1), date(2026, 7, 3)),
+                _outage("3号", _jst(2026, 7, 1), date(2026, 7, 2), row_hash="b"),
+                # Taken back by the publisher.
+                _outage("3号", _jst(2026, 7, 20), date(2026, 7, 21), listed_now=False),
+                # Out until further notice, and the same for a retired unit.
+                _outage("4号", _jst(2015, 1, 1), None, area="kansai", fuel="原子力"),
+                _outage("廃止", _jst(2015, 1, 1), None, area="kansai", fuel="原子力"),
+                # Placeholder dates, and planned work past the last day.
+                _outage("5号", _jst(2999, 12, 31), date(9999, 12, 31), area="chubu"),
+                _outage(
+                    "6号",
+                    _jst(LAST_DAY.year, LAST_DAY.month, LAST_DAY.day),
+                    LAST_DAY + timedelta(days=30),
+                    area="shikoku",
+                    fuel=None,
+                ),
+            ],
+        },
+    )
+
+
+def test_days_are_japanese_and_the_first_and_last_are_not_full(
+    built: GoldBuild,
+) -> None:
+    rows = {
+        row["target_date"].day: row
+        for row in built.marts[MART].filter(area_name="tokyo").to_dicts()
+        if row["target_date"].month == 6
+    }
+
+    assert sorted(rows) == [10, 11, 12]
+    # Unit 1 stops at 08:00; unit 2 is held down by 300 MW from midnight.
+    assert (rows[10]["outage_mw"], rows[10]["full_day_outage_mw"]) == (1300, 300)
+    # Unit 2 now also stops, for part of the day.
+    assert (rows[11]["outage_mw"], rows[11]["full_day_outage_mw"]) == (2000, 1300)
+    # Both come back during the 12th.
+    assert (rows[12]["outage_mw"], rows[12]["full_day_outage_mw"]) == (1300, 0)
+
+
+def test_a_unit_counts_once_under_the_kind_of_its_largest_loss(
+    built: GoldBuild,
+) -> None:
+    row = built.row(MART, area_name="tokyo", target_date=date(2026, 6, 11))
+
+    assert row["unit_count"] == 2
+    assert row["planned_outage_mw"] == 1000
+    assert row["unplanned_outage_mw"] == 1000
+    assert row["output_reduction_mw"] == 0
+
+
+def test_an_outage_listed_twice_counts_once_and_one_taken_back_not_at_all(
+    built: GoldBuild,
+) -> None:
+    july = {
+        row["target_date"].day: row["outage_mw"]
+        for row in built.marts[MART].filter(area_name="tokyo").to_dicts()
+        if row["target_date"].month == 7
+    }
+
+    assert july == {1: 1000, 2: 1000, 3: 1000}
+
+
+def test_no_recovery_date_runs_to_the_last_day_unless_the_unit_is_gone(
+    built: GoldBuild,
+) -> None:
+    kansai = built.marts[MART].filter(area_name="kansai").sort("target_date")
+
+    assert kansai["target_date"][0] == date(2016, 4, 1)
+    assert kansai["target_date"][-1] == LAST_DAY
+    assert kansai.height == (LAST_DAY - date(2016, 4, 1)).days + 1
+    # One unit, not the retired one as well.
+    assert set(kansai["outage_mw"]) == {1000.0}
+    assert set(kansai["full_day_outage_mw"]) == {1000.0}
+    assert set(kansai["fuel_type"]) == {"nuclear"}
+
+
+def test_placeholder_dates_are_left_out_and_later_work_is_cut_at_a_year_ahead(
+    built: GoldBuild,
+) -> None:
+    assert built.marts[MART].filter(area_name="chubu").is_empty()
+    assert built.marts[MART].filter(area_name="shikoku")["target_date"].to_list() == [
+        LAST_DAY
+    ]
+    assert built.row(MART, area_name="shikoku")["fuel_type"] == "unknown"
+
+
+def test_a_feed_that_stopped_is_not_published(build_gold: BuildGold) -> None:
+    stale = _outage("1号", _jst(2026, 12, 1), None, updated=_jst(2026, 12, 20))
+
+    built = build_gold("hjks_outages", silver={"hjks_outages": [stale]})
+
+    assert built.exit_code != 0
+    assert any("source_updated_at" in failure for failure in built.failures)
