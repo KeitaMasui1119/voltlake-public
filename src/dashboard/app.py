@@ -14,11 +14,21 @@ import streamlit as st
 
 from dashboard import power_page, price_page
 
+PRICE_TITLE = "JEPX スポット価格"
+
 st.set_page_config(page_title="VoltLake", layout="wide")
 
 st.navigation(
     [
-        st.Page(price_page.render, title="JEPX スポット価格", url_path="prices"),
+        st.Page(price_page.render, title=PRICE_TITLE, default=True),
         st.Page(power_page.render, title="需給と停止", url_path="power"),
+        # The default page answers only at the root, whatever url_path it is
+        # given, so /prices needs an entry of its own.
+        st.Page(
+            price_page.render,
+            title=PRICE_TITLE,
+            url_path="prices",
+            visibility="hidden",
+        ),
     ]
 ).run()
