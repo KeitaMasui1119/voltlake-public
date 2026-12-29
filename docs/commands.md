@@ -596,7 +596,8 @@ which is what `gold.jepx_spot_price_area_spread` exists for.
 PYTHONPATH=src uv run --env-file .env streamlit run src/dashboard/app.py   # http://localhost:8501
 ```
 
-Five tabs, one per finding the gold tables were built to carry:
+Two pages. **JEPX スポット価格** has five tabs, one per finding the JEPX gold
+tables were built to carry:
 
 | Tab | Source table | Shows |
 |---|---|---|
@@ -605,6 +606,16 @@ Five tabs, one per finding the gold tables were built to carry:
 | 日内カーブ | `_period_profile` | intraday price curve, up to three fiscal years overlaid |
 | 月次推移 | `_monthly` | monthly mean price with its 5th-95th percentile band, up to three areas |
 | 価格イベント | `_events` | SPIKE / FLOOR events per month for one fiscal year and area, plus the event list |
+
+**需給と停止** shows what stood behind an area's price (`docs/design/dashboard-power-system.md`).
+One area and one fiscal year, chosen at the top, scope the first three tabs:
+
+| Tab | Source table | Shows |
+|---|---|---|
+| 価格と需給 | `area_market_daily` | mean price, demand, renewable share and outages per day, one panel each |
+| 停止出力 | `hjks_outage_daily` | capacity out of service by kind (planned, unplanned, reduced output), up to a year ahead |
+| 電源構成 | `area_supply_demand_daily` | each source's output as a share of the month's demand (Kyushu has none) |
+| 需要予想の誤差 | `power_usage_daily` | mean absolute error of the day-ahead peak forecast, every area and month |
 
 Design notes worth knowing before editing the charts:
 
@@ -615,14 +626,18 @@ Design notes worth knowing before editing the charts:
   carries a direct label and every chart ships a table view.
 - Colour follows the entity, not its rank. Deselecting a year does not
   repaint the others (`charts.assign_series_slots`).
-- Both heatmaps use one sequential hue. The price ramp clips at the 99th
+- Measures on different scales get a panel each, never a second y axis: where
+  two scales meet is arbitrary, so the chart would show a correlation that is
+  only their fit.
+- Every heatmap uses one sequential hue. The price ramp clips at the 99th
   percentile because a single 2021-style spike would otherwise flatten every
   ordinary day into the lightest step; the caption states the true peak.
 - The app commits to light mode (`.streamlit/config.toml`) rather than
   shipping a dark mode whose colours were never validated.
 
-`src/dashboard/queries.py` and `src/dashboard/charts.py` are free of
-Streamlit so both can be tested without a server; `app.py` is only glue.
+`queries.py` / `power_queries.py` and `charts.py` / `power_charts.py` in
+`src/dashboard/` are free of Streamlit so they can be tested without a server;
+`price_page.py` and `power_page.py` are only glue, and `app.py` lists the pages.
 
 ## Bronze Table Schema
 

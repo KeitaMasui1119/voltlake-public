@@ -26,7 +26,8 @@ Source → Raw     files exactly as downloaded, plus manifests and an ingestion 
   tests passed.
 - **Entry point**: one CLI, `src/main.py`. Orchestrators (`src/orchestration/`)
   run a dataset from raw to silver or gold and record every step in a run log.
-- **Dashboard**: a Streamlit app over the JEPX gold tables (`src/dashboard/`).
+- **Dashboard**: a Streamlit app over the gold tables (`src/dashboard/`): prices,
+  and the demand, supply and outages behind them.
 
 ## Datasets
 
