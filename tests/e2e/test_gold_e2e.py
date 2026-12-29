@@ -20,6 +20,7 @@ from pyiceberg.catalog import Catalog
 from pyiceberg.expressions import AlwaysTrue
 
 from common.dbt_project import MARTS_DIR, mart_datasets
+from common.iceberg.catalog import provision_table
 from common.iceberg.schema import build_table_schema
 from common.iceberg_window_write import write_window_replace
 from common.repo_paths import ICEBERG_SCHEMA_ROOT
@@ -60,6 +61,30 @@ SMALLEST_SILVER: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] = {
             "shikoku",
         )
     },
+    "power_usage": {
+        "power_usage_kansai_hourly": [
+            {"target_date": LAST_DAY, "hour_of_day": 0, "actual_demand": 1500}
+        ],
+        **{
+            f"power_usage_{area}_{block}": []
+            for area in (
+                "hokkaido",
+                "tokyo",
+                "chubu",
+                "hokuriku",
+                "chugoku",
+                "okinawa",
+            )
+            for block in ("hourly", "daily_summary")
+        },
+        "power_usage_kansai_daily_summary": [{"target_date": LAST_DAY}],
+    },
+    "supply_demand_actuals": {
+        f"supply_demand_actuals_{company}": [
+            {"target_date": LAST_DAY, "hour_of_day": 0, "actual_demand_10k_kw": 500}
+        ]
+        for company in ("tohoku", "chugoku", "shikoku")
+    },
 }
 
 # What a required column that no model reads is filled with, by Iceberg type.
@@ -81,8 +106,14 @@ def _silver_schema_path(table: str) -> Path:
 def _write_rows(
     catalog: Catalog, table: str, rows: Sequence[Mapping[str, Any]]
 ) -> None:
-    """Write rows to a silver table, filling the required columns they leave out."""
+    """Write rows to a silver table, filling the required columns they leave out.
+
+    No rows makes an empty table: a dataset must build when one company has none.
+    """
     path = _silver_schema_path(table)
+    if not rows:
+        provision_table(catalog, f"silver.{table}", str(path))
+        return
     schema = build_table_schema(str(path))
     fillers = {
         field.name: FILLERS[str(field.field_type)]

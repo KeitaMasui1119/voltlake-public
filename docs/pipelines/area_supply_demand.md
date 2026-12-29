@@ -35,7 +35,7 @@ flowchart TB
   MAN["手元から手動実行"] -.-> SRC
 ```
 
-`run-area-supply-demand-orchestrator --area <area>` が Raw から Silver までを 1 コマンドで流す。Gold はない。
+`run-area-supply-demand-orchestrator --area <area>` が Raw から Silver までを 1 コマンドで流す。Gold の `gold.area_supply_demand_daily`(日 × エリア)は、ワークフローの別の段が dbt で作る(`docs/design/gold-dbt.md`)。
 
 ## 3. 各層の仕様
 
