@@ -30,6 +30,7 @@ PYTHONPATH=src uv run --env-file .env python -m analysis.jepx export-supply && P
 PYTHONPATH=src uv run --env-file .env python -m analysis.jepx export-outages && PYTHONPATH=src uv run python -m analysis.jepx outages --until 2026-12-05   # stage 5: do outages move the price
 PYTHONPATH=src uv run python -m analysis.jepx export-weather-leads --until 2026-12-05 && PYTHONPATH=src uv run python -m analysis.jepx forecast-weather --until 2026-12-05   # stage 4b: week-ahead forecast with weather forecasts; the download is slow and resumes where it stopped
 PYTHONPATH=src uv run python -m analysis.jepx backtest-areas --until 2026-12-05 && PYTHONPATH=src uv run python -m analysis.jepx forecast-areas --until 2026-12-05   # stage 6: the nine area prices and a P10-P90 band; about 5 minutes a series, `--series tokyo ...` runs some of them
+PYTHONPATH=src uv run python -m analysis.jepx battery --until 2026-12-05   # stage 7: what the stage 6 forecasts would earn with a battery; after `export` and `backtest-areas`
 ```
 
 ## Git Workflow

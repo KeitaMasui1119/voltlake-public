@@ -199,23 +199,26 @@ def with_spikes(predictions: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def gain_interval(
-    predictions: pl.DataFrame, reference: str, method: str
-) -> tuple[float, float, float]:
-    """How much ``method`` lowers the mean absolute error, with a 95% interval.
+def weekly_interval(daily: np.ndarray) -> tuple[float, float, float]:
+    """The mean of consecutive days' values, with a 95% interval.
 
-    The interval resamples whole weeks, because errors of nearby days are alike.
+    The interval resamples whole weeks, because nearby days are alike.
     """
-    actual = pl.col("actual")
-    gain = (pl.col(reference) - actual).abs() - (pl.col(method) - actual).abs()
-    daily = (
-        predictions.group_by("day").agg(gain.mean().alias("gain")).sort("day")["gain"]
-    ).to_numpy()
     weeks = len(daily) // DAYS_IN_BLOCK
     blocks = daily[: weeks * DAYS_IN_BLOCK].reshape(weeks, DAYS_IN_BLOCK).mean(axis=1)
     draws = np.random.default_rng(0).choice(blocks, (BOOTSTRAP_DRAWS, weeks))
     low, high = np.quantile(draws.mean(axis=1), [0.025, 0.975])
     return float(daily.mean()), float(low), float(high)
+
+
+def gain_interval(
+    predictions: pl.DataFrame, reference: str, method: str
+) -> tuple[float, float, float]:
+    """How much ``method`` lowers the mean absolute error, with a 95% interval."""
+    actual = pl.col("actual")
+    gain = (pl.col(reference) - actual).abs() - (pl.col(method) - actual).abs()
+    daily = predictions.group_by("day").agg(gain.mean().alias("gain")).sort("day")
+    return weekly_interval(daily["gain"].to_numpy())
 
 
 def gain_table(predictions: pl.DataFrame) -> pl.DataFrame:
