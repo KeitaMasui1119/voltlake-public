@@ -250,9 +250,8 @@ stopped parsing -- so the stricter measure is the one worth gating on.
 end-to-end tests in `tests/e2e/`: they run the JEPX pipeline (source -> raw ->
 bronze -> silver -> gold) against an in-process moto S3 server, replacing only
 the HTTP download with a canned CSV. The other datasets are covered from the
-download to silver too, except power_usage (bronze to silver only) and HJKS
-(from raw), and every dbt gold table is built from hand-written silver rows
-(issue #120). What a green CI run cannot see is a source that changed its
+download to silver too, and every dbt gold table is built from hand-written
+silver rows (issue #120). What a green CI run cannot see is a source that changed its
 format, and R2-specific behaviour -- the weekly
 run below covers that. The coverage number does not include the
 integration-marked tests that exercise `common/storage_client.py`, so its low
