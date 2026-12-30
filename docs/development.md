@@ -246,9 +246,11 @@ stopped parsing -- so the stricter measure is the one worth gating on.
 `pytest -m "not integration"` skips the tests that need real R2, but not the
 end-to-end tests in `tests/e2e/`: they run the JEPX pipeline (source -> raw ->
 bronze -> silver -> gold) against an in-process moto S3 server, replacing only
-the HTTP download with a canned CSV. A green CI run is therefore evidence that
-the JEPX pipeline still ingests. It is not evidence for the other five
-datasets (issue #120), and it cannot see R2-specific behaviour -- the weekly
+the HTTP download with a canned CSV. The other datasets are covered from the
+download to silver too, except power_usage (bronze to silver only) and HJKS
+(from raw), and every dbt gold table is built from hand-written silver rows
+(issue #120). What a green CI run cannot see is a source that changed its
+format, and R2-specific behaviour -- the weekly
 run below covers that. The coverage number does not include the
 integration-marked tests that exercise `common/storage_client.py`, so its low
 line in the report is an artifact of the CI-only run, not a real gap.
