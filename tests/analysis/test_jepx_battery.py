@@ -28,7 +28,6 @@ from analysis.jepx.battery_report import (
     areas_that_pass,
     best_rivals,
     break_even,
-    run_battery,
     top_days,
 )
 from analysis.jepx.forecast import SLOTS
@@ -304,6 +303,8 @@ def test_the_command_prints_the_verdict_and_draws_three_charts(
     text = capsys.readouterr().out
     # The forecast is the price itself here, so it earns the ceiling everywhere.
     assert "areas that pass: 9 of 9" in text
+    for other in ("4 h, 85%", "2 h, 75%", "2 h, 95%"):
+        assert f"{other}: 9 of 9 would pass" in text
     assert sorted(path.name for path in tmp_path.glob("*.png")) == [
         "16_battery_ceiling.png",
         "17_battery_share.png",
@@ -316,15 +317,3 @@ def test_the_days_kept_for_the_final_judgement_are_refused(
 ) -> None:
     with pytest.raises(ValueError, match="score-reserved-days"):
         main(_command(saved, tmp_path, "2026-12-06"))
-
-
-def test_the_other_batteries_are_reported_next_to_the_main_one(
-    saved: Path, tmp_path: Path
-) -> None:
-    from analysis.jepx.forecast_areas import read_series
-
-    frames = read_series(saved / "scores", SERIES, date(2026, 12, 5))
-    text = run_battery(pl.read_parquet(saved / "prices.parquet"), frames, tmp_path)
-
-    for label in ("4 h, 85%", "2 h, 75%", "2 h, 95%"):
-        assert label in text
