@@ -274,3 +274,10 @@ main(PR #104〜#107)を取り込んだ。衝突は無し。取り込んだコー
 
 同じ日の夜に、北海道のでんき予報の過去分(2021-04-01〜2023-02-02 の 673 日)が `dlh_dev` に入った(手動実行 3 回、20:18 JST に終了)。
 増えたのは bronze と silver の `power_usage_hokkaido_*` と `gold.power_usage_daily` で、新しい表は無い。
+
+### main の取り込み (2026-12-31 未明) — Codex: 省略
+main(PR #108、文書だけ)を取り込んだ。3 つの文書(`CLAUDE.md`、`.github/workflows/CLAUDE.md`、`docs/pipelines/power_usage.md`)が、同じ段落を両側で直していたため衝突した。このブランチの書き方を残し、main が直した語句だけを当てた。コードの変更は無いので、Codex には出していない。
+ゲート: `uv run nox` の 6 セッション全成功(2268 passed)。
+
+同じ夜に、東京のでんき予報の過去分のうち 2024-04-01〜2026-12-12 の 986 日が `dlh_dev` に入った(手動実行 3 回。それより前の 731 日は、月別 ZIP が 403 で取れず未取得)。
+01:44 JST の行数は `gold.power_usage_daily` が 5,389 行、bronze の `power_usage_tokyo_*` が各 1,003 日(取り込みをした作業からの報告)。新しい表は無い。
