@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import date
+from decimal import Decimal
 
 import duckdb
 import polars as pl
@@ -17,6 +18,7 @@ import pytest
 
 from common.duckdb_utils import create_duckdb_connection
 from dashboard.queries import (
+    fetch_area_prices,
     fetch_areas,
     fetch_fiscal_years,
     fetch_intraday_profile,
@@ -390,3 +392,43 @@ def test_price_events_narrow_to_one_fiscal_year_and_area(conn) -> None:
         (date(2026, 4, 1), "SPIKE"),
         (date(2026, 4, 2), "FLOOR"),
     ]
+
+
+def test_area_prices_reach_back_before_the_year_and_stop_at_its_end(conn) -> None:
+    """The first day of a year needs the days before it; the next year does not."""
+    # Arrange
+    days = [
+        date(2025, 3, 24),
+        date(2025, 3, 25),
+        date(2025, 4, 1),
+        date(2026, 3, 31),
+        date(2026, 4, 1),
+    ]
+    rows = [
+        {
+            "delivery_date": day,
+            "time_code": code,
+            "area_name": area,
+            "area_price": Decimal("12.345"),
+        }
+        for day in days
+        for code in (2, 1)
+        for area in ("tokyo", "kyushu")
+    ]
+    conn.register(AREA_SPREAD_RELATION, pl.DataFrame(rows))
+
+    # Act
+    frame = fetch_area_prices(
+        conn,
+        area_spread_relation=AREA_SPREAD_RELATION,
+        fiscal_year=2025,
+        area_name="tokyo",
+        lead_days=7,
+    )
+
+    # Assert
+    assert frame.columns == ["delivery_date", "time_code", "area_price"]
+    assert frame["delivery_date"].unique().sort().to_list() == days[1:4]
+    assert frame["time_code"].to_list() == [1, 2] * 3
+    # The battery code works on floats; gold stores a decimal.
+    assert frame.schema["area_price"] == pl.Float64

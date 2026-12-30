@@ -550,6 +550,8 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
 - [x] ダッシュボードに、JEPX 以外の gold のページを足す(2026-12-30)
       「需給と停止」: 価格と需給 / 停止出力 / 電源構成 / 需要予想の誤差 の 4 タブ。
       設計: `docs/design/dashboard-power-system.md`。
+- [x] ダッシュボードに「蓄電池の収入」のタブを足す(2026-12-30)
+      エリアと年度ごとに、上限と、単純な 2 つの方法での収入。設計: `docs/design/dashboard-battery-tab.md`。
 - [x] `gold_jepx_monthly` / `gold_jepx_price_events` を実装する → #150
       完了。`gold.jepx_spot_price_monthly`(月 × エリア。Silver から直接集計、前年同月比は保存しない)と
       `gold.jepx_spot_price_events`(連続したスパイク / 下限張り付きのコマの塊。受渡日で区切る)。

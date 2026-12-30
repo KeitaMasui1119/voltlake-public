@@ -1,12 +1,15 @@
-"""The JEPX price page: five views over the JEPX gold tables.
+"""The JEPX price page: six views over the JEPX gold tables.
 
-Five views, one per finding the gold tables were built to carry:
+Five views, one per finding the gold tables were built to carry, and what a
+battery could make of the prices:
 
 1. a price heatmap over delivery date x time code, from the interval fact
 2. the market splitting rate per fiscal year and area, from the daily table
 3. the intraday price curve, from the period profile
 4. the monthly price trend with its 5th-95th percentile band, from the monthly table
 5. price spike / floor events per month and the event list, from the events table
+6. the income of a battery run on two simple plans, next to the most it could
+   have earned, computed from the interval fact (``battery_income.py``)
 
 This module is only glue: fetching lives in ``queries.py`` and figures in
 ``charts.py``, both free of Streamlit so they can be tested and screenshotted
@@ -18,11 +21,13 @@ from __future__ import annotations
 import polars as pl
 import streamlit as st
 
-from dashboard import charts, queries
+from analysis.jepx.battery import CEILING, DAILY_KWH, Battery
+from dashboard import battery_income, charts, queries
 from dashboard.common_page import get_connection, table_view
 from dashboard.theme import MAX_SERIES
 
 DAY_TYPES = {"平日": "weekday", "休日 (土日祝)": "holiday"}
+BATTERY = Battery()
 
 
 @st.cache_data(ttl=3600)
@@ -86,6 +91,18 @@ def load_price_events(fiscal_year: int, area_name: str) -> pl.DataFrame:
         fiscal_year=fiscal_year,
         area_name=area_name,
     )
+
+
+@st.cache_data(ttl=3600)
+def load_battery_income(fiscal_year: int, area_name: str) -> pl.DataFrame:
+    prices = queries.fetch_area_prices(
+        get_connection(),
+        area_spread_relation=queries.iceberg(queries.gold_area_spread_location()),
+        fiscal_year=fiscal_year,
+        area_name=area_name,
+        lead_days=battery_income.LEAD_DAYS,
+    )
+    return battery_income.battery_income(prices, fiscal_year, BATTERY)
 
 
 def render_price_heatmap(fiscal_year: int, area_name: str) -> None:
@@ -176,6 +193,43 @@ def render_price_events(fiscal_year: int, area_name: str) -> None:
     table_view(frame, "価格イベント")
 
 
+def render_battery_income(fiscal_year: int, area_name: str) -> None:
+    frame = load_battery_income(fiscal_year, area_name)
+    if frame.is_empty():
+        st.info("この年度・エリアの組み合わせにはデータがありません。")
+        return
+
+    means = battery_income.mean_income(frame)
+    for column, (plan, label) in zip(
+        st.columns(len(means)), charts.BATTERY_PLAN_LABELS.items(), strict=True
+    ):
+        share = battery_income.ceiling_share(means[plan], means[CEILING])
+        column.metric(
+            label,
+            f"{means[plan]:,.0f} 円/日",
+            None if plan == CEILING or share is None else f"上限の {share:.0%}",
+            delta_color="off",
+            delta_arrow="off",
+        )
+
+    months = battery_income.monthly_income(frame)
+    st.plotly_chart(
+        charts.build_battery_income(months, fiscal_year=fiscal_year), width="stretch"
+    )
+    st.caption(
+        f"1日に1回、系統から最大 {DAILY_KWH:,} kWh を買って充電し、"
+        "同じ日に売る蓄電池の収入"
+        f"（充電・放電とも {BATTERY.hours} 時間、往復の効率 {BATTERY.efficiency:.0%}、"
+        f"売買の手数料は 1 kWh あたり {BATTERY.fee:.2f} 円ずつ）。"
+        "動かす時間を見込みの価格で決め、実際のエリア価格で精算している。"
+        "電池の値段や維持費は引いていない。"
+        f"上の数字は {frame['day'].min()}〜{frame['day'].max()} の"
+        f" {frame.height:,} 日の平均。その日か直近7日に価格の欠けがある日は、"
+        "どの方法からも除いている。"
+    )
+    table_view(months, "蓄電池の収入")
+
+
 def render() -> None:
     st.title("JEPX スポット価格ダッシュボード")
     st.caption(
@@ -199,8 +253,15 @@ def render() -> None:
         )
         return
 
-    heatmap_tab, split_tab, profile_tab, monthly_tab, events_tab = st.tabs(
-        ["価格ヒートマップ", "市場分断", "日内カーブ", "月次推移", "価格イベント"]
+    heatmap_tab, split_tab, profile_tab, monthly_tab, events_tab, battery_tab = st.tabs(
+        [
+            "価格ヒートマップ",
+            "市場分断",
+            "日内カーブ",
+            "月次推移",
+            "価格イベント",
+            "蓄電池の収入",
+        ]
     )
 
     with heatmap_tab:
@@ -265,3 +326,14 @@ def render() -> None:
             key="events_area",
         )
         render_price_events(int(event_year), str(event_area))
+
+    with battery_tab:
+        left, right = st.columns(2)
+        battery_year = left.selectbox("年度", fiscal_years, key="battery_year")
+        battery_area = right.selectbox(
+            "エリア",
+            areas,
+            index=areas.index("tokyo") if "tokyo" in areas else 0,
+            key="battery_area",
+        )
+        render_battery_income(int(battery_year), str(battery_area))
