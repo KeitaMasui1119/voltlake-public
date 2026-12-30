@@ -1,4 +1,4 @@
-"""Read the one gold table the analysis needs, and the Parquet copy of it."""
+"""Read the tables the analysis needs, and the Parquet copies of them."""
 
 from __future__ import annotations
 
@@ -22,14 +22,31 @@ SUPPLY_COLUMNS = (
     "solar_mw",
     "wind_mw",
 )
+OUTAGE_TABLE = "gold.hjks_outage_daily"
+OUTAGE_COLUMNS = (
+    "target_date",
+    "area_name",
+    "fuel_type",
+    "outage_mw",
+    "unplanned_outage_mw",
+)
 
 
 def export_prices(catalog_name: str, path: Path) -> int:
     """Copy the gold rows to ``path``. Reads the catalog and storage only."""
-    table = get_catalog(catalog_name).load_table(SOURCE_TABLE)
-    frame = pl.from_arrow(table.scan(selected_fields=COLUMNS).to_arrow())
+    return _export(catalog_name, SOURCE_TABLE, COLUMNS, path)
+
+
+def export_outages(catalog_name: str, path: Path) -> int:
+    """Copy the daily outages to ``path``. Reads the catalog and storage only."""
+    return _export(catalog_name, OUTAGE_TABLE, OUTAGE_COLUMNS, path)
+
+
+def _export(catalog_name: str, name: str, columns: tuple[str, ...], path: Path) -> int:
+    table = get_catalog(catalog_name).load_table(name)
+    frame = pl.from_arrow(table.scan(selected_fields=columns).to_arrow())
     if not isinstance(frame, pl.DataFrame):
-        raise TypeError(f"{SOURCE_TABLE} did not read as a table")
+        raise TypeError(f"{name} did not read as a table")
     path.parent.mkdir(parents=True, exist_ok=True)
     frame.write_parquet(path)
     return frame.height

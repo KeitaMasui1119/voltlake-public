@@ -1,4 +1,4 @@
-"""The ten charts. Titles describe; the findings live in the README.
+"""The twelve charts. Titles describe; the findings live in the README.
 
 Built on ``Figure`` rather than pyplot, so no display backend is involved.
 """
@@ -369,6 +369,66 @@ def plot_solar_floor(table: pl.DataFrame, period: str, path: Path) -> None:
     axes.set_xlabel("太陽光 ÷ 需要")
     axes.set_ylabel("下限に張り付いた割合（％）")
     _legend(axes)
+    _save(figure, path)
+
+
+OUTAGE_NOTE = "出典: JEPX スポット市場、発電情報公開システム HJKS（voltlake Gold）。"
+
+
+def plot_outage_season(panel: pl.DataFrame, period: str, path: Path) -> None:
+    """Monthly outages above the monthly price: two panels, one time axis."""
+    monthly = (
+        panel.group_by("day")
+        .agg(pl.col("outage_mw").sum(), pl.col("price").mean())
+        .group_by(pl.col("day").dt.month_start().alias("month"))
+        .agg(pl.col("outage_mw").mean() / 1000, pl.col("price").mean())
+        .sort("month")
+    )
+    figure = _figure(
+        "発電所の停止と価格の、月ごとの動き",
+        f"9エリアの停止出力の合計と、エリア価格の平均。{period}（最後の月は途中まで）",
+        OUTAGE_NOTE,
+    )
+    months = monthly["month"].to_list()
+    panels = (
+        ("outage_mw", "停止出力（GW）", ORANGE, 0.50),
+        ("price", "価格（円/kWh）", BLUE, 0.12),
+    )
+    for column, label, color, bottom in panels:
+        axes = figure.add_axes((0.09, bottom, 0.87, 0.31))
+        axes.plot(months, monthly[column].to_list(), color=color, lw=2.2, marker="o")
+        axes.set_ylim(bottom=0)
+        axes.set_ylabel(label)
+        axes.grid()
+        if column == "outage_mw":
+            axes.tick_params(labelbottom=False)
+    _save(figure, path)
+
+
+def plot_outage_event(response: pl.DataFrame, period: str, path: Path) -> None:
+    """The price around a jump in unplanned outages, with its 95% interval."""
+    offsets = response["offset"].to_list()
+    figure = _figure(
+        "計画外停止が急に増えた日の前後の価格",
+        f"前の週の同じ曜日との差から、ふだんの差を引いた平均。帯は95%区間。{period}",
+        OUTAGE_NOTE + "0日目 = 計画外停止が前日より500MW以上増えた日。",
+    )
+    axes = _axes(figure)
+    axes.fill_between(
+        offsets,
+        response["low"].to_list(),
+        response["high"].to_list(),
+        color=BLUE,
+        alpha=0.15,
+        lw=0,
+    )
+    axes.plot(offsets, response["effect"].to_list(), color=BLUE, lw=2.2, marker="o")
+    axes.axhline(0, color=SUB, lw=1)
+    axes.axvline(0, color=SUB, lw=1)
+    axes.grid(axis="y")
+    axes.set_xticks(offsets, [f"{offset:+d}" if offset else "0" for offset in offsets])
+    axes.set_xlabel("停止が増えた日からの日数")
+    axes.set_ylabel("価格の差（円/kWh）")
     _save(figure, path)
 
 

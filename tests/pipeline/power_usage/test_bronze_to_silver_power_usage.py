@@ -32,6 +32,7 @@ from pipeline.power_usage.bronze_to_silver_power_usage import (
     INTERVAL5_METRICS,
     INTERVAL5_ROW_COUNT,
     TARGET_DATE_COLUMN,
+    _drop_rejected_loads,
     _hourly_column,
     _interval5_column,
     count_demand_values,
@@ -64,6 +65,31 @@ def conn() -> Iterator[duckdb.DuckDBPyConnection]:
 def _register(conn: duckdb.DuckDBPyConnection, rows: list[dict[str, object]]) -> None:
     frame = pl.DataFrame(rows)
     conn.register(SOURCE_RELATION, frame)
+
+
+@pytest.mark.parametrize(
+    ("rejected_loads", "kept"),
+    [
+        ((), [1, 2, 3, 4]),
+        (("20260815T",), [2, 3, 4]),
+        (("20260815T", "20261230T"), [3, 4]),
+    ],
+)
+def test_drop_rejected_loads(rejected_loads: tuple[str, ...], kept: list[int]) -> None:
+    bronze = pl.DataFrame(
+        {
+            "source_data": [
+                "raw/x/target_date=2021-01-01/ingested_at=20260815T015951/a.csv",
+                "raw/x/target_date=2021-01-01/ingested_at=20261230T015951/a.csv",
+                # The load's day as a target date is not the load.
+                "raw/x/target_date=20260815T/ingested_at=20261231T015951/a.csv",
+                None,
+            ],
+            "row": [1, 2, 3, 4],
+        }
+    )
+
+    assert _drop_rejected_loads(bronze, rejected_loads)["row"].to_list() == kept
 
 
 # ---------------------------------------------------------------------------

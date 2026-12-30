@@ -28,7 +28,7 @@ from dashboard.theme import (
 HEATMAP_CLIP_QUANTILE = 0.99
 
 
-def _sequential_colorscale() -> list[list[object]]:
+def sequential_colorscale() -> list[list[object]]:
     """Spread the one-hue ramp evenly across 0..1."""
     last = len(SEQUENTIAL_BLUE) - 1
     return [[index / last, color] for index, color in enumerate(SEQUENTIAL_BLUE)]
@@ -59,7 +59,7 @@ def build_price_heatmap(frame: pl.DataFrame) -> go.Figure:
             z=pivot.select([str(code) for code in time_codes]).to_numpy(),
             x=[slot_label(code) for code in time_codes],
             y=pivot["delivery_date"].to_list(),
-            colorscale=_sequential_colorscale(),
+            colorscale=sequential_colorscale(),
             zmin=0,
             zmax=upper or None,
             colorbar={"title": "円/kWh", "outlinewidth": 0},
@@ -86,7 +86,7 @@ def build_split_rate_heatmap(frame: pl.DataFrame) -> go.Figure:
             z=pivot.select(areas).to_numpy(),
             x=areas,
             y=pivot["fiscal_year"].to_list(),
-            colorscale=_sequential_colorscale(),
+            colorscale=sequential_colorscale(),
             zmin=0,
             zmax=100,
             colorbar={"title": "%", "outlinewidth": 0},

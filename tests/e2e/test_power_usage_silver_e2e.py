@@ -8,6 +8,7 @@ read (docs/design/power-usage-silver-read.md).
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -26,6 +27,7 @@ from pyiceberg.table import Table
 from common.iceberg.catalog import provision_table
 from common.iceberg_window_write import column_bound
 from common.polars_utils import add_metadata
+from pipeline.power_usage import bronze_to_silver_power_usage
 from pipeline.power_usage.bronze_to_silver_power_usage import (
     build_bronze_row_filter,
     run_bronze_to_silver_power_usage,
@@ -48,14 +50,20 @@ REVISIONS = (
 )
 
 
-def _append_bronze_row(table: Table, name: str, revision: tuple[str, str, str]) -> None:
+def _append_bronze_row(
+    table: Table,
+    name: str,
+    revision: tuple[str, str, str],
+    *,
+    source_data: str | None = None,
+) -> None:
     target_date, file_updated_at, value = revision
     schema = table.schema().as_arrow()
     row: dict[str, Any] = {field: None for field in schema.names}
     row.update(
         target_date=target_date,
         file_updated_at=file_updated_at,
-        source_data=f"{target_date}/{file_updated_at}",
+        source_data=source_data or f"{target_date}/{file_updated_at}",
         status="loaded",
     )
     row[VALUE_COLUMNS[name]] = value
@@ -139,6 +147,96 @@ def test_no_window_rebuilds_every_day(
     assert [files for _, files in bronze_scans] == [5, 5, 5]
     daily = _silver(bronze_catalog, "daily_summary").sort("target_date")
     assert daily["today_peak_supply_capacity"].to_list() == [100, 201, 300, 400]
+
+
+def test_a_company_without_rejected_loads_keeps_every_day(
+    provisioned_catalog: Catalog, catalog_name: str
+) -> None:
+    chubu = AREAS["chubu"]
+    for name in TABLE_NAMES:
+        identifier = chubu.table_identifier("bronze", name)
+        provision_table(
+            provisioned_catalog, identifier, chubu.schema_path("bronze", name)
+        )
+        _append_bronze_row(
+            provisioned_catalog.load_table(identifier),
+            name,
+            REVISIONS[0],
+            source_data="raw/power_usage/chubu/ingested_at=20260815T015951/a.csv",
+        )
+
+    result = run_bronze_to_silver_power_usage(
+        area=chubu.area, catalog_name=catalog_name
+    )
+
+    assert {name: write.rows_written for name, write in result.writes.items()} == {
+        "daily_summary": 1,
+        "hourly": 24,
+        "interval5": 288,
+    }
+
+
+def test_a_rejected_load_is_not_read_even_when_its_file_is_newer(
+    bronze_catalog: Catalog, catalog_name: str
+) -> None:
+    # The bulk load of 2026-08-15 holds Okinawa's report under Hokuriku's name,
+    # on some days with a later update time than Hokuriku's own file.
+    for name in TABLE_NAMES:
+        table = bronze_catalog.load_table(AREA.table_identifier("bronze", name))
+        for day, updated in (
+            ("2026-11-27", "2026/12/05 10:00 UPDATE"),
+            ("2026-11-26", "2026/11/27 00:13 UPDATE"),
+        ):
+            _append_bronze_row(
+                table,
+                name,
+                (day, updated, "999"),
+                source_data=(
+                    f"raw/power_usage/hokuriku/target_date={day}/"
+                    "ingested_at=20260815T015951/juyo_05.csv"
+                ),
+            )
+
+    run_bronze_to_silver_power_usage(area=AREA.area, catalog_name=catalog_name)
+
+    daily = _silver(bronze_catalog, "daily_summary").sort("target_date")
+    # 11-26 has no other file, so it has no row rather than Okinawa's.
+    assert daily["target_date"].min() == date(2026, 11, 27)
+    assert daily["today_peak_supply_capacity"].to_list() == [100, 201, 300, 400]
+    for name in ("hourly", "interval5"):
+        assert _silver(bronze_catalog, name)["actual_demand"].max() == 400
+
+
+def test_an_earlier_silver_start_clears_what_a_rejected_load_left(
+    bronze_catalog: Catalog, catalog_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange: silver still holds a day built before the load was rejected.
+    for name in TABLE_NAMES:
+        _append_bronze_row(
+            bronze_catalog.load_table(AREA.table_identifier("bronze", name)),
+            name,
+            ("2026-11-26", "2026/11/27 00:13 UPDATE", "999"),
+            source_data="raw/power_usage/hokuriku/ingested_at=20260815T015951/a.csv",
+        )
+    with monkeypatch.context() as before_the_rule:
+        accepting = {**AREAS, AREA.area: replace(AREA, rejected_loads=())}
+        before_the_rule.setattr(bronze_to_silver_power_usage, "AREAS", accepting)
+        run_bronze_to_silver_power_usage(area=AREA.area, catalog_name=catalog_name)
+    assert _silver(bronze_catalog, "hourly")["target_date"].min() == date(2026, 11, 26)
+
+    # Act: the window starts before the first day with an accepted file.
+    run_bronze_to_silver_power_usage(
+        area=AREA.area,
+        catalog_name=catalog_name,
+        from_date=date(2026, 11, 20),
+        to_date=date(2026, 11, 27),
+    )
+
+    # Assert: only the rejected day is gone.
+    kept = [date(2026, 11, day) for day in (27, 28, 29, 30)]
+    for name in TABLE_NAMES:
+        days = _silver(bronze_catalog, name)["target_date"].unique().sort().to_list()
+        assert days == kept
 
 
 def _from(day: str) -> BooleanExpression:

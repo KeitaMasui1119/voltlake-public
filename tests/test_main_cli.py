@@ -765,3 +765,19 @@ def test_check_jepx_gold_returns_normally_on_warnings_only(
     monkeypatch: pytest.MonkeyPatch, parser: argparse.ArgumentParser
 ) -> None:
     _run_check_jepx_gold(monkeypatch, parser, "warn")
+
+
+def test_no_command_prints_usage_and_exits_2(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It used to run bootstrap-storage, which creates buckets."""
+    monkeypatch.setattr("sys.argv", ["main.py"])
+    monkeypatch.setattr(
+        main_module, "dispatch", lambda *_, **__: pytest.fail("a command was run")
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        main_module.main()
+
+    assert exit_info.value.code == 2
+    assert "usage:" in capsys.readouterr().err

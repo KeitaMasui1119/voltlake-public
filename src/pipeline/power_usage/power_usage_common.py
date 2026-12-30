@@ -50,6 +50,10 @@ class PowerUsageArea:
     # are read but not kept. Tokyo adds solar as a whole-percent share of
     # demand, which the two kept values give back.
     interval5_ignored_columns: int = 0
+    # Loads whose files turned out to hold another company's report, each by the
+    # start of its raw keys' ingested_at. Raw and bronze keep them; silver does
+    # not read them.
+    rejected_loads: tuple[str, ...] = ()
 
     @property
     def dataset_name(self) -> str:
@@ -156,9 +160,11 @@ AREAS: dict[str, PowerUsageArea] = {
             url_template=(
                 "https://www.rikuden.co.jp/nw/denki-yoho/csv/juyo_05_{date_label}.csv"
             ),
-            # Per an early scraping prototype (a notebook, since removed),
-            # Hokuriku only publishes this snapshot format from this date onward.
-            earliest_date=date(2020, 4, 1),
+            # The oldest day the site still serves (2026-12-30): 404 before it.
+            earliest_date=date(2020, 12, 31),
+            # A bulk load from local copies, 2020-04-01..2025-12-12. All of it is
+            # Okinawa's report (docs/design/gold-dbt.md).
+            rejected_loads=("20260815T",),
         ),
         PowerUsageArea(
             area="chubu",

@@ -484,8 +484,8 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
 - [x] `gold.area_supply_demand_daily`、`gold.power_usage_daily`、`gold.supply_demand_actuals_daily`、
       `gold.occto_unit_generation_daily`、`gold.occto_generation_by_fuel_daily`、`gold.jma_forecast_latest_daily`、
       `gold.hjks_outage_daily`、`gold.area_market_daily`(価格・需要・再エネ・停止を日 × エリアで並べた表)
-- [ ] `gold.hjks_outage_daily` に、2026-12-12 より前に廃止されたユニットの停止をどう載せるか決める（今は除いていて、
-      九州で 16%、四国で 13% 少なく出る。OCCTO の発電実績に最後に載った日で打ち切る案がある。`gold-dbt.md`）
+- [x] `gold.hjks_outage_daily` に、2026-12-12 より前に廃止されたユニットの停止を載せる（OCCTO の発電実績に最後に
+      載った日まで。2024-03-25 より前に廃止されたユニットは、廃止日が分からないので除く。`gold-dbt.md`）
 - [ ] `silver.power_usage_hokuriku_*` の 2020-04-01〜2025-12-12 を取り直す（中身が沖縄の値。`gold-dbt.md`）。
       取り直したら `src/dbt/voltlake/macros/power_usage.sql` の除外を外す
 - [ ] 残りのデータと、データをまたぐ「日 × エリア」の表
@@ -547,6 +547,9 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
       **色は順位ではなく実体に従う**（`assign_series_slots`）。年度を1つ外しても
       残りの線の色が変わらない。実装当初は選択順で色を割り当てており、
       アンチパターンを踏んでいたのを修正した。
+- [x] ダッシュボードに、JEPX 以外の gold のページを足す(2026-12-30)
+      「需給と停止」: 価格と需給 / 停止出力 / 電源構成 / 需要予想の誤差 の 4 タブ。
+      設計: `docs/design/dashboard-power-system.md`。
 - [x] `gold_jepx_monthly` / `gold_jepx_price_events` を実装する → #150
       完了。`gold.jepx_spot_price_monthly`(月 × エリア。Silver から直接集計、前年同月比は保存しない)と
       `gold.jepx_spot_price_events`(連続したスパイク / 下限張り付きのコマの塊。受渡日で区切る)。
@@ -574,14 +577,17 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
       （`check-jepx-gold` の鮮度チェックで発覚）。JEPX の公開時刻は未確認のため、1日2回のまま運用している。
       WSL での手動実行は 13:20 / 21:20 JST の前後30分を避ける。
 
-- [ ] 予測を実運用の形にする（今は `docs/analysis/jepx/` の段階4b が 1 週間先の手元の評価で、定期実行はしていない）。計画していた内容:
+- [x] 発電所の停止と価格の関係を調べる(段階5、2026-12-30)
+      停止を足しても、価格の説明は良くなるとは言えなかった。設計: `docs/design/jepx-outage-effect.md`、結果: `docs/analysis/jepx/README.md`。
+- [ ] 予測を実運用の形にする（今は `docs/analysis/jepx/` の段階4b が 1 週間先の手元の評価で、定期実行はしていない。
+      設計の案: `docs/design/jepx-forecast-daily.md`、2026-12-30）。計画していた内容:
       本命は翌日(D+1)。前日同コマ・前週同曜日同コマ・直近 7 日の同コマ平均をベースラインにし、
       これに勝てないモデルは採らない。分割は時系列順で、予測時点に無い情報は使わない。通常時とスパイク時の
       誤差は分けて評価する。0.01 円に張り付くコマ(九州で多い)は、分類と回帰を分けることを検討する。
       2 週間先は点予測にせず分布(P10 / P50 / P90)にする(使える気象予報が無いため)。予測は上書きせず
       追記し、後から実績と突き合わせる
-- [ ] CLI を引数なしで実行すると `bootstrap-storage` が走る。usage を表示して終了コード 2 にするかを決める
-      （互換性が変わるので保留していた）
+- [x] CLI を引数なしで実行すると `bootstrap-storage`（バケットを作る）が走っていた。usage を表示して
+      終了コード 2 にした（2026-12-30。引数なしで呼ぶ workflow やスクリプトは無いことを確かめた）
 
 ### 実装時に判明した事実
 

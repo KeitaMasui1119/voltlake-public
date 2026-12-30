@@ -279,6 +279,36 @@ def test_the_copy_is_one_commit_even_in_small_batches(
     assert len(copied.metadata.metadata_log) == 1
 
 
+def test_the_source_is_read_a_few_files_at_a_time(
+    source: SqlCatalog, target: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading every file at once held a whole 7 GB table in memory."""
+    # Arrange
+    table = _make_source(source)
+    files = len(list(table.scan().plan_files()))
+    assert files > 2
+    groups: list[int] = []
+    read = mig.ArrowScan.to_record_batches
+
+    def record(self: Any, tasks: Any) -> Any:
+        tasks = list(tasks)
+        groups.append(len(tasks))
+        return read(self, tasks)
+
+    monkeypatch.setattr(mig, "FILES_PER_READ", 2)
+    monkeypatch.setattr(mig.ArrowScan, "to_record_batches", record)
+
+    # Act
+    result = mig.copy_table(source, target, IDENT, checksum=lambda _: (0, 0))
+
+    # Assert
+    assert result.status == "copied"
+    assert max(groups) == 2
+    assert sum(groups) == files
+    monkeypatch.undo()
+    assert _check(source, target).ok
+
+
 def test_an_evolved_schema_copies_old_rows_as_null(
     source: SqlCatalog, target: Any
 ) -> None:
