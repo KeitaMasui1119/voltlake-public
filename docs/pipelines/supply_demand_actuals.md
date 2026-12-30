@@ -24,7 +24,7 @@ flowchart TB
   SRC["各社のサイト<br/>年次 CSV<br/>(その年の全時刻)"] -->|"scrape-supply-demand-actuals-&lt;company&gt;<br/>HTML なら保存しない<br/>sha256 が同じならスキップ"| RAW["Raw<br/>raw/supply_demand_actuals/&lt;company&gt;/year=YYYY/"]
   RAW -->|"ingest-supply-demand-actuals-raw-to-bronze-&lt;company&gt;<br/>対象日の行だけ抜き出して append"| BRZ["Bronze<br/>bronze.supply_demand_actuals_&lt;company&gt;"]
   BRZ -->|"ingest-supply-demand-actuals-bronze-to-silver-&lt;company&gt;<br/>型付け → 区間置換"| SLV["Silver<br/>silver.supply_demand_actuals_&lt;company&gt;"]
-  MAN["手元から手動実行"] -.-> SRC
+  MAN["定期実行と手動起動"] -.-> SRC
 ```
 
 `run-supply-demand-actuals-orchestrator --company <company>` が Raw から Silver までを 1 コマンドで流す。Raw は年ごとに 1 回、Bronze は日ごと、Silver は範囲全体で 1 回。Gold の `gold.supply_demand_actuals_daily`(日 × エリア)は、ワークフローの別の段が dbt で作る(`docs/design/gold-dbt.md`)。
@@ -77,7 +77,6 @@ Raw や Bronze で例外が出ても、`failed` ステップとして `metadata.
 
 ## 7. 既知のリスクと未決事項
 
-- **定期実行が無い**: 手元で流したときだけ更新される。定期実行に載せるかは未決。年次ファイルから取り直せるデータなので、載せるなら power_usage と同じ形(`schedule` だけ、直近数日を重ねる)が候補になる
 - **東京電力は未着手**: 今年分の年次アーカイブが未公開で、別方式を検討していた。この系統には入っていない(#142 は `area_supply_demand` の東京で完了として閉じた)
 - **関西・北海道・沖縄・中部・系統の需給**: 未調査(→ #141、#137)
 - **この系統は需要の実績だけ**: 電源別の内訳が要る分析には、`area_supply_demand`(30 分、MW)を使う
