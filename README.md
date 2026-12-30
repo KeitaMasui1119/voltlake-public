@@ -12,13 +12,39 @@ Actions and a Cloudflare Worker collect it on a schedule, from raw files to gold
 tables. A Streamlit dashboard and an [analysis of JEPX prices](#what-the-prices-show)
 read the result.
 
+![The dashboard's intraday price curves for Kyushu on weekdays, fiscal years 2005, 2015 and 2025](docs/images/dashboard_intraday.png)
+
+*The dashboard, reading the gold tables: Kyushu's average weekday price by time of
+day. In twenty years the midday plateau turned into a dip, and the evening became
+the expensive part of the day. Source: JEPX spot market, processed by this project.*
+
 ## How it works
 
-```
-Source → Raw     files exactly as downloaded, plus manifests and an ingestion log
-       → Bronze  PyIceberg tables, every column a string, source shape kept, audit columns
-       → Silver  DuckDB transforms into typed, deduplicated tables (window replace, not upsert)
-       → Gold    aggregates for one use: JEPX in DuckDB from Python, the others in dbt
+```mermaid
+flowchart TB
+    subgraph sources["Public sources"]
+        direction TB
+        jepx["JEPX<br/>spot prices"]
+        occto["OCCTO<br/>area demand,<br/>unit generation"]
+        operators["Transmission operators<br/>demand, supply by source"]
+        hjks["HJKS<br/>plant outages"]
+        jma["JMA<br/>weather forecasts"]
+    end
+    subgraph lake["Object storage and Iceberg catalog"]
+        direction LR
+        raw["Raw<br/>files as downloaded,<br/>manifests, log"]
+        bronze["Bronze<br/>every column a string,<br/>source shape kept"]
+        silver["Silver<br/>typed,<br/>deduplicated"]
+        gold["Gold<br/>tables for one use"]
+        raw -- Polars --> bronze -- DuckDB --> silver -- "dbt, tests" --> gold
+    end
+    subgraph readers["Readers of the gold tables"]
+        direction TB
+        dashboard["Streamlit dashboard"]
+        analysis["Price analysis and forecasts"]
+    end
+    sources -- "GitHub Actions and a Cloudflare Worker, on schedule" --> lake
+    lake --> readers
 ```
 
 - **Storage**: any S3-compatible store. Four `AWS_*` variables decide which one;
@@ -112,9 +138,32 @@ Source: JEPX spot market, processed by this project.*
   mean absolute error was 1.31 yen/kWh in FY2025 and 2.93 in FY2026 (to
   2026-12-05), against 1.68 and 3.89 for the best simple method. It still misses
   price spikes.
+- **The same model works for the area prices, less surely.** It had the smallest
+  error in all nine areas in both years, but the lead over the next best method is
+  clearly more than chance in both years only in Tohoku, Tokyo and Chubu.
+- **A price range has to be corrected by its own recent misses.** The range learned
+  to hold 80% of the prices held 67% (FY2025) and 61% (FY2026) one day ahead.
+  Moved by the misses of the last 56 days, it held 79% and 80%.
 - **No effect of power plant outages on the average price was found.** Neither a
   price model nor a before-and-after comparison of 139 sudden outages (500 MW or
   more) showed one. An effect well below 1 yen/kWh cannot be ruled out.
+
+## How the data is kept right
+
+- **A gold table is tested before it is published.** dbt builds it in a throwaway
+  file and runs the data tests there. The published table is replaced as a whole,
+  and only if every test passed; otherwise the last good one stays. (JEPX's gold
+  tables are older: Python writes them, and a check runs after them.)
+- **Sources check each other.** One bulk load had put Okinawa's demand under
+  Hokuriku's name for 2,082 days, and no test noticed. Every operator's demand
+  since April 2024 is now compared, hour by hour, with all ten areas at OCCTO, and
+  a day that fits another area far better stops the build. Tried on 88,110 days
+  filed under the wrong area, it missed 5; it stopped none of 9,790 right ones.
+- **A rerun is safe.** Silver and gold are written by replacing a window of dates or
+  the whole table, so running a day twice gives the same rows. Every row carries the
+  id of the run that wrote it.
+- **A change to the code is tested before it is merged.** More than 2,000 tests run
+  on its pull request, including end-to-end runs from download to gold.
 
 ## Documentation
 
@@ -166,9 +215,10 @@ Two sources are deliberately left alone:
   access from outside Japan, which includes the Actions runners. The block is
   respected, not worked around; Okinawa is collected by hand only.
 
-The only data files in the repository are small samples used by the tests and
-the charts of the JEPX analysis. `tests/fixtures/README.md` gives each
-fixture's source and the credit its publisher asks for.
+The only data files in the repository are small samples used by the tests, the
+charts of the JEPX analysis and one picture of the dashboard's price page.
+`tests/fixtures/README.md` gives each fixture's source and the credit its publisher
+asks for.
 
 - `tests/fixtures/jma_forecast/`, `tests/fixtures/jma_forecast_xml/`: JMA
   forecasts for the Tokyo office, unedited (出典：気象庁ホームページ)
@@ -180,6 +230,8 @@ fixture's source and the credit its publisher asks for.
 - `docs/analysis/jepx/img/`: charts made from JEPX prices, Open-Meteo weather
   and HJKS outages, processed by this project. The stage 3 charts, drawn from the
   operators' area supply and demand, are not included.
+- `docs/images/dashboard_intraday.png`: the dashboard's JEPX price page, made from
+  JEPX prices, processed by this project.
 
 ## License
 
