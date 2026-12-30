@@ -24,6 +24,7 @@ flowchart TB
   SRC["各社のサイト<br/>年次 CSV<br/>(その年の全時刻)"] -->|"scrape-supply-demand-actuals-&lt;company&gt;<br/>HTML なら保存しない<br/>sha256 が同じならスキップ"| RAW["Raw<br/>raw/supply_demand_actuals/&lt;company&gt;/year=YYYY/"]
   RAW -->|"ingest-supply-demand-actuals-raw-to-bronze-&lt;company&gt;<br/>対象日の行だけ抜き出して append"| BRZ["Bronze<br/>bronze.supply_demand_actuals_&lt;company&gt;"]
   BRZ -->|"ingest-supply-demand-actuals-bronze-to-silver-&lt;company&gt;<br/>型付け → 区間置換"| SLV["Silver<br/>silver.supply_demand_actuals_&lt;company&gt;"]
+  SLV -->|"run-gold-orchestrator<br/>dbt で集計とテスト → 表全体を置換"| GLD["Gold<br/>gold.supply_demand_actuals_daily<br/>全社で 1 テーブル"]
   MAN["定期実行と手動起動"] -.-> SRC
 ```
 
@@ -36,10 +37,11 @@ flowchart TB
 | Raw | 各社の年次 CSV | `raw/supply_demand_actuals/<company>/year=<年>/ingested_at=<時刻>/<ファイル名>` と `metadata.json`。manifest は `raw/supply_demand_actuals/<company>/manifests/year=<年>/latest.json` | 年ごとに 1 ファイル | manifest の sha256 が同じならスキップ。スナップショットの prefix の下の固定キーは書き換えない | `scrape-supply-demand-actuals-<company>` |
 | Bronze | Raw の年次 CSV | `bronze.supply_demand_actuals_<company>`(全列 string:`target_date`、`target_time`、`actual_demand_10k_kw`) | 1 日 24 行(1 時間ごと)。年次 CSV から `target_date`(既定は前日)の行だけを抜き出して append する。日付は ISO、時刻は 0 埋めの `HH:MM` に正規化 | 実行のたびに Raw のキーが新しくなるので、`source_data` では重複を判定できない。代わりに、Bronze にその `target_date` の行がすでにあるかを見る | `ingest-supply-demand-actuals-raw-to-bronze-<company>` |
 | Silver | Bronze | `silver.supply_demand_actuals_<company>`(`target_date`、`hour_of_day`、`delivery_datetime`(JST の開始時刻、timestamptz)、`actual_demand_10k_kw`(long)) | `target_date` × `hour_of_day`。`target_date` の年でパーティション | 対象日の範囲を物理的に置き換える。同じキーの版が複数あれば `ingestion_time` が最新の 1 行を採る | `ingest-supply-demand-actuals-bronze-to-silver-<company>` |
+| Gold | Silver(全社) | `gold.supply_demand_actuals_daily`(需要、最大・最小需要。MWh と MW) | `target_date` × `area_name` | 毎回、全期間を作り直し、表全体を 1 回のコミットで置き換える。テストに落ちたとき、0 行のとき、公開中の行数の 9 割を下回るときは書かず、前の表を残す | `run-gold-orchestrator --dataset supply_demand_actuals` |
 
 - **会社ごとの違い**: Raw・Bronze・Silver は各 1 実装で(`source_to_raw_supply_demand_actuals.py` など)、会社は引数で指定する。URL・ファイル名・ヘッダー行数・追加の列といった違いは、`src/pipeline/supply_demand_actuals/supply_demand_actuals_common.py` の会社の表(`SDA_COMPANIES`)に持つ。コマンドは会社ごとに分かれている。スキーマ CSV は会社ごとに 1 本
 - **単位**: 万kW のまま持つ(列名は `actual_demand_10k_kw`)。`area_supply_demand` の MW とは 10 倍違う。比べるときは換算が要る
-- **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/supply_demand_actuals/supply_demand_actuals_<company>.csv`
+- **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/supply_demand_actuals/supply_demand_actuals_<company>.csv` と `configuration/iceberg/schema/gold/supply_demand_actuals/supply_demand_actuals_daily.csv`
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に、`supply_demand_actuals_<company>` として取得したファイルを記録する。Bronze は、その年の最新のスナップショットを取り込みログから解決する。書き込みは条件付き書き込みの再試行ループを通る
 - **実行の記録**: `metadata.pipeline_run_log` に `supply_demand_actuals_<company>` のステップが残り、`execution_id` で 1 回の実行をたどれる
 - **カタログ**: SQLite のカタログ DB は git 管理外のローカル状態。手元から流すときは、先に `restore-catalog --force` で storage に合わせ、流した後に `backup-catalog` が走る(カタログを使うコマンドの成功後に自動)
@@ -62,6 +64,7 @@ flowchart TB
 | HTML の検知(`reject_html_body`) | 取得した本文が HTML なら、何も保存せずに止める | そのステップが失敗し、終了コード 1 |
 | 重複の防止 | Bronze にその `target_date` の行がすでにあれば、追記しない | `SKIPPED`(正常系) |
 | Silver の重複排除 | 同じ `target_date` × `hour_of_day` の版が複数あれば、`ingestion_time` が最新の 1 行を採る | 行は失われない(古い版は Bronze に残る) |
+| Gold のテスト(dbt、書く前に毎回) | `target_date` × `area_name` の重複が無い。最新の対象日が 5 日以内。需要が 1〜2,000,000 MWh、時刻数が 1〜24。0 行でなく、公開中の行数の 9 割を下回らない | gold は前の表のまま残り、run が失敗する。1 社だけの遅れは警告だけで、ほかの社は公開する |
 
 Raw や Bronze で例外が出ても、`failed` ステップとして `metadata.pipeline_run_log` に記録してから再送出する。失敗した実行が記録に残らないことは無い。
 
@@ -71,7 +74,7 @@ Raw や Bronze で例外が出ても、`failed` ステップとして `metadata.
 - **取り逃しの影響**: 失われない。年次ファイルに過去の時刻がすべて残るので、取り直せる。止まっている間は、Silver が古くなるだけ
 - **リトライ方針**: HTTP の 1 リクエスト単位で再試行する(`BaseHttpScraper`。タイムアウト、接続断、429 / 5xx を最大 3 回試行、待ちは 2 秒 → 4 秒)。その他の 4xx は再試行しない。ステップ単位の再試行は無く、再試行を使い切った失敗は、次の run を待つか手で再実行する(`docs/design/http-retry.md`、#154)
 - **復旧手順**:
-  1. 範囲を取り直すとき: `run-supply-demand-actuals-orchestrator --company <company> --target-date <from> --to-date <to>`
+  1. 範囲を取り直すとき: `supply-demand-pipeline.yml` を `workflow_dispatch` で起動し、`from_date`、`to_date`、`companies` を指定する(同じ範囲の OCCTO のエリア需要も取り直すので、31 日以内)。手元のトークンは読み取り専用なので、本番は Actions から流す
   2. Bronze から Silver だけを作り直すとき: `ingest-supply-demand-actuals-bronze-to-silver-<company> --from-date <from> --to-date <to>`
   3. 手動で書き込む前: `restore-catalog --force`
 
@@ -81,7 +84,7 @@ Raw や Bronze で例外が出ても、`failed` ステップとして `metadata.
 - **関西・北海道・沖縄・中部・系統の需給**: 未調査(→ #141、#137)
 - **この系統は需要の実績だけ**: 電源別の内訳が要る分析には、`area_supply_demand`(30 分、MW)を使う
 - **公表値の訂正**: 年次ファイルの過去の値が後から直された場合、Bronze に既にある日は取り込み直さない(行がある日をスキップする作りのため)。訂正を拾いたいときは、Bronze のその日の扱いを決めてから取り直す必要がある
-- **Iceberg の保守**: 区間置換で古い snapshot のデータファイルが残る → #156
+- **Iceberg の保守**: 置き換えで残る古い snapshot とデータファイルは、毎週日曜の `iceberg-maintenance.yml` が消す(bronze は 30 日、silver と gold は 7 日。`docs/design/iceberg-maintenance.md`)
 - **prd は未構築** → #161
 
 ## 8. 関連

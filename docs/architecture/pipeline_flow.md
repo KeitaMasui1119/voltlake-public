@@ -6,7 +6,7 @@ Describe how data moves from external sources to analytics-ready outputs.
 
 ## Canonical Stage Flow
 
-Source -> Raw -> Bronze -> Silver
+Source -> Raw -> Bronze -> Silver -> Gold
 
 ## Stage Contracts
 
@@ -71,6 +71,31 @@ Source -> Raw -> Bronze -> Silver
 - Silver outputs for the failed run are not promoted.
 - Failure state is logged with step-level context.
 - Rebuild can be executed once blocking issue is fixed.
+
+## Silver -> Gold
+
+### Input
+
+- Current Silver tables (and, for a table that joins datasets, other Gold tables).
+
+### Output
+
+- Aggregates for the dashboard and analysis. One row per day and area in most tables.
+
+### How
+
+- JEPX: a DuckDB aggregation written by window replace, then checked by `check-jepx-gold` (`docs/design/jepx-gold.md`).
+- The other datasets: dbt builds and tests the tables in a throwaway DuckDB file, and `run-gold-orchestrator` replaces the whole Iceberg table in one commit (`docs/design/gold-dbt.md`).
+
+### Trigger
+
+- A step of its own in the same scheduled workflow, after Silver.
+
+### Failure Behavior
+
+- JEPX: the run fails when a check does not hold after the write.
+- The others: nothing is published unless every data test passes. The previous table stays, and the run fails.
+- The next run rebuilds the whole history (JEPX: the window), so no repair is needed once the input is right.
 
 ## Operational Principles
 

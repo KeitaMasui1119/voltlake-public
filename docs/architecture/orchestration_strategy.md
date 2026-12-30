@@ -11,6 +11,7 @@ Define how dataset pipelines are orchestrated, retried, and scheduled.
   - source_to_raw()
   - raw_to_bronze()
   - bronze_to_silver()
+- Gold is a step of its own in the scheduled workflow, after the orchestrator: `ingest-jepx-silver-to-gold` for JEPX, `run-gold-orchestrator` (dbt build, tests, publish) for the others.
 
 ## Pipeline Ownership
 

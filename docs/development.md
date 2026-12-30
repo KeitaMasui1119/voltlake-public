@@ -143,6 +143,9 @@ appearing in `src/`. A source keyed by date, or not CSV, is not covered. Design:
 	everything else is `unit` by default -- see Quality Gates below for how CI
 	and `nox` use the split
 
+Issue and pull request numbers written in the docs and comments before 2026-12-18 (up to `#275`)
+belong to the repository this one was published from. They do not match the numbers here.
+
 ## Pipeline Design Notes
 
 The project uses a Python module + CLI orchestration model instead of notebook-first orchestration.
