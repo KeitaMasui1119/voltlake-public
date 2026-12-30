@@ -131,7 +131,7 @@ argparse のサブコマンドで作る。既定は読むだけで、書くの�
    - JEPX は Worker がワークフローを起動する。ワークフローが止まっている間、Worker の起動は失敗する。ただし JEPX の raw は公開されたまま残るので、再開後の実行で取り戻せる。
    - raw だけを書くワークフロー(`jma-forecast.yml`、`jma-xml.yml`)と Worker の JMA の保存は止めない。カタログに書かないからだ。気象庁の予報は後から取れないので、止めてはいけない。
    - `gh run list --status in_progress` と `--status queued` が空になるのを待つ。
-2. `basin-migrate.yml` を `plan`、`copy --apply`、`verify` の順で動かす。シークレット `BASIN_URI` / `BASIN_WAREHOUSE` / `BASIN_TOKEN` は、この前に `production-admin` environment に足しておく(P5 では間に合わない)。全テーブル合格まで繰り返す。データは約 1.1 GB なので、1 回で終わる見込み。
+2. `basin-migrate.yml` を `plan`、`copy --apply`、`verify` の順で動かす。シークレット `BASIN_URI` / `BASIN_WAREHOUSE` / `BASIN_TOKEN` は、この前に `production-admin` environment に足しておく(P5 では間に合わない)。全テーブル合格まで繰り返す。データは約 1.1 GB なので、1 回で終わる見込み。一部の表だけで再開しない:`area_supply_demand`、`supply_demand_actuals`、`power_usage` の gold は、`silver.occto_area_demand_actuals` も読んで、ほかのエリアの需要が混ざっていないかを確かめる(PR #99)。
 3. 切り替えの PR(P5 を含む)をマージする:既定のカタログを `dlh_basin` にし、restore / backup の段を外す。続けて、承認待ちになった Deploy Worker を承認する。
 4. ワークフローを戻す(`gh workflow enable`)。
 5. 各パイプラインを 1 回ずつ手で動かして、成功することを確かめる。その後、次の定期実行を確かめる。
@@ -260,3 +260,10 @@ Claude の見解: ワークフローを Basin に対して動かしたことは�
 対象: main(PR #74〜#81、dbt の gold)を取り込んだ差分だけ。gold のコードが REST カタログで動くか、移行スクリプトが新しい gold の 9 テーブルを扱えるかも見てもらった。ゲート: `uv run nox` 全成功(2055 passed)、actionlint 成功
 
 指摘なし。
+
+### main の取り込み (2026-12-30 午後) — Codex: 省略
+main(PR #92〜#102)を取り込んだ。衝突は無し。取り込んだコードは、それぞれの PR でレビュー済み。このブランチで足したのは文書だけなので、Codex には出していない。
+直したのは、切り替え後に合わなくなる `docs/pipelines/` と `docs/architecture/layers.md` の記述と、手順 2 の「一部の表だけで再開しない」。
+
+この日の昼に `dlh_dev` の中身が変わった:`silver.power_usage_hokuriku_*` から別エリアの古い 274 日を消し、`silver.occto_unit_generation_actuals` に欠けていた 99 日を入れ、gold を作り直した(gold の作業からの報告)。
+前に手元で通した全表コピーの予行(97 表、33,153,285 行)とは行数が変わる。本番のコピーでは、その時点の `dlh_dev` と比べるので影響は無い。

@@ -18,7 +18,7 @@
 - **到達 layer**: gold まで
 - **更新頻度**: 日別ファイルは、前日分が翌日までに出そろう。中部だけは前日分を昼ごろにも更新する(2026-12-05 の観測では、前日分の更新時刻が北陸 08:00、中部 11:35、沖縄 00:13)
 - **重要度**: 低〜中。公開済みの日別ファイルは各社のサイトに残るので、取り逃しても取り直せる。ただし関西のように古い日から消える会社があり、止めたまま長く放置すると取り直せない日が出る
-- **稼働状況**: 稼働中(dev)。北海道・東京・北陸・中部・中国・関西の 6 社は、毎日 GitHub Actions の `schedule` で動く。沖縄は定期実行に入れておらず、必要なときに手元から流す
+- **稼働状況**: 稼働中(dev)。北海道・東京・北陸・中部・中国・関西の 6 社は、毎日 GitHub Actions の `schedule` で動く。沖縄は定期実行に入れていない。Actions のランナーは 403 で断られ、手元のトークンは読み取り専用なので、今の構成では新しい日を取り込めない(§7)
 - **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_basin`)。prd は未構築
 - **設計書**: `docs/design/power-usage-areas.md`、`docs/design/power-usage-chugoku-kansai.md`、`docs/design/power-usage-scheduled-pipeline.md`、`docs/design/power-usage-silver-read.md`、`docs/design/power-usage-bronze-range-commit.md`、`docs/design/power-demand-orchestrators.md`
 
@@ -122,7 +122,7 @@ ZIP に目的の日が無ければ失敗する。
 - **シークレット / 期限**: `R2_PRD_*`(GitHub の `production` environment。期限はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON`、`docs/secrets.md`)。ワークフロー末尾のステップが、期限の 2 週間前から run を失敗させて知らせる
 - **確認方法**: `gh run list --workflow power-usage-pipeline.yml` で直近の run を見る。会社ごとの結果は、実行ログの `::group::<area>` ごとに分かれる
 
-ワークフローのステップ: R2 と Basin の secrets の確認 → 対象日と会社の決定(入力は検証してからコマンドに渡す)→ 会社ごとに `run-power-usage-orchestrator` → トークン期限の確認。
+ワークフローのステップ: R2 と Basin の secrets の確認 → 対象日と会社の決定(入力は検証してからコマンドに渡す)→ 会社ごとに `run-power-usage-orchestrator` → `run-gold-orchestrator --dataset power_usage`(前の段が失敗しても実行する)→ トークン期限の確認。
 
 ## 5. テストと品質チェック
 
@@ -175,11 +175,11 @@ ZIP に目的の日が無ければ失敗する。
 
 ## 7. 既知のリスクと未決事項
 
-- **沖縄**: `www.okiden.co.jp` は、2026-12-05 に GitHub Actions のランナーに 403 を返した。同じスクレイパーは自宅の PC から取得できた。原因は未確認で、拒否を回避する方法は取らない。そのため定期実行の既定に入れていない
+- **沖縄**: `www.okiden.co.jp` は、2026-12-05 に GitHub Actions のランナーに 403 を返した。同じスクレイパーは自宅の PC から取得できた。原因は未確認で、拒否を回避する方法は取らない。そのため定期実行の既定に入れていない。2026-12-28 から手元のトークンは読み取り専用なので、手元からも本番には書けない
 - **利用条件**: 北海道・東京・北陸・中部・沖縄・中国・関西とも、私的使用を超える複製・二次利用を認めていない(関西は許諾制、2026-12-17 確認)。個人の分析に留め、実ファイルはリポジトリにコミットせず、再配布しない。テストのファイルは、形式だけを写して数値を作り替えた合成データ(`tests/fixtures/power_usage_hokuriku/`)
 - **九州は対象外**: 利用規約がプログラムによる取得を禁止している(2026-12-05 の調査)
 - **東北・四国は対象外**: 東北は 1 時間の需要実績だけのファイルで、日別のスナップショットではない。四国は当日分の 1 ファイルしかなく、直近 7 日を取り直す今の方式に合わない(`docs/design/power-usage-areas.md`)
-- **取り込みログは会社をまたいで共有**: 条件付き書き込みで競合は防いでいるが、カタログ DB は WSL と CI の両方が書くため、手動実行を避ける時間帯の運用に頼っている
+- **取り込みログは会社をまたいで共有**: 条件付き書き込みで競合を防いでいる。カタログ(Basin)への同時の書き込みは、負けた側が再試行する。再試行には上限があるので、ワークフローは `dlh-dev-catalog` の group で 1 つずつ動かす
 - **Iceberg の保守**: 区間置換で古い snapshot のデータファイルが残るので、毎週日曜の `iceberg-maintenance.yml` が、期限を過ぎた snapshot(bronze は 30 日、silver は 7 日)と、使われなくなったデータファイルを消す(`docs/design/iceberg-maintenance.md`)
 - **prd は未構築**: prd に上げるときは raw のスナップショットを R2 の Bucket Lock で守る予定 → #161
 

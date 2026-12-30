@@ -9,7 +9,7 @@
 - **更新頻度**: 毎日、前日分が加わる。過去の値が後から直されることがあり、直す前の値は提供されない
 - **重要度**: 低。2024-04-01 から前日までを、いつでも取り直せる
 - **稼働状況**: 稼働中(dev)。毎日、GitHub Actions の `schedule` で動く(需給パイプラインの 1 ステップ)
-- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`)。prd は未構築
+- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_basin`)。prd は未構築
 - **設計書**: `docs/design/occto-area-demand-actuals.md`、`docs/design/supply-demand-scheduled-pipeline.md`、`docs/design/gold-dbt.md`(gold)
 
 ## 2. 処理フロー図
@@ -91,7 +91,7 @@ flowchart TB
 - **orchestrator**: `run-occto-area-demand-actuals-orchestrator`(source to raw から bronze to silver まで)
 - **スケジュール**: 20:40 UTC(05:40 JST)。`schedule` は数時間遅れることがある。7 日分を重ねて取るので、遅れても取りこぼさない
 - **対象日**: 既定は D-7〜D-1(JST)。まだ公表されていない日は CSV に行が無いだけで、エラーにはならない
-- **排他 / 同時実行**: カタログを書く全ワークフローと、`concurrency` の group `dlh-dev-catalog` を共有する。同じワークフローの前のステップ(各社の需給)が失敗しても、このステップは動く
+- **排他 / 同時実行**: カタログを書く全ワークフローと、`concurrency` の group `dlh-dev-catalog`(名前は切り替え前のカタログのまま)を共有する。同じワークフローの前のステップ(各社の需給)が失敗しても、このステップは動く
 - **手動実行の前に**: `gh run list --status in_progress` と `--status queued` で、動いている run が無いことを確かめる。手元のトークンは読み取り専用なので、本番は Actions から流す
 - **シークレット / 期限**: `R2_PRD_*`(GitHub の `production` environment。期限はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON`、`docs/secrets.md`)。取得には認証が要らない
 - **確認方法**: `gh run list --workflow supply-demand-pipeline.yml` で直近の run を見る。silver は 1 日 240 行(24 時間 × 10 エリア)になる
