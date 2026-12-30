@@ -87,6 +87,11 @@ Issue の無い未完了項目だけが、このファイルにチェックボ�
       Silverの行数検証は未着手。定期実行は power_usage が `.github/workflows/power-usage-pipeline.yml`、
       supply_demand_actuals が `.github/workflows/supply-demand-pipeline.yml`。
 - [x] CLI コマンドを追加する（`src/cli/commands/` の `CommandSpec`。`src/main.py` は編集しない）
+- [x] 北海道のでんき予報（`power_usage`）の過去分を入れる（2021-04-01〜2023-02-02 の 673 日、2026-12-30。
+      結果は `docs/design/power-usage-bronze-range-commit.md` の「本番の結果」）
+- [ ] 東京のでんき予報の過去分を入れる（2022-04-01〜2026-12-12 の 1,717 日。月別 ZIP から取れる。始める前にユーザーの了解を得る）
+- [ ] 中部・中国・関西・沖縄のでんき予報の過去分を入れるかどうかを決める（会社ごとの範囲と制約は
+      `docs/pipelines/power_usage.md` の「持っている範囲」）
 
 ---
 
