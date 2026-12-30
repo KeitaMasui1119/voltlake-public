@@ -589,7 +589,10 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
       設計: `docs/design/jepx-battery-value.md`、結果: `docs/analysis/jepx/README.md`。
 - [x] LightGBM、LASSO、Prophet などの予測モデルを比べて、混ぜる(段階8、2026-12-30)
       5 つの単純平均は FY2025 で勝ち FY2026 で負けたので、決めた条件どおり不採用。前の年度で学習した重みは両年度で一番良かったが、結果を見た後の
-      発見なので、使うかは 2027 年 3 月末の答え合わせで決める案(未決定)。設計: `docs/design/jepx-model-ensemble.md`、結果: `docs/analysis/jepx/README.md`。
+      発見なので、下の答え合わせで決める。設計: `docs/design/jepx-model-ensemble.md`、結果: `docs/analysis/jepx/README.md`。
+- [ ] 2027-04-01 以降に、2026-12-06〜2027-03-31 の受渡分で予測の答え合わせを一度だけ行う(今のモデルと「学習した重み」)
+      乗り換える条件と手順は `docs/design/jepx-model-ensemble.md` の「3 月末の答え合わせ」。それまでに、期間を分けて判定するコードを、
+      作り物のデータでテストして入れておく。**それまで、この期間の予測の誤差を計算しない。**
 - [ ] 予測を実運用の形にする（今は `docs/analysis/jepx/` の段階4b と段階6 が手元の評価で、定期実行はしていない。
       設計: `docs/design/jepx-forecast-daily.md`。2026-12-30 に方針を決めた。実装は Basin への切り替えのあと）。計画していた内容:
       本命は翌日(D+1)。前日同コマ・前週同曜日同コマ・直近 7 日の同コマ平均をベースラインにし、
