@@ -121,6 +121,24 @@ def test_the_areas_own_demand_is_published(build_gold: BuildGold, dataset: str) 
     assert row["demand_mwh"] == sum(MORNING_AREA)
 
 
+def test_demand_like_no_areas_stops_the_build(build_gold: BuildGold) -> None:
+    # Half of the area's own demand, and further still from the other area's.
+    silver = {
+        **_power_usage("hokuriku", [1500] * 24),
+        "occto_area_demand_actuals": [
+            *_occto("hokuriku", [3000] * 24),
+            *_occto("chubu", [15000] * 24),
+        ],
+    }
+
+    build = build_gold("power_usage", silver=silver)
+
+    assert build.exit_code != 0
+    assert len(build.failures) == 1
+    assert "demand_gap_ratio" in build.failures[0]
+    assert build.marts == {}
+
+
 def test_a_provisional_value_near_another_area_does_not_stop_the_build(
     build_gold: BuildGold,
 ) -> None:
