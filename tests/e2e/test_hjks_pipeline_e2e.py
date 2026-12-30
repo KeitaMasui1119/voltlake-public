@@ -21,6 +21,7 @@ from pyiceberg.catalog import Catalog
 
 from orchestration import pl_hjks as pipeline
 from orchestration.pipeline_result import PipelineStepResult
+from pipeline.hjks import hjks_raw_common
 from pipeline.hjks.hjks_common import ENCODING, SOURCE_COLUMNS, UNIT_SOURCE_COLUMNS
 from pipeline.hjks.source_to_raw_hjks_outages import HjksOutagesScraper
 from pipeline.hjks.source_to_raw_hjks_units import HjksUnitsScraper
@@ -87,11 +88,13 @@ class _Site:
 @pytest.fixture
 def run(
     monkeypatch: pytest.MonkeyPatch,
+    advance_clock_of,
     provisioned_catalog: Catalog,
     bucket_name: str,
     catalog_name: str,
 ):
     """Run one list's pipeline and return its steps' statuses by name."""
+    advance_clock_of(hjks_raw_common)
 
     def _run(hjks_list: str, body: bytes) -> dict[str, str]:
         name, scraper = {

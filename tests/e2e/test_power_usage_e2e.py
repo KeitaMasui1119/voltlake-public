@@ -24,6 +24,7 @@ from pyiceberg.catalog import Catalog
 from common.iceberg.catalog import provision_table
 from orchestration import pl_power_usage as pipeline
 from orchestration.pipeline_result import PipelineStepResult
+from pipeline.power_usage import source_to_raw_power_usage
 from pipeline.power_usage.power_usage_common import AREAS, TABLE_NAMES
 from pipeline.power_usage.source_to_raw_power_usage import PowerUsageScraper
 
@@ -125,7 +126,14 @@ def pu_catalog(provisioned_catalog: Catalog) -> Catalog:
 
 
 @pytest.fixture
-def run(monkeypatch: pytest.MonkeyPatch, bucket_name: str, catalog_name: str):
+def run(
+    monkeypatch: pytest.MonkeyPatch,
+    advance_clock_of,
+    bucket_name: str,
+    catalog_name: str,
+):
+    advance_clock_of(source_to_raw_power_usage)
+
     def _run(
         site: _Site, from_date: date, to_date: date
     ) -> dict[str, list[PipelineStepResult]]:
