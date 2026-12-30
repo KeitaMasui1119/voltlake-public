@@ -95,12 +95,14 @@ def _figure(title: str, subtitle: str, note: str) -> Figure:
     return figure
 
 
-def _axes(figure: Figure, left: float = 0.09, width: float = 0.87) -> Axes:
-    return figure.add_axes((left, 0.14, width, 0.65))
+def _axes(
+    figure: Figure, left: float = 0.09, width: float = 0.87, height: float = 0.65
+) -> Axes:
+    return figure.add_axes((left, 0.14, width, height))
 
 
-def _legend(axes: Axes) -> None:
-    axes.legend(frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=4)
+def _legend(axes: Axes, bottom: float = 1.0) -> None:
+    axes.legend(frameon=False, loc="lower left", bbox_to_anchor=(0, bottom), ncol=4)
 
 
 def _save(figure: Figure, path: Path) -> None:
@@ -474,6 +476,9 @@ BAND_STYLES = (
 )
 
 
+ABOVE_PANEL_TITLE = 1.07
+
+
 def _two_years(
     figure: Figure, years: Sequence[int], left: float
 ) -> list[tuple[int, Axes]]:
@@ -481,7 +486,7 @@ def _two_years(
     width = (0.96 - left - 0.05) / 2
     panels = []
     for position, year in enumerate(years):
-        axes = _axes(figure, left + position * (width + 0.05), width)
+        axes = _axes(figure, left + position * (width + 0.05), width, height=0.6)
         axes.set_title(f"{year}年度", loc="left", fontsize=12, color=SUB)
         panels.append((year, axes))
     return panels
@@ -518,7 +523,7 @@ def plot_area_errors(
         axes.set_xlim(0, limit)
         axes.grid()
         if year == years[0]:
-            _legend(axes)
+            _legend(axes, ABOVE_PANEL_TITLE)
         else:
             axes.set_yticklabels([])
     _save(figure, path)
@@ -549,7 +554,7 @@ def plot_band_coverage(table: pl.DataFrame, period: str, path: Path) -> None:
         axes.grid()
         if year == years[0]:
             axes.set_ylabel("幅に入ったコマの割合（%）")
-            _legend(axes)
+            _legend(axes, ABOVE_PANEL_TITLE)
     _save(figure, path)
 
 

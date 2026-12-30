@@ -21,6 +21,7 @@ from analysis.jepx.forecast_weather import (
     CANDIDATE,
     CURRENT,
     SIMPLE_METHODS,
+    gain_interval,
     with_spikes,
 )
 from analysis.jepx.plots import (
@@ -77,6 +78,29 @@ def _errors(frame: pl.DataFrame, by: list[str], methods: Sequence[str]) -> pl.Da
     return table.select(*by, *(pl.col(f"mae_{name}").alias(name) for name in methods))
 
 
+def closest_rivals(ahead: pl.DataFrame) -> pl.DataFrame:
+    """Per area and year, the best rival and how far the forecast is below it.
+
+    The interval says how sure the lead is; the verdict does not use it.
+    """
+    rows = []
+    for (series, year), part in ahead.group_by("series", "fy", maintain_order=True):
+        errors = _errors(part, ["fy"], RIVALS)
+        rival = min(RIVALS, key=lambda name: errors[name].item())
+        lead, low, high = gain_interval(part, rival, CANDIDATE)
+        rows.append(
+            {
+                "series": series,
+                "fy": year,
+                "rival": rival,
+                "lead": lead,
+                "low": low,
+                "high": high,
+            }
+        )
+    return pl.DataFrame(rows).sort("series", "fy")
+
+
 def _format(title: str, table: pl.DataFrame) -> str:
     with pl.Config(tbl_rows=90, tbl_cols=20, tbl_width_chars=200, float_precision=3):
         return f"## {title}\n{table}"
@@ -93,6 +117,9 @@ def _area_sections(
         plot_area_errors(errors, SIMPLE_METHODS, period, out_dir / "13_area_error.png")
     return [
         _format("area prices, one day ahead, mean absolute error", errors),
+        _format(
+            "lead over the closest rival, 95% interval by weeks", closest_rivals(ahead)
+        ),
         _format(
             "area prices, three and six days ahead",
             _errors(

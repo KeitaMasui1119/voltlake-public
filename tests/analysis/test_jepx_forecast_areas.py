@@ -25,11 +25,14 @@ from analysis.jepx.forecast_areas import (
     write_series,
 )
 from analysis.jepx.forecast_areas_report import (
+    RIVALS,
     area_rows,
     areas_that_pass,
     band_verdict,
+    closest_rivals,
     run_forecast_areas,
 )
+from analysis.jepx.forecast_weather import CANDIDATE
 from analysis.jepx.weather import POINTS
 from analysis.jepx.weather_leads import LEAD_VARIABLES, LEADS
 
@@ -259,6 +262,23 @@ def test_a_saved_series_must_end_on_the_day_asked_for(
         read_series(tmp_path, [SYSTEM, "tokyo"], LAST)
     with pytest.raises(ValueError, match="ends on"):
         write_series(scored[SYSTEM], tmp_path, SYSTEM, LAST + timedelta(days=1))
+
+
+def test_the_lead_is_over_the_rival_with_the_smallest_error() -> None:
+    # Arrange: four weeks at 10 yen; the best rival misses by 2, the forecast by 0.5.
+    days = [date(2025, 4, 1) + timedelta(days=n) for n in range(28)]
+    misses = dict.fromkeys(RIVALS, 5.0) | {"avg7d": -2.0, CANDIDATE: 0.5}
+    ahead = pl.DataFrame({"day": days, "fy": 2025, "series": "tokyo"}).with_columns(
+        pl.lit(10.0).alias("actual"),
+        *(pl.lit(10.0 + miss).alias(name) for name, miss in misses.items()),
+    )
+
+    # Act
+    row = closest_rivals(ahead).row(0, named=True)
+
+    # Assert
+    assert row["rival"] == "avg7d"
+    assert (row["lead"], row["low"], row["high"]) == pytest.approx((1.5, 1.5, 1.5))
 
 
 def test_a_spike_is_the_dearest_5_percent_of_the_areas_own_prices(
