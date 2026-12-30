@@ -140,7 +140,7 @@ Each kind of state has exactly one owner. A layer reads the layer upstream of it
 | Raw ingestion log (`metadata/raw_ingestion_log.parquet`) | Raw scrapers append; bronze marks snapshots processed | Object storage, one parquet | Yes, but only through `update_ingestion_log()`'s conditional write (ETag `If-Match`, re-read and redo on a lost race) |
 | Bronze tables | Bronze ingestion | Iceberg, `bronze.*` | Append only. Corrections are appended as new rows and the latest revision wins downstream |
 | Silver tables | Silver transforms | Iceberg, `silver.*` | Window replace: the target window is deleted and re-written in one commit |
-| Gold tables | Gold aggregation | Iceberg, `gold.*` | Window replace, as Silver |
+| Gold tables | Gold aggregation (JEPX), `run-gold-orchestrator` (the dbt marts) | Iceberg, `gold.*` | JEPX: window replace, as Silver. The dbt marts: the whole table is replaced in one commit |
 | Run log (`metadata.pipeline_run_log`) | Orchestrators, through `record_pipeline_run()` | Iceberg, append only | Append only |
 | Iceberg catalog DB | The machine that runs a writing command | A local SQLite file (not in git), backed up to `metadata/catalog_backup/<catalog>/` | Yes. CI restores it before a run and backs it up after, so a manual run must `restore-catalog --force` first |
 
@@ -163,6 +163,8 @@ A layer may start only when its entry criteria hold, and it is done only when it
 | Gold | The silver tables it joins are current for the window | The frames are key-checked before any table is written. The window is replaced. `check-jepx-gold` verifies the result and fails the run when it does not hold |
 | Run | A run has one `execution_id` | Every step's result is in `metadata.pipeline_run_log`, including failed ones. A failed step makes the command exit with 1. The catalog is backed up after a successful command that took `--catalog` |
 
+The Gold row above is JEPX's. A dbt mart is built and tested before it is written: the table is replaced only if every data test passed, the columns match the schema CSV, the keys are unique, and the row count has not fallen below nine tenths of the published table (`docs/design/gold-dbt.md`).
+
 ## Partitioning / Granularity View
 
 | Dataset | Layer | Granularity (1 row =) | Partition | Notes |
@@ -174,6 +176,7 @@ A layer may start only when its entry criteria hold, and it is done only when it
 | JEPX | Gold `monthly` | delivery_month × area_name | none | Aggregated from silver slots (medians do not roll up from daily); `day_count` marks partial months |
 | JEPX | Gold `events` | delivery_date × area_name × event_type × start_time_code (a run of consecutive spike or floor slots) | none | Cut at the delivery date; sparse, so its write window is the scanned date range and it clears an empty window |
 | JEPX | Gold `area_spread` | delivery_date × time_code × area_name | `year(delivery_date)` | The pre-joined interval fact; no aggregation |
+| The dbt marts | Gold | target_date × area_name in most; `occto_unit_generation_daily`: target_date × power_plant_code × unit_name; `occto_generation_by_fuel_daily`, `hjks_outage_daily`: target_date × area_name × fuel_type | none | Rebuilt whole from Silver on every run |
 | OCCTO | Bronze | power_plant_code × unit_name × target_date (wide, 48 timeslot columns) | none | |
 | OCCTO | Silver | power_plant_code × unit_name × target_date × time_code (long, unpivoted) | `day(target_date)` | See below |
 | power_usage (per area) | Bronze | one file = 3 rows, one per table `daily_summary` / `hourly` / `interval5` (all strings, 44 / 98 / 578 columns) | none | |
@@ -189,7 +192,7 @@ A layer may start only when its entry criteria hold, and it is done only when it
 Rules the table follows:
 
 - **Bronze is not partitioned.** It is append-only and read by window (`target_date`), and Iceberg's column statistics skip files outside the window. Partition a bronze table only when a measured read needs it.
-- **Silver and Gold are partitioned by the column their write window is cut on**, so a replace touches only the partitions inside the window and its cost follows the new data, not the accumulated history.
+- **Silver and Gold are partitioned by the column their write window is cut on**, so a replace touches only the partitions inside the window and its cost follows the new data, not the accumulated history. The dbt marts have no partition: they are daily aggregates, small enough to replace whole.
 - **The transform follows the volume.** `year` is enough where a year is a few hundred thousand rows or less (JEPX, the hourly and 30-minute tables, daily summaries). OCCTO silver is unpivoted to about 8 million rows a year, so with `year` every daily run would rewrite the whole year's files; `day(target_date)` keeps a daily run to one partition. Details: `docs/design/occto-unit-generation.md`.
 - **Do not add the area to the partition** where tables are queried across areas more often than within one; column statistics handle the filter.
 
