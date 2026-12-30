@@ -1,4 +1,4 @@
-"""The twelve charts. Titles describe; the findings live in the README.
+"""The charts. Titles describe; the findings live in the README.
 
 Built on ``Figure`` rather than pyplot, so no display backend is involved.
 """
@@ -6,7 +6,7 @@ Built on ``Figure`` rather than pyplot, so no display backend is involved.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -95,12 +95,14 @@ def _figure(title: str, subtitle: str, note: str) -> Figure:
     return figure
 
 
-def _axes(figure: Figure, left: float = 0.09, width: float = 0.87) -> Axes:
-    return figure.add_axes((left, 0.14, width, 0.65))
+def _axes(
+    figure: Figure, left: float = 0.09, width: float = 0.87, height: float = 0.65
+) -> Axes:
+    return figure.add_axes((left, 0.14, width, height))
 
 
-def _legend(axes: Axes) -> None:
-    axes.legend(frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=4)
+def _legend(axes: Axes, bottom: float = 1.0) -> None:
+    axes.legend(frameon=False, loc="lower left", bbox_to_anchor=(0, bottom), ncol=4)
 
 
 def _save(figure: Figure, path: Path) -> None:
@@ -460,5 +462,126 @@ def plot_week(week: pl.DataFrame, origin: date, path: Path) -> None:
     axes.set_xlim(0, len(days))
     axes.set_ylim(bottom=0)
     axes.set_ylabel("円/kWh")
+    _legend(axes)
+    _save(figure, path)
+
+
+BAND_NOTE = (
+    "出典: JEPX スポット市場（voltlake Gold）、天気は Open-Meteo.com（CC BY 4.0）。"
+)
+BAND_STYLES = (
+    ("simple", "直近28日の分位", ORANGE),
+    ("model", "学習した幅", BLUE),
+    ("adjusted", "直近の外れ方で直した幅", GREEN),
+)
+
+
+ABOVE_PANEL_TITLE = 1.07
+
+
+def _two_years(
+    figure: Figure, years: Sequence[int], left: float
+) -> list[tuple[int, Axes]]:
+    """One panel per fiscal year, side by side."""
+    width = (0.96 - left - 0.05) / 2
+    panels = []
+    for position, year in enumerate(years):
+        axes = _axes(figure, left + position * (width + 0.05), width, height=0.6)
+        axes.set_title(f"{year}年度", loc="left", fontsize=12, color=SUB)
+        panels.append((year, axes))
+    return panels
+
+
+def plot_area_errors(
+    errors: pl.DataFrame, simple: Sequence[str], period: str, path: Path
+) -> None:
+    """Per area, the forecast against the best simple method and system + gap."""
+    figure = _figure(
+        "エリア価格の1日先の誤差",
+        f"30分コマの平均絶対誤差（円/kWh、小さいほど良い）。{period}",
+        BAND_NOTE,
+    )
+    years = sorted(errors["fy"].unique())
+    shown = errors.select(
+        pl.min_horizontal(simple), "system_plus_gap", "scaled_weather"
+    )
+    limit = float(shown.to_numpy().max()) * 1.05
+    rows = list(reversed(list(AREA_NAMES)))
+    for year, axes in _two_years(figure, years, 0.09):
+        part = errors.filter(pl.col("fy") == year).with_columns(
+            pl.min_horizontal(simple).alias("best_simple")
+        )
+        by_area = {row["series"]: row for row in part.iter_rows(named=True)}
+        for column, label, color in (
+            ("best_simple", "一番良い単純な方法", ORANGE),
+            ("system_plus_gap", "システムの予測 + いつもの差", GREEN),
+            ("scaled_weather", "エリアごとに学習", BLUE),
+        ):
+            values = [by_area[area][column] for area in rows]
+            axes.scatter(values, range(len(rows)), s=70, color=color, label=label)
+        axes.set_yticks(range(len(rows)), [AREA_NAMES[area] for area in rows])
+        axes.set_xlim(0, limit)
+        axes.grid()
+        if year == years[0]:
+            _legend(axes, ABOVE_PANEL_TITLE)
+        else:
+            axes.set_yticklabels([])
+    _save(figure, path)
+
+
+def plot_band_coverage(table: pl.DataFrame, period: str, path: Path) -> None:
+    """Per days ahead, the share of slots inside each band, against 80%."""
+    figure = _figure(
+        "実際の価格が、予測の幅に入った割合",
+        f"システムプライス30分コマ、P10〜P90（目標は80%）。{period}",
+        BAND_NOTE,
+    )
+    years = sorted(table["fy"].unique())
+    for year, axes in _two_years(figure, years, 0.09):
+        axes.axhline(80, color=INK, lw=1, ls=(0, (4, 3)))
+        for name, label, color in BAND_STYLES:
+            part = table.filter((pl.col("fy") == year) & (pl.col("band") == name))
+            axes.plot(
+                part["h"],
+                (part["coverage"] * 100).to_list(),
+                color=color,
+                lw=2.2,
+                marker="o",
+                label=label,
+            )
+        axes.set_ylim(0, 100)
+        axes.set_xlabel("何日先を予測したか")
+        axes.grid()
+        if year == years[0]:
+            axes.set_ylabel("幅に入ったコマの割合（%）")
+            _legend(axes, ABOVE_PANEL_TITLE)
+    _save(figure, path)
+
+
+def plot_band_days(
+    rows: pl.DataFrame, bands: Mapping[str, tuple[str, str]], path: Path
+) -> None:
+    """The last days, each forecast one day ahead: the price and two bands."""
+    ordered = rows.sort("day", "slot")
+    days = ordered["day"].unique(maintain_order=True).to_list()
+    x = [index / 48 for index in range(ordered.height)]
+    figure = _figure(
+        "1日先の予測の幅と、実際の価格",
+        f"システムプライス。毎日1日先を予測した、最後の{len(days)}日",
+        BAND_NOTE + "最後の期間を機械的に選んだ例。",
+    )
+    axes = _axes(figure)
+    for (name, label, color), alpha in zip(BAND_STYLES[1:], (0.28, 0.18), strict=True):
+        low, high = (ordered[column].to_list() for column in bands[name])
+        axes.fill_between(x, low, high, color=color, alpha=alpha, lw=0, label=label)
+    axes.plot(x, ordered["actual"].to_list(), color=INK, lw=1.6, label="実際の価格")
+    axes.set_xticks(
+        [index + 0.5 for index in range(len(days))],
+        [f"{day.month}/{day.day}" for day in days],
+    )
+    axes.set_xlim(0, len(days))
+    axes.set_ylim(bottom=0)
+    axes.set_ylabel("円/kWh")
+    axes.grid(axis="y")
     _legend(axes)
     _save(figure, path)
