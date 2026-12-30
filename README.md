@@ -61,52 +61,6 @@ flowchart TB
 - **Monitoring**: a failed scheduled run posts its cause to Slack, and the Worker
   checks once a day that the raw data of the main sources is recent.
 
-## What the data shows
-
-From the [analysis of JEPX prices](docs/analysis/jepx/README.md) (in Japanese),
-which uses prices through 2026-12-05. For the forecasts and the outage study, the
-rule for judging the result was written down first, and what failed it is reported
-too.
-
-**The most expensive hours moved from the afternoon to the evening.** The highest median
-price was at 13:30 in fiscal year 2005 (10.8 yen/kWh) and at 17:30 in 2025
-(14.7 yen/kWh).
-
-![Median system price by fiscal year and time of day](docs/analysis/jepx/img/1_heatmap.png)
-
-**Where the market splits keeps changing.** Chubu and Kansai had different prices
-in at most 2% of the half hours until fiscal year 2020, and in 49% of them in 2023.
-Hokkaido and Tohoku went from 93% in 2018 to 8% in 2023, and are back at 29% in
-2025.
-
-![Share of half hours in which neighbouring areas had different prices](docs/analysis/jepx/img/4_split_by_year.png)
-
-**Weather forecasts make a price forecast better, but do not catch the spikes.**
-FORECAST_TEXT
-
-**A large outage does not show in the average price.** There were 139 cases of an
-area's unplanned outages growing by 500 MW or more from one day to the next. Two
-days later, the change in price from a week earlier was 0.14 yen/kWh below the
-usual one, with a 95% interval from 0.84 below to 0.54 above.
-
-## How the data is kept right
-
-- **A gold table is tested before it is published.** dbt builds it in a throwaway
-  file and runs the data tests there. The published table is replaced as a whole,
-  and only if every test passed; otherwise the last good one stays. (JEPX's gold
-  tables are older: Python writes them, and a check runs after them.)
-- **Sources check each other.** One bulk load had put Okinawa's demand under
-  Hokuriku's name for 2,082 days, and no test noticed. Every operator's demand
-  since April 2024 is now compared, hour by hour, with all ten areas at OCCTO, and
-  a day that fits another area far better stops the build. Tried on 88,110 days
-  filed under the wrong area, it missed 5; it stopped none of 9,790 right ones.
-- **A rerun is safe.** Silver and gold are written by replacing a window of dates or
-  the whole table, so running a day twice gives the same rows. Every row carries the
-  id of the run that wrote it.
-- **The tests need no account.** More than 2,000 of them run on every pull
-  request, including end-to-end runs from download to gold against an in-process
-  S3 server.
-
 ## Datasets
 
 | Dataset | Publisher | Scope | Collected |
@@ -184,9 +138,32 @@ Source: JEPX spot market, processed by this project.*
   mean absolute error was 1.31 yen/kWh in FY2025 and 2.93 in FY2026 (to
   2026-12-05), against 1.68 and 3.89 for the best simple method. It still misses
   price spikes.
+- **The same model works for the area prices, less surely.** It had the smallest
+  error in all nine areas in both years, but the lead over the next best method is
+  clearly more than chance in both years only in Tohoku, Tokyo and Chubu.
+- **A price range has to be corrected by its own recent misses.** The range learned
+  to hold 80% of the prices held 67% (FY2025) and 61% (FY2026) one day ahead.
+  Moved by the misses of the last 56 days, it held 79% and 80%.
 - **No effect of power plant outages on the average price was found.** Neither a
   price model nor a before-and-after comparison of 139 sudden outages (500 MW or
   more) showed one. An effect well below 1 yen/kWh cannot be ruled out.
+
+## How the data is kept right
+
+- **A gold table is tested before it is published.** dbt builds it in a throwaway
+  file and runs the data tests there. The published table is replaced as a whole,
+  and only if every test passed; otherwise the last good one stays. (JEPX's gold
+  tables are older: Python writes them, and a check runs after them.)
+- **Sources check each other.** One bulk load had put Okinawa's demand under
+  Hokuriku's name for 2,082 days, and no test noticed. Every operator's demand
+  since April 2024 is now compared, hour by hour, with all ten areas at OCCTO, and
+  a day that fits another area far better stops the build. Tried on 88,110 days
+  filed under the wrong area, it missed 5; it stopped none of 9,790 right ones.
+- **A rerun is safe.** Silver and gold are written by replacing a window of dates or
+  the whole table, so running a day twice gives the same rows. Every row carries the
+  id of the run that wrote it.
+- **A change to the code is tested before it is merged.** More than 2,000 tests run
+  on its pull request, including end-to-end runs from download to gold.
 
 ## Documentation
 
@@ -239,8 +216,9 @@ Two sources are deliberately left alone:
   respected, not worked around; Okinawa is collected by hand only.
 
 The only data files in the repository are small samples used by the tests, the
-charts of the JEPX analysis and one picture of the dashboard's price page. `tests/fixtures/README.md` gives each
-fixture's source and the credit its publisher asks for.
+charts of the JEPX analysis and one picture of the dashboard's price page.
+`tests/fixtures/README.md` gives each fixture's source and the credit its publisher
+asks for.
 
 - `tests/fixtures/jma_forecast/`, `tests/fixtures/jma_forecast_xml/`: JMA
   forecasts for the Tokyo office, unedited (出典：気象庁ホームページ)
