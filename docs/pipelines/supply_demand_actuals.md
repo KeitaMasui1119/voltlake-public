@@ -13,7 +13,7 @@
   | shikoku | `https://www.yonden.co.jp/nw/denkiyoho/csv/juyo_shikoku_{year}.csv` |
 - **更新頻度**: 毎日、年次ファイルに前日分が加わる
 - **重要度**: 低。年次ファイルには過去の時刻がすべて残るので、取り逃しても取り直せる
-- **稼働状況**: 中国・四国は `supply-demand-pipeline.yml` で毎日(05:40 JST 目安)。東北はサイトが停止中のため、2026-12-22 から定期実行を外している
+- **稼働状況**: 東北・中国・四国とも `supply-demand-pipeline.yml` で毎日(05:40 JST 目安)。東北は、サイトが停止していた 2026-12-22 から外していたが、復旧を 2026-12-30 に確かめて戻した
 - **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`)。prd は未構築
 - **設計書**: `docs/design/power-demand-orchestrators.md`、`docs/design/dataset-scaffold.md`(暦年 CSV 型の雛形)、`docs/architecture/data_model.md` §3
 
