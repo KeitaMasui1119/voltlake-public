@@ -166,12 +166,12 @@ def is_adopted(
     """The rule fixed before the results: one day ahead, better in every year.
 
     The plain average of the five against the stage 4b model. None unless the
-    frame holds exactly the days of ``period``.
+    frame holds every half-hour of ``period`` and nothing else.
     """
     scored = _day_ahead(frame)
-    days = scored["day"].unique()
-    if (days.min(), days.max()) != period or (
-        len(days) != (period[1] - period[0]).days + 1
+    slots = scored.select("day", "slot").unique()
+    if (slots["day"].min(), slots["day"].max()) != period or (
+        slots.height != ((period[1] - period[0]).days + 1) * SLOTS
     ):
         return None
     table = error_table(scored, "fy", (MEAN, CANDIDATE))

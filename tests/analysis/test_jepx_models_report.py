@@ -121,8 +121,9 @@ def test_only_the_day_ahead_decides() -> None:
         pl.col("day") == PERIOD[1],
         pl.col("day") == PERIOD[0],
         pl.col("day") == PERIOD[0] + timedelta(days=80),
+        (pl.col("day") == PERIOD[0] + timedelta(days=80)) & (pl.col("slot") == 7),
     ],
-    ids=["a year", "the last day", "the first day", "a day between"],
+    ids=["a year", "the last day", "the first day", "a day between", "a half-hour"],
 )
 def test_anything_but_the_whole_period_leaves_the_verdict_open(
     missing: pl.Expr,
