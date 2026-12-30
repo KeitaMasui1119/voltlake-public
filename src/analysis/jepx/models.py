@@ -37,6 +37,7 @@ from analysis.jepx.model_days import (
 
 Setting = Mapping[str, Any]
 Predictor = Callable[[Rows], np.ndarray]
+# Half of this computer's. LightGBM gets much slower when it has to share them.
 THREADS = 8
 THREE_YEARS = 3 * 365
 EARLY_STOPPING_TREES = 50

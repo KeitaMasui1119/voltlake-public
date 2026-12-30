@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from _jepx_synthetic import prices
 
+from analysis.jepx import models
 from analysis.jepx.forecast import PRICE_FLOOR, PriceGrid, price_grid
 from analysis.jepx.load import system_prices
 from analysis.jepx.model_days import Rows, build_rows
@@ -62,6 +63,12 @@ SMALL_MODELS = [
     pytest.param(name, marks=needs_lightgbm if name == "lightgbm" else ())
     for name in SMALL
 ]
+
+
+@pytest.fixture(autouse=True)
+def one_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The suite runs in parallel, and LightGBM's threads spin while they wait."""
+    monkeypatch.setattr(models, "THREADS", 1)
 
 
 @pytest.fixture(scope="module")
@@ -132,7 +139,8 @@ def test_a_forecast_does_not_change_with_what_came_later(
         asked = rows.where(rows.origin == origin)
         forecasts.append(model.fit(train, model.settings()[0])(asked))
 
-    np.testing.assert_array_equal(forecasts[0], forecasts[1])
+    # Threads add the trees up in any order, which moves the last digit.
+    np.testing.assert_allclose(forecasts[0], forecasts[1], rtol=1e-12)
 
 
 @pytest.mark.parametrize("name", SMALL_MODELS)
