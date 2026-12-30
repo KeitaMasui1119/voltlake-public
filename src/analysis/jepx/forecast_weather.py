@@ -8,7 +8,7 @@ have, so it gets none. See docs/design/jepx-forecast-weather.md.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
@@ -122,6 +122,10 @@ def _fit_predict(
     return np.maximum(test.avg4w + test_scale * change, PRICE_FLOOR)
 
 
+def quantile_column(quantile: float) -> str:
+    return f"p{round(quantile * 100)}"
+
+
 def _score_year(
     grid: PriceGrid,
     weather: Weather,
@@ -129,6 +133,7 @@ def _score_year(
     start: int,
     end: int,
     params: Mapping[str, Any],
+    quantiles: Sequence[float],
 ) -> pl.DataFrame:
     """The new methods for targets ``start..end``, trained on what is before."""
     train = build_samples(grid, train_origin, start - 2, start - 1)
@@ -144,6 +149,16 @@ def _score_year(
             "avg7d": recent[origin, test.slot - 1],
             SCALED: _fit_predict(train, test, level, None, params),
             CANDIDATE: _fit_predict(train, test, level, weather, params),
+            **{
+                quantile_column(quantile): _fit_predict(
+                    train,
+                    test,
+                    level,
+                    weather,
+                    {**params, "loss": "quantile", "quantile": quantile},
+                )
+                for quantile in quantiles
+            },
         }
     ).filter(pl.col("day") >= grid.days[start])
 
@@ -154,13 +169,17 @@ def compare(
     first_test_year: int = FIRST_TEST_YEAR,
     train_start: date = TRAIN_START,
     params: Mapping[str, Any] | None = None,
+    quantiles: Sequence[float] = (),
 ) -> pl.DataFrame:
-    """Every method on the same rows, one column each beside ``actual``."""
+    """Every method on the same rows, one column each beside ``actual``.
+
+    ``quantiles`` adds the candidate's forecast of each, fitted on its own.
+    """
     settings = {**MODEL_PARAMS, **(params or {})}
     stage4 = backtest(grid, first_test_year, train_start, params)
     train_origin = grid.days.index(train_start)
     added = pl.concat(
-        _score_year(grid, weather, train_origin, start, end, settings)
+        _score_year(grid, weather, train_origin, start, end, settings, quantiles)
         for _, start, end in scored_years(grid, first_test_year)
     )
     return stage4.rename({"model": CURRENT}).join(
