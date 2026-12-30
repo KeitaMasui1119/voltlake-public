@@ -12,7 +12,6 @@ from matplotlib.colors import LinearSegmentedColormap
 from analysis.jepx.plots import (
     BLUE,
     BLUES,
-    GRID,
     INK,
     ORANGE,
     SUB,
@@ -125,7 +124,7 @@ def plot_model_hours(by_hour: pl.DataFrame, period: str, path: Path) -> None:
             axes.text(
                 column,
                 row,
-                f"{value:+.0f}",
+                f"{round(value) or 0:+d}",
                 ha="center",
                 va="center",
                 fontsize=9,
@@ -154,7 +153,7 @@ def plot_model_correlation(
     )
     axes = _axes(figure, left=0.2, width=0.62, height=0.68)
     lower = np.ma.masked_where(np.triu(np.ones(correlation.shape), 1) > 0, correlation)
-    axes.imshow(lower, cmap=BLUES, vmin=0, vmax=1, aspect="auto")
+    axes.imshow(lower, cmap=BLUES, vmin=0.4, vmax=1, aspect="auto")
     for row in range(len(names)):
         for column in range(row + 1):
             value = correlation[row, column]
@@ -164,7 +163,7 @@ def plot_model_correlation(
                 f"{value:.2f}",
                 ha="center",
                 va="center",
-                color="white" if value > 0.6 else INK,
+                color="white" if value > 0.75 else INK,
             )
     labels = [LABELS[name] for name in names]
     axes.set_xticks(range(len(names)), labels)
@@ -181,7 +180,7 @@ def plot_every_average(
     figure = _figure(
         "いくつのモデルを混ぜると、誤差はどうなるか",
         f"5つから選ぶ31通りの単純平均の、1日先の平均絶対誤差（円/kWh）。{period}",
-        NOTE,
+        f"灰色の線 = その数の組み合わせの平均。{NOTE}",
     )
     years = sorted(averages["fy"].unique())
     whole = max(averages["size"].to_list())
@@ -199,7 +198,7 @@ def plot_every_average(
             color=SUB,
         )
         middle = part.group_by("size").agg(pl.col("mae").mean()).sort("size")
-        axes.plot(middle["size"], middle["mae"], color=GRID, linewidth=2, zorder=1)
+        axes.plot(middle["size"], middle["mae"], color="#cccccc", linewidth=2, zorder=1)
         for size, color in ((None, GRAY), (whole, BLUE)):
             here = part.filter(
                 pl.col("size") == size if size else pl.col("size") < whole
