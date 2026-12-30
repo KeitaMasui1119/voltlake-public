@@ -51,6 +51,7 @@ COVERAGE_FLOOR = "71"
 # audit goes red again until uv.lock is upgraded and the entry is removed.
 AUDIT_IGNORE_UNTIL_FIXED: tuple[str, ...] = (
     "GHSA-rr9w-vmjp-9cg9",  # Pillow ImageMath, no fix yet (issue #34)
+    "GHSA-fhjh-xqqj-cjf5",  # LightGBM loading a crafted model (issue #103)
 )
 
 

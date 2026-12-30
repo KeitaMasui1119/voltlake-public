@@ -42,6 +42,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-with-uv
+      # Here and not in the action, which the scheduled pipelines share. The
+      # `uv run` calls below add missing packages and never remove these.
+      - name: Install the model comparison's libraries
+        run: uv sync --locked --inexact --group models
       # Exact version, as with setup-uv: Renovate keeps the pin current.
       - uses: actions/setup-node@v7.1.0
         with:

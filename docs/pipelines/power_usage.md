@@ -8,13 +8,24 @@
 
   | area | NN | 日別の URL | 備考 |
   |---|---|---|---|
-  | hokuriku | 05 | `https://www.rikuden.co.jp/nw/denki-yoho/csv/juyo_05_{YYYYMMDD}.csv` | 最古 2020-04-01 |
+  | hokuriku | 05 | `https://www.rikuden.co.jp/nw/denki-yoho/csv/juyo_05_{YYYYMMDD}.csv` | 最古 2020-12-31(2026-12-30 に確認。それより前は 404) |
   | chubu | 04 | `https://powergrid.chuden.co.jp/denki_yoho_content_data/juyo_04_{YYYYMMDD}.csv` | 最古 2019-04-01。日別は 2024-09-23 から。それ以前は月別 ZIP |
   | chugoku | 07 | `https://www.energia.co.jp/nw/jukyuu/sys/juyo_07_{YYYYMMDD}.csv` | 2023-04-01 は読めた(下限は未確認) |
   | kansai | 06 | `https://www.kansai-td.co.jp/yamasou/juyo_06_{YYYYMMDD}.csv` | 2025-04-01 は 404。古い日は日別ファイルから消える |
   | hokkaido | 01 | `https://denkiyoho.hepco.co.jp/area/data/juyo_01_{YYYYMMDD}.csv` | 最古 2021-04-01(四半期 ZIP の掲載範囲)。日別は直近 1 日ほどで、他は四半期 ZIP |
   | tokyo | 03 | `https://www.tepco.co.jp/forecast/html/images/juyo_03_{YYYYMMDD}.csv` | 最古 2022-04-01(月別 ZIP の掲載範囲)。日別 URL はページに載っておらず、2024-04 以降が 200。他は月別 ZIP |
   | okinawa | 10 | `https://www.okiden.co.jp/denki2/juyo_10_{YYYYMMDD}.csv` | 最古 2016-04-01(200 を確認。下限は未確認) |
+- **持っている範囲**(gold、2026-12-30 時点。毎日の実行は D-7..D-1 だけを見るので、過去分は手動で入れる):
+
+  | area | 範囲 | 入れていない過去分 |
+  |---|---|---|
+  | hokkaido | 2021-04-01〜 | 無し(公開されている最初の日から) |
+  | hokuriku | 2020-12-31〜 | 無し(それより前は、サイトに日別ファイルが無い) |
+  | tokyo | 2026-12-13〜 | 2022-04-01〜2026-12-12(1,717 日) |
+  | chubu | 2026-11-27〜(ほかに 2019-04-01 の 1 日) | 2019-04-02〜2026-11-26 |
+  | chugoku | 2026-11-29〜 | 2023-04-01 は公開されている。下限は未確認 |
+  | kansai | 2026-11-29〜 | 日別ファイルは消えている。月別 ZIP(一覧は 2016-04 から)はつないでいない |
+  | okinawa | 2026-11-27 の 1 日 | 2016-04-01 は公開されている。Actions からは取れない |
 - **到達 layer**: gold まで
 - **更新頻度**: 日別ファイルは、前日分が翌日までに出そろう。中部だけは前日分を昼ごろにも更新する(2026-12-05 の観測では、前日分の更新時刻が北陸 08:00、中部 11:35、沖縄 00:13)
 - **重要度**: 低〜中。公開済みの日別ファイルは各社のサイトに残るので、取り逃しても取り直せる。ただし関西のように古い日から消える会社があり、止めたまま長く放置すると取り直せない日が出る

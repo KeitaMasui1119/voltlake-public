@@ -87,6 +87,11 @@ Issue の無い未完了項目だけが、このファイルにチェックボ�
       Silverの行数検証は未着手。定期実行は power_usage が `.github/workflows/power-usage-pipeline.yml`、
       supply_demand_actuals が `.github/workflows/supply-demand-pipeline.yml`。
 - [x] CLI コマンドを追加する（`src/cli/commands/` の `CommandSpec`。`src/main.py` は編集しない）
+- [x] 北海道のでんき予報（`power_usage`）の過去分を入れる（2021-04-01〜2023-02-02 の 673 日、2026-12-30。
+      結果は `docs/design/power-usage-bronze-range-commit.md` の「本番の結果」）
+- [ ] 東京のでんき予報の過去分を入れる（2022-04-01〜2026-12-12 の 1,717 日。月別 ZIP から取れる。始める前にユーザーの了解を得る）
+- [ ] 中部・中国・関西・沖縄のでんき予報の過去分を入れるかどうかを決める（会社ごとの範囲と制約は
+      `docs/pipelines/power_usage.md` の「持っている範囲」）
 
 ---
 
@@ -552,6 +557,8 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
 - [x] ダッシュボードに、JEPX 以外の gold のページを足す(2026-12-30)
       「需給と停止」: 価格と需給 / 停止出力 / 電源構成 / 需要予想の誤差 の 4 タブ。
       設計: `docs/design/dashboard-power-system.md`。
+- [x] ダッシュボードに「蓄電池の収入」のタブを足す(2026-12-30)
+      エリアと年度ごとに、上限と、単純な 2 つの方法での収入。設計: `docs/design/dashboard-battery-tab.md`。
 - [x] `gold_jepx_monthly` / `gold_jepx_price_events` を実装する → #150
       完了。`gold.jepx_spot_price_monthly`(月 × エリア。Silver から直接集計、前年同月比は保存しない)と
       `gold.jepx_spot_price_events`(連続したスパイク / 下限張り付きのコマの塊。受渡日で区切る)。
@@ -587,6 +594,12 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
 - [x] 蓄電池を置いたらいくら稼げたかを計算し、予測の価値を円で見る(段階7、2026-12-30)
       予測が全部の相手に両年度で勝ったのは 9 エリア中 5。直近 7 日の平均でも、かなりの部分を稼げる。
       設計: `docs/design/jepx-battery-value.md`、結果: `docs/analysis/jepx/README.md`。
+- [x] LightGBM、LASSO、Prophet などの予測モデルを比べて、混ぜる(段階8、2026-12-30)
+      5 つの単純平均は FY2025 で勝ち FY2026 で負けたので、決めた条件どおり不採用。前の年度で学習した重みは両年度で一番良かったが、結果を見た後の
+      発見なので、下の答え合わせで決める。設計: `docs/design/jepx-model-ensemble.md`、結果: `docs/analysis/jepx/README.md`。
+- [ ] 2027-04-01 以降に、2026-12-06〜2027-03-31 の受渡分で予測の答え合わせを一度だけ行う(今のモデルと「学習した重み」)
+      乗り換える条件と手順は `docs/design/jepx-model-ensemble.md` の「3 月末の答え合わせ」。それまでに、期間を分けて判定するコードを、
+      作り物のデータでテストして入れておく。**それまで、この期間の予測の誤差を計算しない。**
 - [ ] 予測を実運用の形にする（今は `docs/analysis/jepx/` の段階4b と段階6 が手元の評価で、定期実行はしていない。
       設計: `docs/design/jepx-forecast-daily.md`。2026-12-30 に方針を決めた。実装は Basin への切り替えのあと）。計画していた内容:
       本命は翌日(D+1)。前日同コマ・前週同曜日同コマ・直近 7 日の同コマ平均をベースラインにし、

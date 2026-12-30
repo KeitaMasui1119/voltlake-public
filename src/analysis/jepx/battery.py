@@ -16,8 +16,7 @@ from datetime import date
 import numpy as np
 import polars as pl
 
-from analysis.jepx.forecast import SLOTS
-from analysis.jepx.periods import fiscal_year_expr
+from analysis.jepx.periods import SLOTS, fiscal_year_expr
 
 CHARGE, IDLE, DISCHARGE = 1, 0, -1
 CEILING = "ceiling"
@@ -127,7 +126,10 @@ def daily_earnings(
             **{name: grids[name] for name in methods},
         }.items()
     }
-    return pl.DataFrame({"day": days, **earned}).with_columns(fiscal_year_expr("day"))
+    # Named, because an empty list of days would leave the column without a type.
+    return pl.DataFrame(
+        {"day": days, **earned}, schema_overrides={"day": pl.Date}
+    ).with_columns(fiscal_year_expr("day"))
 
 
 def past_earnings(prices: pl.DataFrame, start: date, battery: Battery) -> pl.DataFrame:
