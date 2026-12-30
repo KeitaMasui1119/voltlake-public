@@ -16,6 +16,7 @@ import pytest
 
 from dashboard.charts import (
     assign_series_slots,
+    build_battery_income,
     build_event_counts,
     build_intraday_profile,
     build_monthly_trend,
@@ -290,3 +291,36 @@ def test_event_counts_skip_a_type_with_no_events() -> None:
     figure = build_event_counts(only_spikes)
 
     assert [t.name for t in figure.data] == ["SPIKE"]  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def _income_months() -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "month": [date(2025, 4, 1), date(2025, 6, 1)],
+            "ceiling": [6_000.0, 8_000.0],
+            "avg7d": [4_000.0, -500.0],
+            "persistence": [3_000.0, 5_000.0],
+            "day_count": [30, 12],
+        }
+    )
+
+
+def test_battery_income_draws_the_plans_as_bars_and_the_ceiling_as_a_line() -> None:
+    figure = build_battery_income(_income_months(), fiscal_year=2025)
+
+    ceiling, *plans = figure.data
+    assert ceiling.type == "scatter"  # pyright: ignore[reportAttributeAccessIssue]
+    # The ceiling is a limit, not a third plan: it stays out of the palette.
+    assert ceiling.line.color not in SERIES_COLORS  # pyright: ignore[reportAttributeAccessIssue]
+    assert [t.type for t in plans] == ["bar", "bar"]  # pyright: ignore[reportAttributeAccessIssue]
+    assert [t.marker.color for t in plans] == list(SERIES_COLORS[:2])  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def test_battery_income_keeps_the_place_of_a_month_without_data() -> None:
+    figure = build_battery_income(_income_months(), fiscal_year=2025)
+
+    for trace in figure.data:
+        months = list(trace.x)  # pyright: ignore[reportAttributeAccessIssue]
+        assert (months[0], months[-1], len(months)) == ("2025-04", "2026-03", 12)
+        assert trace.y[1] is None  # pyright: ignore[reportAttributeAccessIssue]
+        assert trace.y[2] is not None  # pyright: ignore[reportAttributeAccessIssue]

@@ -7,6 +7,8 @@ from datetime import date
 import polars as pl
 
 APRIL = 4
+# Half-hour delivery slots in a day.
+SLOTS = 48
 
 
 def fiscal_year_expr(column: str = "delivery_date") -> pl.Expr:

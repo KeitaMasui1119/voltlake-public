@@ -14,6 +14,7 @@ on each render.
 from __future__ import annotations
 
 import os
+from datetime import date, timedelta
 
 import duckdb
 import polars as pl
@@ -112,6 +113,34 @@ def fetch_price_heatmap(
         ORDER BY delivery_date, time_code
     """,
         params=[area_name],
+    ).pl()
+
+
+def fetch_area_prices(
+    conn: duckdb.DuckDBPyConnection,
+    *,
+    area_spread_relation: str,
+    fiscal_year: int,
+    area_name: str,
+    lead_days: int,
+) -> pl.DataFrame:
+    """Read one area's slot prices for a fiscal year and ``lead_days`` before it.
+
+    The lead is for what looks back from the year's first day. Prices come as
+    floats: gold stores a decimal, which NumPy would take as objects.
+    """
+    start = date(fiscal_year, FISCAL_YEAR_START_MONTH, 1)
+    end = date(fiscal_year + 1, FISCAL_YEAR_START_MONTH, 1)
+    return conn.sql(
+        f"""
+        SELECT delivery_date, time_code, CAST(area_price AS DOUBLE) AS area_price
+        FROM {area_spread_relation}
+        WHERE area_name = ?
+          AND delivery_date >= ?
+          AND delivery_date < ?
+        ORDER BY delivery_date, time_code
+    """,
+        params=[area_name, start - timedelta(days=lead_days), end],
     ).pl()
 
 

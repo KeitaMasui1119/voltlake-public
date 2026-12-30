@@ -17,9 +17,8 @@ import numpy as np
 import polars as pl
 from sklearn.ensemble import HistGradientBoostingRegressor
 
-from analysis.jepx.periods import last_complete_fiscal_year
+from analysis.jepx.periods import SLOTS, last_complete_fiscal_year
 
-SLOTS = 48
 HORIZONS = range(1, 8)
 # The oldest price a sample needs: 35 days before its origin.
 HISTORY_DAYS = 34
