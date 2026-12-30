@@ -484,9 +484,11 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
       `gold.hjks_outage_daily`、`gold.area_market_daily`(価格・需要・再エネ・停止を日 × エリアで並べた表)
 - [x] `gold.hjks_outage_daily` に、2026-12-12 より前に廃止されたユニットの停止を載せる（OCCTO の発電実績に最後に
       載った日まで。2024-03-25 より前に廃止されたユニットは、廃止日が分からないので除く。`gold-dbt.md`）
-- [ ] `silver.power_usage_hokuriku_*` の 2020-04-01〜2025-12-12 を取り直す（中身が沖縄の値。`gold-dbt.md`）。
-      取り直したら `src/dbt/voltlake/macros/power_usage.sql` の除外を外す
-- [ ] 残りのデータと、データをまたぐ「日 × エリア」の表
+- [x] `silver.power_usage_hokuriku_*` の沖縄の値を直し、`gold.power_usage_daily` に載せる（2026-12-30）。2020-12-31 以降は
+      取り直し、サイトに無い 274 日は消した（`gold-dbt.md`）
+- [x] 別のエリアの需要が入ったら公開しない検査を、でんき予報・エリア需給・需給実績の Gold に足す（2026-12-30。需要の
+      1 時間値が、OCCTO の自分のエリアより別のエリアに近い日があれば止まる。`gold-dbt.md`）
+- [x] 残りのデータと、データをまたぐ「日 × エリア」の表（2026-12-30、上の 9 表）
 
 ---
 

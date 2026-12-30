@@ -48,19 +48,23 @@ _ONE_SOURCE: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] = {
         ]
     },
     "area_supply_demand": {
-        f"area_supply_demand_{area}": [
-            {"target_date": LAST_DAY, "slot_of_day": 0, "demand_mw": 100}
-        ]
-        for area in (
-            "hokkaido",
-            "tohoku",
-            "tokyo",
-            "chubu",
-            "hokuriku",
-            "kansai",
-            "chugoku",
-            "shikoku",
-        )
+        # What the demand is checked against before the mart is built.
+        "occto_area_demand_actuals": [],
+        **{
+            f"area_supply_demand_{area}": [
+                {"target_date": LAST_DAY, "slot_of_day": 0, "demand_mw": 100}
+            ]
+            for area in (
+                "hokkaido",
+                "tohoku",
+                "tokyo",
+                "chubu",
+                "hokuriku",
+                "kansai",
+                "chugoku",
+                "shikoku",
+            )
+        },
     },
     "power_usage": {
         "power_usage_kansai_hourly": [
@@ -79,12 +83,16 @@ _ONE_SOURCE: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] = {
             for block in ("hourly", "daily_summary")
         },
         "power_usage_kansai_daily_summary": [{"target_date": LAST_DAY}],
+        "occto_area_demand_actuals": [],
     },
     "supply_demand_actuals": {
-        f"supply_demand_actuals_{company}": [
-            {"target_date": LAST_DAY, "hour_of_day": 0, "actual_demand_10k_kw": 500}
-        ]
-        for company in ("tohoku", "chugoku", "shikoku")
+        "occto_area_demand_actuals": [],
+        **{
+            f"supply_demand_actuals_{company}": [
+                {"target_date": LAST_DAY, "hour_of_day": 0, "actual_demand_10k_kw": 500}
+            ]
+            for company in ("tohoku", "chugoku", "shikoku")
+        },
     },
     "occto_unit_generation": {
         "occto_unit_generation_actuals": [

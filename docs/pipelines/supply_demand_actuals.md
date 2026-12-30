@@ -65,6 +65,7 @@ flowchart TB
 | 重複の防止 | Bronze にその `target_date` の行がすでにあれば、追記しない | `SKIPPED`(正常系) |
 | Silver の重複排除 | 同じ `target_date` × `hour_of_day` の版が複数あれば、`ingestion_time` が最新の 1 行を採る | 行は失われない(古い版は Bronze に残る) |
 | Gold のテスト(dbt、書く前に毎回) | `target_date` × `area_name` の重複が無い。最新の対象日が 5 日以内。需要が 1〜2,000,000 MWh、時刻数が 1〜24。0 行でなく、公開中の行数の 9 割を下回らない | gold は前の表のまま残り、run が失敗する。1 社だけの遅れは警告だけで、ほかの社は公開する |
+| Gold の OCCTO との照合(dbt、書く前に毎回) | 需要の 1 時間値を OCCTO のエリア別需要と比べ、ほかのエリアのほうが 2 倍以上近い日も、自分のエリアとの差が 10% を超える日も無い。24 時間そろった日だけを比べる(`stg_supply_demand_actuals_check`) | gold は前の表のまま残り、run が失敗する |
 
 Raw や Bronze で例外が出ても、`failed` ステップとして `metadata.pipeline_run_log` に記録してから再送出する。失敗した実行が記録に残らないことは無い。
 

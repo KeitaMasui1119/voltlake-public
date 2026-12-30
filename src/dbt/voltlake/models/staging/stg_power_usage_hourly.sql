@@ -12,8 +12,6 @@
         {{ mw_from_10k_kw('actual_demand') }} as demand_mw,
         usage_rate_pct
     from {{ source('silver', 'power_usage_' ~ area ~ '_hourly') }}
-    where
-        actual_demand is not null
-        {{ keep_reported_by(area) }}
+    where actual_demand is not null
     {% if not loop.last %}union all by name{% endif %}
 {% endfor %}

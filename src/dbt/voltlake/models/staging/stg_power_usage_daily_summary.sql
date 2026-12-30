@@ -13,8 +13,5 @@
             as next_day_forecast_peak_demand_mw,
         {{ mw_from_10k_kw('today_peak_supply_capacity') }} as peak_supply_capacity_mw
     from {{ source('silver', 'power_usage_' ~ area ~ '_daily_summary') }}
-    where
-        true
-        {{ keep_reported_by(area) }}
     {% if not loop.last %}union all by name{% endif %}
 {% endfor %}

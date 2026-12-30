@@ -1,26 +1,7 @@
--- Hourly demand of the three companies' yearly CSVs rolled up to the day. Only
--- Shikoku publishes a supply capacity beside it.
-{% set areas = ['tohoku', 'chugoku', 'shikoku'] %}
-
-with hours as (
-    {% for area in areas %}
-        select
-            '{{ area }}' as area_name,
-            target_date,
-            hour_of_day,
-            {{ mw_from_10k_kw('actual_demand_10k_kw') }} as demand_mw,
-            {% if area == 'shikoku' %}
-                {{ mw_from_10k_kw('supply_capacity_forecast_10k_kw') }}
-                    as supply_capacity_mw
-            {% else %}
-                cast(null as bigint) as supply_capacity_mw
-            {% endif %}
-        from {{ source('silver', 'supply_demand_actuals_' ~ area) }}
-        where actual_demand_10k_kw is not null
-        {% if not loop.last %}union all by name{% endif %}
-    {% endfor %}
-)
-
+-- Hourly demand of the three companies' yearly CSVs rolled up to the day.
+--
+-- Built only after the demand agrees with OCCTO's:
+-- depends_on: {{ ref('stg_supply_demand_actuals_check') }}
 select
     target_date,
     area_name,
@@ -33,5 +14,5 @@ select
         first(supply_capacity_mw order by demand_mw desc, hour_of_day asc) as double
     ) as supply_capacity_at_peak_mw,
     cast(count(*) as integer) as hour_count
-from hours
+from {{ ref('stg_supply_demand_actuals_hourly') }}
 group by target_date, area_name

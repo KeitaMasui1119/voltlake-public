@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: stg_area_supply_demand_check
+    description: Hourly demand of the area supply-demand files against every area's at OCCTO.
+    columns:
+      # The files are within 3% (Tohoku, May 2024) and always closer to their own
+      # area.
+      - name: demand_gap_ratio
+        data_tests:
+          - value_between:
+              arguments:
+                min_value: 0
+                max_value: 0.1
+      - name: fits_another_area
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [false]
+                quote: false

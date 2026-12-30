@@ -134,11 +134,11 @@ ZIP に目的の日が無ければ失敗する。
 | 変換ロジック | bronze to silver | 24 時間と 288 コマの展開、時刻(JST)の対応、空文字と NULL、改訂の最新版の採用 | `tests/pipeline/power_usage/test_bronze_to_silver_power_usage.py` |
 | 冪等性 | source to raw | 内容が同じなら保存しない | `tests/pipeline/power_usage/test_source_to_raw_power_usage.py` |
 | 冪等性 | raw to bronze | 同じ範囲を 2 回流しても、行が増えない。途中で止まった後の再実行は、足りないテーブルだけを埋める | `tests/pipeline/power_usage/test_raw_to_bronze_power_usage_range.py` |
-| 冪等性 | bronze to silver | **テストなし**(未整備)。区間の置き換えなので、同じ範囲を流し直しても増えない実装になっている | なし |
+| 冪等性 | bronze to silver | 改訂されたファイルを取り込み直すと、その日が置き換わり、行は増えない | `tests/e2e/test_power_usage_e2e.py` |
 | 異常な入力 | source to raw | HTML が返ったら保存しない。ZIP に目的の日が無ければ失敗する。サーバーのエラーでは ZIP に切り替えない | `tests/pipeline/power_usage/test_source_to_raw_power_usage.py` |
 | 異常な入力 | raw to bronze | 空のファイル、ブロックの数の違い、列の過不足があれば失敗する。読めない日が 1 日でもあれば、範囲のどの日も書かない | `tests/pipeline/power_usage/test_raw_to_bronze_power_usage.py`、`test_raw_to_bronze_power_usage_range.py` |
 | 通し(e2e) | bronze to silver | 対象の範囲の bronze だけを読み、最新の版を silver に書く | `tests/e2e/test_power_usage_silver_e2e.py` |
-| 通し(e2e) | source to raw 〜 bronze to silver | **テストなし**(未整備)。3 つの hop をつないだ確認は、手順の順番(中身は差し替え)だけを `tests/orchestration/test_power_usage_pipeline_orchestrator.py` で見ている | なし |
+| 通し(e2e) | source to raw 〜 bronze to silver | 年をまたぐ 4 日分が、日別ファイルと 2 つの四半期 ZIP から silver まで届く(北海道の形)。ZIP が 1 つ無ければ止まり、次の run が全部の日を取り込む | `tests/e2e/test_power_usage_e2e.py` |
 | 変換ロジック | silver to gold | 万 kW から MW と MWh への換算、最大需要と当日・前日の予想との差、値の無い時刻がある日の扱い | `tests/gold/test_power_usage.py` |
 | 通し(e2e) | silver to gold | silver の表を読み、gold に公開する。テストに落ちたときに前の表が残ることは、エリア別の需要(`occto_area_demand`)で確かめる | `tests/e2e/test_gold_e2e.py` |
 
@@ -156,6 +156,7 @@ ZIP に目的の日が無ければ失敗する。
 | 主キーの一意性 | silver to gold | 対象日 × エリア の重複が無い(`unique_key`) | gold は前の表のまま残り、run が失敗する |
 | 鮮度 | silver to gold | 最新の対象日が 5 日以内。1 社だけの遅れは、ほかの社を止めないように warn にする(沖縄は対象外) | gold は前の表のまま残り、run が失敗する(1 社だけの遅れは warn のみ) |
 | 値の範囲 | silver to gold | 1 日の需要が 1〜2,000,000 MWh、最大使用率が 1〜110%、予想との差が ±100% 以内 | gold は前の表のまま残り、run が失敗する |
+| OCCTO との照合 | silver to gold | 需要の 1 時間値を OCCTO のエリア別需要と比べ、ほかのエリアのほうが 2 倍以上近い日も、自分のエリアとの差が 10% を超える日も無い。24 時間そろった日だけを比べる(`stg_power_usage_demand_check`) | gold は前の表のまま残り、run が失敗する |
 | 件数 | silver to gold | 0 行、または公開中の行数の 9 割未満なら書かない | gold は前の表のまま残り、run が失敗する |
 
 1 社が失敗しても残りの会社は流れ、1 社でも失敗があれば、最後に run を失敗にする。
