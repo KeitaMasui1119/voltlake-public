@@ -89,7 +89,12 @@ Issue の無い未完了項目だけが、このファイルにチェックボ�
 - [x] CLI コマンドを追加する（`src/cli/commands/` の `CommandSpec`。`src/main.py` は編集しない）
 - [x] 北海道のでんき予報（`power_usage`）の過去分を入れる（2021-04-01〜2023-02-02 の 673 日、2026-12-30。
       結果は `docs/design/power-usage-bronze-range-commit.md` の「本番の結果」）
-- [ ] 東京のでんき予報の過去分を入れる（2022-04-01〜2026-12-12 の 1,717 日。月別 ZIP から取れる。始める前にユーザーの了解を得る）
+- [x] 東京のでんき予報の過去分のうち、日別ファイルがある 2024-04-01〜2026-12-12 の 986 日を入れる（2026-12-31。
+      結果は `docs/design/power-usage-bronze-range-commit.md` の「本番の結果」）
+- [ ] 東京の残り 2022-04-01〜2024-03-31 の 731 日をどうするか決める（月別 ZIP にしか無く、GitHub Actions からの取得は 403。
+      自宅の PC からは取れるが、手元のトークンは読み取り専用）
+- [ ] `gold.power_usage_daily` の `day_ahead_*` を、前日までに更新された予想だけにする（理由は `docs/pipelines/power_usage.md` の §7。
+      更新日は silver の `next_day_forecasted_peak_updated_date` にある）
 - [ ] 中部・中国・関西・沖縄のでんき予報の過去分を入れるかどうかを決める（会社ごとの範囲と制約は
       `docs/pipelines/power_usage.md` の「持っている範囲」）
 
