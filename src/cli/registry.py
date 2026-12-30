@@ -36,7 +36,7 @@ class CommandSpec:
 
 def build_parser(commands: list[CommandSpec]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Data platform orchestrator")
-    subparsers = parser.add_subparsers(dest="command")
+    subparsers = parser.add_subparsers(dest="command", required=True)
     for spec in commands:
         sub = subparsers.add_parser(spec.name, help=spec.help)
         spec.configure(sub)
