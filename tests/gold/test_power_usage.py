@@ -39,6 +39,18 @@ def _summary(day: date, forecast: int, next_day: int | None) -> dict[str, Any]:
     }
 
 
+def _occto(day: date, area: str, demand_mwh: Sequence[int]) -> list[dict[str, Any]]:
+    return [
+        {
+            "target_date": day,
+            "hour_of_day": hour,
+            "area": area,
+            "demand_mwh": value,
+        }
+        for hour, value in enumerate(demand_mwh)
+    ]
+
+
 @pytest.fixture(scope="module")
 def built(build_gold: BuildGold) -> GoldBuild:
     # 500 at 09:00 and 18:00, 300 at 00:00, 400 otherwise.
@@ -58,14 +70,11 @@ def built(build_gold: BuildGold) -> GoldBuild:
             # Read during its day: the last ten hours have no actual value yet.
             "power_usage_chubu_hourly": _hours(DAY, [100] * 14 + [None] * 10),
             "power_usage_chubu_daily_summary": [_summary(DAY, 150, 160)],
-            # Okinawa's report under Hokuriku's name, then Hokuriku's own.
-            "power_usage_hokuriku_hourly": [
-                *_hours(date(2025, 12, 12), [90] * 24),
-                *_hours(date(2025, 12, 13), [350] * 24),
-            ],
-            "power_usage_hokuriku_daily_summary": [
-                _summary(date(2025, 12, 12), 95, next_day=96),
-                _summary(date(2025, 12, 13), 360, next_day=None),
+            # OCCTO's own figures: 1% above Tokyo's report, nothing for the day
+            # before, and a whole day for Chubu, whose report is not finished.
+            "occto_area_demand_actuals": [
+                *_occto(DAY, "tokyo", [4040] * 24),
+                *_occto(DAY, "chubu", [9000] * 24),
             ],
         },
     )
@@ -114,9 +123,31 @@ def test_a_day_with_hours_missing_has_no_forecast_error(built: GoldBuild) -> Non
     assert row["peak_forecast_error_ratio"] is None
 
 
-def test_okinawas_report_under_hokurikus_name_is_left_out(built: GoldBuild) -> None:
-    hokuriku = built.marts[MART].filter(area_name="hokuriku").to_dicts()
+def test_a_day_that_is_another_areas_report_stops_the_build(
+    build_gold: BuildGold,
+) -> None:
+    # Arrange: Okinawa's demand under Hokuriku's name, on one of two days.
+    demand = [350] * 24
+    silver = {
+        "power_usage_hokuriku_hourly": [
+            *_hours(DAY_BEFORE, demand),
+            *_hours(DAY, [90] * 24),
+        ],
+        "power_usage_hokuriku_daily_summary": [
+            _summary(DAY_BEFORE, 360, next_day=None),
+            _summary(DAY, 95, next_day=None),
+        ],
+        "occto_area_demand_actuals": [
+            *_occto(DAY_BEFORE, "hokuriku", [3500] * 24),
+            *_occto(DAY, "hokuriku", [3500] * 24),
+            *_occto(DAY, "okinawa", [900] * 24),
+        ],
+    }
 
-    assert [row["target_date"] for row in hokuriku] == [date(2025, 12, 13)]
-    # Nor does its next-day forecast reach the first real day.
-    assert hokuriku[0]["day_ahead_forecast_peak_demand_mw"] is None
+    # Act
+    build = build_gold("power_usage", silver=silver)
+
+    # Assert: the check fails and the mart is not built.
+    assert build.exit_code != 0
+    assert [f for f in build.failures if "demand_gap_ratio" in f]
+    assert build.marts == {}

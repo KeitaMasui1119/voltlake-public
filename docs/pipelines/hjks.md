@@ -118,6 +118,7 @@ gold の数え方で、決めごとになっている点(理由は `docs/design/
 | 冪等性 | source to raw、raw to bronze | 同じファイルなら保存しない。bronze にある行は追記しない | `tests/pipeline/hjks/test_source_to_raw_hjks_outages.py`、`test_raw_to_bronze_hjks_outages.py` |
 | 異常な入力 | source to raw | HTML の応答、見出しの変化、ページの作りの変化で止まる。403 は再試行しない | `tests/pipeline/hjks/test_source_to_raw_hjks_outages.py` |
 | 異常な入力 | bronze to silver | 未知のエリア名、読めない値、キーの欠けで止まる | `tests/pipeline/hjks/test_bronze_to_silver_hjks_outages.py` |
+| 通し(e2e) | source to raw 〜 bronze to silver | 2 つの一覧が、ダウンロードから silver まで届く。同じファイルなら保存も追記もしない。値の変わったユニットは新しい版になる | `tests/e2e/test_hjks_pipeline_e2e.py` |
 | 通し(e2e) | raw to bronze 〜 bronze to silver | CSV から消えた行が silver に残り、印が付く | `tests/e2e/test_hjks_outages_e2e.py` |
 | 通し(e2e) | silver to gold | silver の表を読み、gold に公開する。テストに落ちたときに前の表が残ることは、エリア別の需要(`occto_area_demand`)で確かめる | `tests/e2e/test_gold_e2e.py` |
 

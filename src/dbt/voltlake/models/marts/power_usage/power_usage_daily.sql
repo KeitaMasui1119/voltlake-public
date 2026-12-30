@@ -1,5 +1,8 @@
 -- The daily power usage reports (でんき予報) as one row per day and area: what the
 -- demand was, what its peak was forecast to be, and how tight supply was.
+--
+-- Built only after the demand agrees with OCCTO's:
+-- depends_on: {{ ref('stg_power_usage_demand_check') }}
 with days as (
     select
         target_date,
