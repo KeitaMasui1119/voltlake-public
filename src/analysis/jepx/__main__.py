@@ -23,7 +23,7 @@ from analysis.jepx.forecast_areas import (
     write_series,
 )
 from analysis.jepx.forecast_areas_report import run_forecast_areas
-from analysis.jepx.forecast_weather import run_forecast_weather
+from analysis.jepx.forecast_weather import FIRST_TEST_YEAR, run_forecast_weather
 from analysis.jepx.load import (
     export_outages,
     export_prices,
@@ -31,6 +31,8 @@ from analysis.jepx.load import (
     read_prices,
     read_supply,
 )
+from analysis.jepx.models_backtest import RUNS, run_model, write_run
+from analysis.jepx.models_report import run_compare_models
 from analysis.jepx.outages_report import run_outages
 from analysis.jepx.report import run_report
 from analysis.jepx.weather import (
@@ -47,6 +49,7 @@ DEFAULT_WEATHER = REPO_ROOT / "data" / "analysis" / "jepx" / "weather.parquet"
 DEFAULT_LEADS = REPO_ROOT / "data" / "analysis" / "jepx" / "weather_leads.parquet"
 DEFAULT_OUTAGES = REPO_ROOT / "data" / "analysis" / "jepx" / "outages.parquet"
 DEFAULT_AREA_FORECASTS = REPO_ROOT / "data" / "analysis" / "jepx" / "area_forecast"
+DEFAULT_MODEL_FORECASTS = REPO_ROOT / "data" / "analysis" / "jepx" / "model_forecast"
 DEFAULT_OUT = REPO_ROOT / "docs" / "analysis" / "jepx" / "img"
 
 
@@ -113,6 +116,35 @@ def _parser() -> argparse.ArgumentParser:
     areas.add_argument(
         "--until", type=date.fromisoformat, required=True, help="last delivery day"
     )
+    models = commands.add_parser(
+        "backtest-models", help="stage 8: run the compared models and save the scores"
+    )
+    models.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    models.add_argument("--leads", type=Path, default=DEFAULT_LEADS)
+    models.add_argument("--forecasts", type=Path, default=DEFAULT_MODEL_FORECASTS)
+    models.add_argument("--models", nargs="+", choices=RUNS, default=RUNS)
+    models.add_argument(
+        "--first-year",
+        type=int,
+        default=FIRST_TEST_YEAR,
+        help="first fiscal year to judge (default: %(default)s)",
+    )
+    models.add_argument(
+        "--score-reserved-days",
+        action="store_true",
+        help="allow --until past 2026-12-05, the days kept for the final judgement",
+    )
+    models.add_argument(
+        "--until", type=date.fromisoformat, required=True, help="last delivery day"
+    )
+    compared = commands.add_parser(
+        "compare-models", help="stage 8: average, judge and chart backtest-models"
+    )
+    compared.add_argument("--forecasts", type=Path, default=DEFAULT_MODEL_FORECASTS)
+    compared.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    compared.add_argument(
+        "--until", type=date.fromisoformat, required=True, help="last delivery day"
+    )
     drivers = commands.add_parser("drivers", help="stage 3: what moves the price")
     drivers.add_argument("--data", type=Path, default=DEFAULT_DATA)
     drivers.add_argument("--supply", type=Path, default=DEFAULT_SUPPLY)
@@ -136,6 +168,16 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _export_from_catalog(args: argparse.Namespace) -> None:
+    if args.command == "export":
+        path, rows = args.data, export_prices(args.catalog, args.data)
+    elif args.command == "export-supply":
+        path, rows = args.supply, export_supply(args.catalog, args.supply)
+    else:
+        path, rows = args.outages, export_outages(args.catalog, args.outages)
+    print(f"wrote {rows} rows to {path}")
+
+
 def _forecast_areas(args: argparse.Namespace) -> None:
     if args.command == "forecast-areas":
         frames = read_series(args.forecasts, SERIES, args.until)
@@ -149,19 +191,22 @@ def _forecast_areas(args: argparse.Namespace) -> None:
         print(f"wrote {scores.height} rows to {path}", flush=True)
 
 
+def _models(args: argparse.Namespace) -> None:
+    if args.command == "compare-models":
+        print(run_compare_models(args.forecasts, args.until, args.out))
+        return
+    refuse_reserved_days(args.until, allowed=args.score_reserved_days)
+    prices, leads = read_prices(args.data, args.until), read_weather(args.leads)
+    for name in args.models:
+        frame, details = run_model(name, prices, leads, args.first_year)
+        path = write_run(frame, details, args.forecasts, name, args.until)
+        print(f"wrote {frame.height} rows to {path}", flush=True)
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     args = _parser().parse_args(argv)
-    if args.command == "export":
-        rows = export_prices(args.catalog, args.data)
-        print(f"wrote {rows} rows to {args.data}")
-        return
-    if args.command == "export-supply":
-        rows = export_supply(args.catalog, args.supply)
-        print(f"wrote {rows} rows to {args.supply}")
-        return
-    if args.command == "export-outages":
-        rows = export_outages(args.catalog, args.outages)
-        print(f"wrote {rows} rows to {args.outages}")
+    if args.command in ("export", "export-supply", "export-outages"):
+        _export_from_catalog(args)
         return
     if args.command == "outages":
         print(
@@ -192,6 +237,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     if args.command in ("backtest-areas", "forecast-areas"):
         _forecast_areas(args)
+        return
+    if args.command in ("backtest-models", "compare-models"):
+        _models(args)
         return
     if args.command == "drivers":
         print(

@@ -47,6 +47,12 @@ dev = [
     'ruff>=0.16.3',
     "sqlfluff>=4.6.1",
 ]
+# The model comparison in src/analysis/jepx/ only. Not a default group: the
+# scheduled workflows must not install it. CI adds it for the types and tests.
+models = [
+    "lightgbm>=4.7.0",
+    "prophet>=1.6.0",
+]
 
 [tool.uv]
 # This repository is an application, not a distributable library. Entry points are
