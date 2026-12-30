@@ -165,3 +165,16 @@ Status: approved(ユーザー、2026-12-30。「色々なモデルを比較し�
 - ExtraTrees とニューラルネットは、設定を選ぶときだけ軽くする。ExtraTrees は 200 本のうち 50 本、ニューラルネットは 5 個のうち 1 個で比べる。
 
 ## レビュー指摘
+
+### 第1回 (2026-12-30) — Codex: changes-requested / Status: changes-requested
+
+FY2025 と FY2026 を計算する前の、コードだけのレビュー(27f6528..35e9431)。
+ゲート: `uv run nox` 全成功 (2211 passed, 4 skipped。skip は libgomp が無いこの PC での LightGBM のテストで、libgomp を足した実行では通る)
+
+| # | 重要度 | 箇所 | 指摘（要約） | 対応 |
+|---|---|---|---|---|
+| 1 | blocking | src/analysis/jepx/models_report.py:163 | 両年度の行が少しでもあれば判定してしまう。`--until 2026-09-01` のような途中までのデータでも「採用」と出る | 済: 2025-04-01〜2026-12-05 の全部の日がそろったときだけ判定する。1 日でも欠けた場合のテストを足した |
+
+> `is_adopted()` treats any data containing both fiscal-year labels as a complete evaluation.
+
+未検証: 受け入れ条件 6(FY2025 と FY2026 の基準の値)と 8(判定)。計算の後で確かめる。未来の情報の漏れ、重み、配列の並べ方には、ほかに指摘なし。

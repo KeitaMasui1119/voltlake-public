@@ -23,7 +23,6 @@ from analysis.jepx.ensemble import (
 )
 from analysis.jepx.forecast import HORIZONS, SLOTS, error_table
 from analysis.jepx.forecast_weather import (
-    ADOPTION_YEARS,
     CANDIDATE,
     CURRENT,
     SIMPLE_METHODS,
@@ -53,9 +52,10 @@ METHODS = (
 )
 KEYS = ("day", "h", "slot")
 SLOTS_IN_BLOCK = 6
-# Stage 4b's day-ahead errors through 2026-12-05. Anything else is another model.
+# The rule is for these days, no fewer and no more: FY2025, and FY2026 so far.
+JUDGED_PERIOD = (date(2025, 4, 1), date(2026, 12, 5))
+# Stage 4b's day-ahead errors over them. Anything else is another model.
 BASELINE_ERRORS = {2025: 1.308, 2026: 2.926}
-BASELINE_UNTIL = date(2026, 12, 5)
 ROUNDING = 0.0006
 
 
@@ -161,17 +161,20 @@ def _day_ahead(frame: pl.DataFrame) -> pl.DataFrame:
 
 
 def is_adopted(
-    frame: pl.DataFrame, years: Sequence[int] = ADOPTION_YEARS
+    frame: pl.DataFrame, period: tuple[date, date] = JUDGED_PERIOD
 ) -> bool | None:
     """The rule fixed before the results: one day ahead, better in every year.
 
-    The plain average of the five against the stage 4b model. None when a year
-    is not there.
+    The plain average of the five against the stage 4b model. None unless the
+    frame holds exactly the days of ``period``.
     """
-    scored = _day_ahead(frame).filter(pl.col("fy").is_in(list(years)))
-    table = error_table(scored, "fy", (MEAN, CANDIDATE))
-    if table.height != len(years):
+    scored = _day_ahead(frame)
+    days = scored["day"].unique()
+    if (days.min(), days.max()) != period or (
+        len(days) != (period[1] - period[0]).days + 1
+    ):
         return None
+    table = error_table(scored, "fy", (MEAN, CANDIDATE))
     better = pl.col(f"mae_{MEAN}") < pl.col(f"mae_{CANDIDATE}")
     return bool(table.select(better.all()).item())
 
@@ -287,10 +290,9 @@ def _format(title: str, table: pl.DataFrame) -> str:
         return f"## {title}\n{table}"
 
 
-def _verdict(adopted: bool | None, years: Sequence[int]) -> str:
+def _verdict(adopted: bool | None, period: tuple[date, date]) -> str:
     if adopted is None:
-        needed = " and ".join(f"FY{year}" for year in years)
-        return f"adopted: undecided, needs {needed}"
+        return f"adopted: undecided, the rule is for {period[0]} to {period[1]}"
     return f"adopted: {'yes' if adopted else 'no'}"
 
 
@@ -298,15 +300,15 @@ def run_compare_models(
     folder: Path,
     until: date,
     out_dir: Path,
-    years: Sequence[int] = ADOPTION_YEARS,
+    period: tuple[date, date] = JUDGED_PERIOD,
 ) -> str:
     """Judge first, then describe. Returns the tables as text."""
     runs, details = read_runs(folder, until)
-    if until == BASELINE_UNTIL:
+    if until == JUDGED_PERIOD[1]:
         check_baseline(runs[BASELINE])
     compared = compare_forecasts(runs)
     frame = compared.frame
-    verdict = _verdict(is_adopted(frame, years), years)
+    verdict = _verdict(is_adopted(frame, period), period)
 
     day_ahead = with_spikes(_day_ahead(frame)).with_columns(
         season_expr("day"),
@@ -317,20 +319,20 @@ def run_compare_models(
     correlation = _error_correlation(frame)
     settings, worth = _from_details(details)
     by_hour = error_table(day_ahead, ["fy", "from_hour"], METHODS)
-    period = f"{frame['day'].min()}〜{frame['day'].max()}"
+    shown = f"{frame['day'].min()}〜{frame['day'].max()}"
     with style():
-        plot_model_errors(kept, period, out_dir / "19_model_errors.png")
-        plot_model_hours(by_hour, period, out_dir / "20_model_hours.png")
+        plot_model_errors(kept, shown, out_dir / "19_model_errors.png")
+        plot_model_hours(by_hour, shown, out_dir / "20_model_hours.png")
         plot_model_correlation(
-            tuple(MEMBERS), correlation, period, out_dir / "21_model_correlation.png"
+            tuple(MEMBERS), correlation, shown, out_dir / "21_model_correlation.png"
         )
-        plot_every_average(averages, kept, period, out_dir / "22_every_average.png")
+        plot_every_average(averages, kept, shown, out_dir / "22_every_average.png")
 
     against = [(CANDIDATE, name) for name in (*MEMBERS, *COMBINATIONS)]
     between = [(MEAN, name) for name in COMBINATIONS if name != MEAN]
     return "\n\n".join(
         [
-            f"{period}, yen per kWh",
+            f"{shown}, yen per kWh",
             verdict,
             _format("day ahead", _maes(day_ahead, ["fy"])),
             _format("by days ahead", _maes(frame, ["fy", "h"])),

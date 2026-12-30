@@ -24,6 +24,7 @@ from analysis.jepx.models_backtest import (
 )
 from analysis.jepx.models_report import (
     COMBINATIONS,
+    JUDGED_PERIOD,
     MEAN,
     check_baseline,
     compare_forecasts,
@@ -36,6 +37,8 @@ from analysis.jepx.weather_leads import LEAD_VARIABLES, LEADS
 FIRST, UNTIL = date(2022, 1, 1), date(2025, 7, 31)
 FIRST_YEAR = 2024
 YEAR_DAYS = 63
+# The last two of the three made-up years.
+PERIOD = (UNTIL - timedelta(days=2 * YEAR_DAYS - 1), UNTIL)
 KEYS = ["fy", "day", "h", "slot"]
 
 
@@ -80,7 +83,7 @@ def _made_up_runs(errors: dict[str, float]) -> dict[str, pl.DataFrame]:
 def test_the_average_of_independent_errors_wins_and_is_adopted() -> None:
     compared = compare_forecasts(_made_up_runs({BASELINE: 1.0}))
 
-    assert is_adopted(compared.frame, (2024, 2025)) is True
+    assert is_adopted(compared.frame, PERIOD) is True
     errors = compared.frame.select(
         *((pl.col(name) - pl.col("actual")).abs().mean() for name in (MEAN, "lasso"))
     ).row(0)
@@ -97,7 +100,7 @@ def test_the_average_is_not_adopted_when_it_loses_one_year() -> None:
         .otherwise(pl.col("scaled_weather"))
     )
 
-    assert is_adopted(compare_forecasts(runs).frame, (2024, 2025)) is False
+    assert is_adopted(compare_forecasts(runs).frame, PERIOD) is False
 
 
 def test_only_the_day_ahead_decides() -> None:
@@ -108,13 +111,29 @@ def test_only_the_day_ahead_decides() -> None:
         .otherwise(pl.col("scaled_weather"))
     )
 
-    assert is_adopted(compare_forecasts(runs).frame, (2024, 2025)) is True
+    assert is_adopted(compare_forecasts(runs).frame, PERIOD) is True
 
 
-def test_a_missing_year_leaves_the_verdict_open() -> None:
-    frame = compare_forecasts(_made_up_runs({})).frame
+@pytest.mark.parametrize(
+    "missing",
+    [
+        pl.col("fy") == 2025,
+        pl.col("day") == PERIOD[1],
+        pl.col("day") == PERIOD[0],
+        pl.col("day") == PERIOD[0] + timedelta(days=80),
+    ],
+    ids=["a year", "the last day", "the first day", "a day between"],
+)
+def test_anything_but_the_whole_period_leaves_the_verdict_open(
+    missing: pl.Expr,
+) -> None:
+    frame = compare_forecasts(_made_up_runs({BASELINE: 1.0})).frame
 
-    assert is_adopted(frame.filter(pl.col("fy") == 2024), (2024, 2025)) is None
+    assert is_adopted(frame.filter(~missing), PERIOD) is None
+
+
+def test_the_period_to_judge_is_the_designs() -> None:
+    assert (date(2025, 4, 1), date(2026, 12, 5)) == JUDGED_PERIOD
 
 
 def test_fitted_weights_come_from_the_year_before() -> None:
@@ -171,7 +190,7 @@ def test_the_report_writes_its_tables_and_charts(
         }
         write_run(frame, details if name in MEMBERS else {}, tmp_path, name, UNTIL)
 
-    report = run_compare_models(tmp_path, UNTIL, tmp_path / "img", (2024, 2025))
+    report = run_compare_models(tmp_path, UNTIL, tmp_path / "img", PERIOD)
 
     assert "adopted: yes" in report
     for heading in ("day ahead", "confidence set", "importance", "settings"):
