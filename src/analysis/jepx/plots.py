@@ -476,6 +476,11 @@ BAND_STYLES = (
 )
 
 
+FORECAST_DOTS = (
+    ("best_simple", "一番良い単純な方法", ORANGE),
+    ("system_plus_gap", "システムの予測 + いつもの差", GREEN),
+    ("scaled_weather", "エリアごとに学習", BLUE),
+)
 ABOVE_PANEL_TITLE = 1.07
 
 
@@ -492,31 +497,19 @@ def _two_years(
     return panels
 
 
-def plot_area_errors(
-    errors: pl.DataFrame, simple: Sequence[str], period: str, path: Path
+def _dots_by_area(
+    figure: Figure,
+    table: pl.DataFrame,
+    columns: Sequence[tuple[str, str, str]],
+    limit: float,
 ) -> None:
-    """Per area, the forecast against the best simple method and system + gap."""
-    figure = _figure(
-        "エリア価格の1日先の誤差",
-        f"30分コマの平均絶対誤差（円/kWh、小さいほど良い）。{period}",
-        BAND_NOTE,
-    )
-    years = sorted(errors["fy"].unique())
-    shown = errors.select(
-        pl.min_horizontal(simple), "system_plus_gap", "scaled_weather"
-    )
-    limit = float(shown.to_numpy().max()) * 1.05
+    """One panel per year, a row per area, a dot per (column, label, color)."""
+    years = sorted(table["fy"].unique())
     rows = list(reversed(list(AREA_NAMES)))
     for year, axes in _two_years(figure, years, 0.09):
-        part = errors.filter(pl.col("fy") == year).with_columns(
-            pl.min_horizontal(simple).alias("best_simple")
-        )
+        part = table.filter(pl.col("fy") == year)
         by_area = {row["series"]: row for row in part.iter_rows(named=True)}
-        for column, label, color in (
-            ("best_simple", "一番良い単純な方法", ORANGE),
-            ("system_plus_gap", "システムの予測 + いつもの差", GREEN),
-            ("scaled_weather", "エリアごとに学習", BLUE),
-        ):
+        for column, label, color in columns:
             values = [by_area[area][column] for area in rows]
             axes.scatter(values, range(len(rows)), s=70, color=color, label=label)
         axes.set_yticks(range(len(rows)), [AREA_NAMES[area] for area in rows])
@@ -526,6 +519,21 @@ def plot_area_errors(
             _legend(axes, ABOVE_PANEL_TITLE)
         else:
             axes.set_yticklabels([])
+
+
+def plot_area_errors(
+    errors: pl.DataFrame, simple: Sequence[str], period: str, path: Path
+) -> None:
+    """Per area, the forecast against the best simple method and system + gap."""
+    figure = _figure(
+        "エリア価格の1日先の誤差",
+        f"30分コマの平均絶対誤差（円/kWh、小さいほど良い）。{period}",
+        BAND_NOTE,
+    )
+    table = errors.with_columns(pl.min_horizontal(simple).alias("best_simple"))
+    shown = table.select("best_simple", "system_plus_gap", "scaled_weather")
+    limit = float(shown.to_numpy().max()) * 1.05
+    _dots_by_area(figure, table, FORECAST_DOTS, limit)
     _save(figure, path)
 
 
@@ -584,4 +592,112 @@ def plot_band_days(
     axes.set_ylabel("円/kWh")
     axes.grid(axis="y")
     _legend(axes)
+    _save(figure, path)
+
+
+BATTERY_NOTE = (
+    "1日1回、1MWhを買って85%を売る。スポット市場の値差だけで、設備などの費用は引いていない。\n"
+    + BAND_NOTE
+)
+
+
+def plot_battery_ceiling(table: pl.DataFrame, path: Path) -> None:
+    """Area by fiscal year: the most a battery could have earned per day."""
+    years = sorted(table["fy"].unique())
+    grid = np.full((len(AREA_NAMES), len(years)), np.nan)
+    for row in table.iter_rows(named=True):
+        grid[list(AREA_NAMES).index(row["series"]), years.index(row["fy"])] = (
+            row["ceiling"] / 1000
+        )
+    figure = _figure(
+        "蓄電池がスポット市場で稼げた上限",
+        f"1日あたり、千円。翌日の価格が全部分かっていた場合。2時間で充電し、2時間で放電。"
+        f"{years[-1]}年度は途中まで",
+        "1日1回、1MWhを買って85%を売る。設備などの費用は引いていない。" + SOURCE_NOTE,
+    )
+    axes = _axes(figure, 0.09, 0.78)
+    image = axes.imshow(grid, aspect="auto", cmap=BLUES, vmin=0)
+    middle = float(np.nanmax(grid)) * 0.45
+    for (row, column), value in np.ndenumerate(grid):
+        if not np.isnan(value):
+            color = "#ffffff" if value >= middle else INK
+            axes.text(
+                column, row, f"{value:.1f}", ha="center", va="center", color=color
+            )
+    axes.set_yticks(range(len(AREA_NAMES)), list(AREA_NAMES.values()))
+    axes.set_xticks(range(len(years)), [str(year) for year in years])
+    axes.set_xlabel("年度")
+    axes.tick_params(length=0)
+    bar = figure.colorbar(image, cax=figure.add_axes((0.9, 0.14, 0.022, 0.65)))
+    bar.set_label("千円/日")
+    _save(figure, path)
+
+
+def plot_battery_share(
+    shares: pl.DataFrame, rivals: Sequence[str], period: str, path: Path
+) -> None:
+    """Per area, how much of the ceiling the forecast and its rivals earned."""
+    figure = _figure(
+        "蓄電池の収入は、上限の何%か",
+        f"翌日の価格を予測して動かし、実際の価格で精算（大きいほど良い）。{period}",
+        BATTERY_NOTE,
+    )
+    percent = shares.with_columns(pl.exclude("series", "fy") * 100).with_columns(
+        pl.max_horizontal(rivals).alias("best_rival")
+    )
+    dots = (
+        ("persistence", "前日と同じ時間に動かす", YELLOW),
+        ("best_rival", "比べた方法の一番良いもの", ORANGE),
+        ("scaled_weather", "段階6の予測", BLUE),
+    )
+    _dots_by_area(figure, percent, dots, 100)
+    _save(figure, path)
+
+
+def plot_battery_day(
+    title: str,
+    actual: np.ndarray,
+    expected: np.ndarray,
+    best: np.ndarray,
+    planned: np.ndarray,
+    path: Path,
+) -> None:
+    """One day: both prices, and when the battery bought and sold."""
+    figure = _figure(
+        "予測で決めた動かし方と、一番良かった動かし方",
+        f"{title}。評価した最後の日を機械的に選んだ例",
+        BATTERY_NOTE,
+    )
+    axes = figure.add_axes((0.09, 0.36, 0.87, 0.43))
+    edges = [slot / 2 for slot in range(49)]
+    for prices, label, color in (
+        (actual, "実際の価格", INK),
+        (expected, "前日までに出した予測", BLUE),
+    ):
+        axes.stairs(prices, edges, baseline=None, color=color, lw=2, label=label)
+    axes.set_ylim(bottom=0)
+    axes.set_ylabel("円/kWh")
+    _legend(axes)
+    lanes = figure.add_axes((0.09, 0.16, 0.87, 0.14), sharex=axes)
+    for lane, actions in enumerate((planned, best)):
+        for action, label, color in ((1, "充電", GREEN), (-1, "放電", ORANGE)):
+            starts = np.flatnonzero(actions == action) / 2
+            lanes.barh(
+                [lane] * len(starts),
+                0.5,
+                left=starts,
+                height=0.6,
+                color=color,
+                label=label if lane == 0 else None,
+            )
+    lanes.set_yticks([0, 1], ["予測", "上限"])
+    lanes.set_ylim(-0.6, 1.6)
+    lanes.set_xlim(0, 24)
+    lanes.set_xticks(range(0, 25, 3), [f"{hour}時" for hour in range(0, 25, 3)])
+    lanes.legend(
+        frameon=False, loc="lower right", bbox_to_anchor=(1, 0.95), ncol=2, fontsize=11
+    )
+    for panel in (axes, lanes):
+        panel.grid(axis="x")
+    axes.tick_params(labelbottom=False)
     _save(figure, path)
