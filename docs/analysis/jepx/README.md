@@ -14,6 +14,8 @@ PYTHONPATH=src uv run python -m analysis.jepx export-weather --until 2026-12-05 
 PYTHONPATH=src uv run python -m analysis.jepx drivers --until 2026-12-05             # 段階3のグラフ2枚と数値表(手元用。weather.parquet があれば段階3bも)
 PYTHONPATH=src uv run python -m analysis.jepx export-weather-leads --until 2026-12-05  # 段階4b: 2〜7日前の予報(約36分。止まっても続きから)
 PYTHONPATH=src uv run python -m analysis.jepx forecast-weather --until 2026-12-05     # 段階4b: 予測の比較の数値表(数分)
+PYTHONPATH=src uv run python -m analysis.jepx backtest-areas --until 2026-12-05       # 段階6: 10系列の予測と幅(1系列に約5分。--series で分けられる。export と export-weather-leads が先)
+PYTHONPATH=src uv run python -m analysis.jepx forecast-areas --until 2026-12-05       # 段階6: グラフ3枚と数値表(数秒。backtest-areas が先)
 PYTHONPATH=src uv run --env-file .env python -m analysis.jepx export-outages         # 段階5: 日ごとの停止出力(読むだけ)
 PYTHONPATH=src uv run python -m analysis.jepx outages --until 2026-12-05             # 段階5: グラフ2枚と数値表(約30秒。export と export-weather が先)
 ```

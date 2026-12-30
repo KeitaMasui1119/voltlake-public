@@ -18,6 +18,7 @@ from analysis.jepx.drivers_report import DEFAULT_SPLIT, run_drivers
 from analysis.jepx.forecast_areas import (
     SERIES,
     read_series,
+    refuse_reserved_days,
     score_series,
     write_series,
 )
@@ -97,6 +98,11 @@ def _parser() -> argparse.ArgumentParser:
     backtest.add_argument("--forecasts", type=Path, default=DEFAULT_AREA_FORECASTS)
     backtest.add_argument("--series", nargs="+", choices=SERIES, default=SERIES)
     backtest.add_argument(
+        "--score-reserved-days",
+        action="store_true",
+        help="allow --until past 2026-12-05, the days kept for the final judgement",
+    )
+    backtest.add_argument(
         "--until", type=date.fromisoformat, required=True, help="last delivery day"
     )
     areas = commands.add_parser(
@@ -135,6 +141,7 @@ def _forecast_areas(args: argparse.Namespace) -> None:
         frames = read_series(args.forecasts, SERIES, args.until)
         print(run_forecast_areas(frames, args.out))
         return
+    refuse_reserved_days(args.until, allowed=args.score_reserved_days)
     prices, leads = read_prices(args.data, args.until), read_weather(args.leads)
     for series in args.series:
         scores = score_series(prices, leads, series)

@@ -25,6 +25,7 @@ from analysis.jepx.forecast_areas import (
     write_series,
 )
 from analysis.jepx.forecast_areas_report import (
+    area_rows,
     areas_that_pass,
     band_verdict,
     run_forecast_areas,
@@ -258,6 +259,58 @@ def test_a_saved_series_must_end_on_the_day_asked_for(
         read_series(tmp_path, [SYSTEM, "tokyo"], LAST)
     with pytest.raises(ValueError, match="ends on"):
         write_series(scored[SYSTEM], tmp_path, SYSTEM, LAST + timedelta(days=1))
+
+
+def test_a_spike_is_the_dearest_5_percent_of_the_areas_own_prices(
+    scored: dict[str, pl.DataFrame],
+) -> None:
+    # Arrange: Kyushu ten yen cheaper, so that no price of it is among the others'.
+    cheap = scored[SYSTEM].with_columns(pl.col("actual") - 10)
+    frames = {name: cheap if name == "kyushu" else scored[SYSTEM] for name in SERIES}
+
+    # Act
+    rows = area_rows(frames).filter(pl.col("h") == 1)
+
+    # Assert
+    shares = rows.group_by("series", "fy").agg(pl.col("spike").mean())
+    assert shares.height == 9 * scored[SYSTEM]["fy"].n_unique()
+    by_area = shares.group_by("series").agg(pl.col("spike").mean())
+    assert by_area["spike"].n_unique() == 1
+    assert 0.04 < by_area["spike"][0] < 0.08
+
+
+def test_the_command_scores_nothing_after_until(
+    tmp_path: Path, leads: pl.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    until = LAST - timedelta(days=10)
+    prices(FIRST, LAST).write_parquet(tmp_path / "prices.parquet")
+    leads.write_parquet(tmp_path / "leads.parquet")
+    seen: list[date] = []
+
+    def score(frame: pl.DataFrame, _leads: pl.DataFrame, _series: str) -> pl.DataFrame:
+        days = frame["delivery_date"]
+        seen.append(days.max())  # pyright: ignore[reportArgumentType]
+        return pl.DataFrame({"day": days.unique()})
+
+    monkeypatch.setattr("analysis.jepx.__main__.score_series", score)
+    files = ["--data", str(tmp_path / "prices.parquet")]
+    files += ["--leads", str(tmp_path / "leads.parquet")]
+    files += ["--forecasts", str(tmp_path / "scores")]
+
+    # Act
+    main(["backtest-areas", *files, "--series", "tokyo", "--until", str(until)])
+
+    # Assert: cut, and saved under that day only.
+    assert seen == [until]
+    assert read_series(tmp_path / "scores", ["tokyo"], until)
+    with pytest.raises(FileNotFoundError):
+        read_series(tmp_path / "scores", ["tokyo"], LAST)
+
+
+def test_the_days_kept_for_the_final_judgement_are_refused() -> None:
+    with pytest.raises(ValueError, match="score-reserved-days"):
+        main(["backtest-areas", "--until", "2026-12-06"])
 
 
 def test_the_command_names_the_series_still_to_be_scored(tmp_path: Path) -> None:

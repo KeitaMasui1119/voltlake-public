@@ -54,6 +54,8 @@ SIMPLE_BAND_DAYS = 28
 KNOWN_DAYS = 56
 MIN_KNOWN_DAYS = 28
 SYSTEM_PLUS_GAP = "system_plus_gap"
+# Kept unseen to judge the finished forecast; the design's results stop before it.
+RESERVED_FROM = date(2026, 12, 6)
 
 
 def series_prices(prices: pl.DataFrame, series: str) -> pl.DataFrame:
@@ -205,6 +207,15 @@ def band_table(
             .with_columns(pl.lit(name).alias("band"))
         )
     return pl.concat(tables).select(*by, "band", "coverage", "width", "loss").sort(by)
+
+
+def refuse_reserved_days(until: date, *, allowed: bool) -> None:
+    """Scoring the days kept for the final judgement has to be asked for."""
+    if until >= RESERVED_FROM and not allowed:
+        raise ValueError(
+            f"{RESERVED_FROM} and later is kept for judging the finished forecast; "
+            "pass --score-reserved-days to use it"
+        )
 
 
 def _path(folder: Path, series: str, until: date) -> Path:

@@ -61,6 +61,7 @@ Status: approved(ユーザー、2026-12-30。「価格予測を、エリア価�
 - `forecast_weather.compare()` に、分位の予測を足す引数を付ける(既定は何も変えない)。
 - `forecast_areas.py`: 系列の選び方、1 系列ぶんの評価、単純な幅、直した幅、「システム + いつもの差」。
 - `forecast_areas_report.py`: 表と判定、グラフ。
+- `backtest-areas` は、2026-12-06 以降を含む `--until` を断る。最後の評価で使うときだけ `--score-reserved-days` を付ける。
 - コマンドは 2 つ。`backtest-areas --until D [--series tokyo ...]` が系列ごとの予測を `data/analysis/jepx/area_forecast/`(git 対象外)に
   書き、`forecast-areas --until D` がそれを読んで表とグラフを出す。1 系列に数分かかるので、続きから動かせるように分ける。
 
@@ -80,3 +81,12 @@ Status: approved(ユーザー、2026-12-30。「価格予測を、エリア価�
 - [ ] `CLAUDE.md`、`docs/tasks/tasks.md`、`docs/design/jepx-forecast-daily.md` の「予測の幅」と「エリア価格」
 
 ## レビュー指摘
+
+### 第1回 (2026-12-30、Codex、02d0f05..d61cd44): changes-requested
+
+- [blocking] `__main__.py:99`: `backtest-areas` が 2026-12-05 より後の `--until` を受け付け、残しておくはずの日を採点できる。
+  → 修正: `--score-reserved-days` を付けないと断る。テストを足した。
+- [blocking] `forecast_areas_report.py:132`: 急騰のしきい値(上位 5%)を、全エリアをまとめて決めているので、別のエリアの価格で決まる。
+  → 当たらない: `with_spikes()` は、エリアを結合する前に 1 エリアずつ掛けている。実データでも、北海道と中部のどちらも 5.0%。読み違えない
+  ように `area_rows()` に分け、安いエリアを 1 つ混ぜても各エリアの割合が同じになるテストを足した。
+- (確認できていないとされた点) `--until` で切ることと、違う `--until` の結果が混ざらないこと。→ テストを足した。

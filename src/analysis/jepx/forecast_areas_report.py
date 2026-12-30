@@ -126,16 +126,22 @@ def _band_sections(system: pl.DataFrame, areas: pl.DataFrame) -> tuple[list[str]
     ], adopted or "none"
 
 
-def run_forecast_areas(frames: Mapping[str, pl.DataFrame], out_dir: Path) -> str:
-    """Score the saved forecasts of all ten series; tables as text, three charts."""
-    system = with_spikes(adjusted_band(frames[SYSTEM]))
-    areas = pl.concat(
-        with_spikes(
-            adjusted_band(system_plus_gap(frames[name], frames[SYSTEM]))
-        ).with_columns(pl.lit(name).alias("series"))
+def area_rows(frames: Mapping[str, pl.DataFrame]) -> pl.DataFrame:
+    """The nine areas in one frame, each with the spikes of its own prices."""
+    system = frames[SYSTEM]
+    return pl.concat(
+        with_spikes(adjusted_band(system_plus_gap(frames[name], system))).with_columns(
+            pl.lit(name).alias("series")
+        )
         for name in SERIES
         if name != SYSTEM
     )
+
+
+def run_forecast_areas(frames: Mapping[str, pl.DataFrame], out_dir: Path) -> str:
+    """Score the saved forecasts of all ten series; tables as text, three charts."""
+    system = with_spikes(adjusted_band(frames[SYSTEM]))
+    areas = area_rows(frames)
     period = f"{system['day'].min()}〜{system['day'].max()}"
     out_dir.mkdir(parents=True, exist_ok=True)
     area_text, passed = _area_sections(areas, out_dir, period)
