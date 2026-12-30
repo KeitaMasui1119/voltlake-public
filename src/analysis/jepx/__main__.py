@@ -14,6 +14,7 @@ from pathlib import Path
 
 import polars as pl
 
+from analysis.jepx.battery_report import run_battery
 from analysis.jepx.drivers_report import DEFAULT_SPLIT, run_drivers
 from analysis.jepx.forecast_areas import (
     SERIES,
@@ -113,6 +114,18 @@ def _parser() -> argparse.ArgumentParser:
     areas.add_argument(
         "--until", type=date.fromisoformat, required=True, help="last delivery day"
     )
+    battery = commands.add_parser(
+        "battery", help="stage 7: what the forecasts would earn with a battery"
+    )
+    battery.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    battery.add_argument("--forecasts", type=Path, default=DEFAULT_AREA_FORECASTS)
+    battery.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    battery.add_argument(
+        "--score-reserved-days", action="store_true", help="as for backtest-areas"
+    )
+    battery.add_argument(
+        "--until", type=date.fromisoformat, required=True, help="last delivery day"
+    )
     drivers = commands.add_parser("drivers", help="stage 3: what moves the price")
     drivers.add_argument("--data", type=Path, default=DEFAULT_DATA)
     drivers.add_argument("--supply", type=Path, default=DEFAULT_SUPPLY)
@@ -142,6 +155,10 @@ def _forecast_areas(args: argparse.Namespace) -> None:
         print(run_forecast_areas(frames, args.out))
         return
     refuse_reserved_days(args.until, allowed=args.score_reserved_days)
+    if args.command == "battery":
+        frames = read_series(args.forecasts, SERIES, args.until)
+        print(run_battery(read_prices(args.data, args.until), frames, args.out))
+        return
     prices, leads = read_prices(args.data, args.until), read_weather(args.leads)
     for series in args.series:
         scores = score_series(prices, leads, series)
@@ -190,7 +207,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         prices = read_prices(args.data, args.until)
         print(run_forecast_weather(prices, read_weather(args.leads)))
         return
-    if args.command in ("backtest-areas", "forecast-areas"):
+    if args.command in ("backtest-areas", "forecast-areas", "battery"):
         _forecast_areas(args)
         return
     if args.command == "drivers":
