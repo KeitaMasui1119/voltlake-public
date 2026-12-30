@@ -4,6 +4,9 @@
 -- The publisher's own total column is not used: it is 0 or off by thousands of
 -- MW in a few Tokyo slots of January 2024. A source that a company leaves blank
 -- for the whole day stays null, which is not the same as zero.
+--
+-- Built only after the demand agrees with OCCTO's:
+-- depends_on: {{ ref('stg_area_supply_demand_check') }}
 with slots as (
     select
         *,

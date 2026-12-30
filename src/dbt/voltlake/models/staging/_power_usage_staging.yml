@@ -2,13 +2,20 @@ version: 2
 
 models:
   - name: stg_power_usage_demand_check
-    description: Daily demand of the でんき予報 reports against OCCTO's area demand.
+    description: Hourly demand of the でんき予報 reports against every area's at OCCTO.
     columns:
-      # The right reports are within 1.2% (Chugoku; the others 0.6%). The 620
-      # days that held Okinawa's report under Hokuriku's name were all beyond 10%.
+      # The right reports are within 1.3% (Chugoku) and always closer to their own
+      # area. The 620 days that held Okinawa's report under Hokuriku's name
+      # failed both tests.
       - name: demand_gap_ratio
         data_tests:
           - value_between:
               arguments:
-                min_value: -0.1
+                min_value: 0
                 max_value: 0.1
+      - name: fits_another_area
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [false]
+                quote: false
