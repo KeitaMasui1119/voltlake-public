@@ -172,4 +172,4 @@ run 49762453822(main の 3691518、18:18 JST 開始。起動予定は 05:40 JST)
 ## 今回やらないこと
 
 - 年間・月間の需要実績(`areaDataKnd=10/11`)、需要予想・ピーク時供給力など、同じ画面の他の種別。
-- gold・分析への組み込み。
+- gold・分析への組み込み。→ 2026-12-30 に `gold.occto_area_demand_daily` を作った(`docs/design/gold-dbt.md`)。
