@@ -79,6 +79,8 @@ _ONE_SOURCE: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] = {
             for block in ("hourly", "daily_summary")
         },
         "power_usage_kansai_daily_summary": [{"target_date": LAST_DAY}],
+        # What the demand is checked against before the mart is built.
+        "occto_area_demand_actuals": [],
     },
     "supply_demand_actuals": {
         f"supply_demand_actuals_{company}": [
