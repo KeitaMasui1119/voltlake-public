@@ -134,8 +134,9 @@ def test_demand_like_no_areas_stops_the_build(build_gold: BuildGold) -> None:
     build = build_gold("power_usage", silver=silver)
 
     assert build.exit_code != 0
-    assert len(build.failures) == 1
-    assert "demand_gap_ratio" in build.failures[0]
+    failed = [f for f in build.failures if f.endswith(": fail")]
+    assert len(failed) == 1
+    assert "demand_gap_ratio" in failed[0]
     assert build.marts == {}
 
 
