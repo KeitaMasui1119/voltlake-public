@@ -29,12 +29,14 @@ flowchart TB
   SRC["source<br/>各社のサイト<br/>juyo_NN_YYYYMMDD.csv<br/>1 日 1 ファイル"] -->|"source to raw<br/>HTML なら保存しない<br/>sha256 が同じならスキップ"| RAW["raw<br/>raw/power_usage/(area)/"]
   RAW -->|"raw to bronze<br/>1 ファイルを 3 テーブルに分ける<br/>全列 string → append"| BRZ["bronze<br/>power_usage_(area)_*<br/>3 テーブル"]
   BRZ -->|"bronze to silver<br/>UNPIVOT → 区間置換"| SLV["silver<br/>power_usage_(area)_*<br/>3 テーブル"]
+  SLV -->|"silver to gold<br/>dbt で集計とテスト → 表全体を置換"| GLD["gold<br/>power_usage_daily<br/>全社で 1 テーブル"]
   SCH["trigger<br/>GitHub schedule 10:10 JST"] -.-> GHA["power-usage-pipeline.yml<br/>会社ごとに繰り返す"]
   GHA -.-> ORC["orchestrator<br/>run-power-usage-orchestrator"]
   ORC -.->|"流す hop: source to raw 〜 bronze to silver"| SRC
+  GHA -.->|"別ステップで silver to gold<br/>run-gold-orchestrator"| GLD
 ```
 
-`run-power-usage-orchestrator --area <area>` が、1 社ぶんの 3 つの hop すべてを 1 コマンドで流す。source to raw は日ごとに進め、raw to bronze と bronze to silver は、範囲全体で 1 回ずつ動かす。
+`run-power-usage-orchestrator --area <area>` が、1 社ぶんの 3 つの hop すべてを 1 コマンドで流す。source to raw は日ごとに進め、raw to bronze と bronze to silver は、範囲全体で 1 回ずつ動かす。silver to gold は、全社の後に 1 回、ワークフローが別のステップとして `run-gold-orchestrator --dataset power_usage` を呼ぶ。
 
 ## 3. layer と hop の仕様
 
@@ -47,6 +49,7 @@ flowchart TB
 | source to raw | source | raw | `scrape-power-usage-<area>` | はい |
 | raw to bronze | raw | bronze | `ingest-power-usage-<area>-raw-to-bronze` | はい |
 | bronze to silver | bronze | silver | `ingest-power-usage-<area>-bronze-to-silver` | はい |
+| silver to gold | silver | gold | `run-gold-orchestrator --dataset power_usage` | いいえ(ワークフローの別ステップ) |
 
 ### 3.2 layer ごとにできるもの
 
@@ -87,6 +90,7 @@ flowchart TB
 | source to raw | 日別 URL から取得する。会社によっては、404 のときに ZIP から取り出す(下の「会社ごとの違い」) | 対象日ごとの manifest の sha256 が同じならスキップ。スナップショットの prefix の下の固定キーは書き換えない |
 | raw to bronze | 1 ファイルを 3 つのブロックに分けて読む。ブロックの順序と位置で読み、見出しの文字には依存しない。範囲の全日を読めてから、テーブルごとに 1 回で append する | 取り込みログの未処理のスナップショットだけを取り込む。`source_data` が同じ行は追記しない。未処理が無ければ `SKIPPED` |
 | bronze to silver | 横に並んだ時刻を UNPIVOT して縦持ちにし、型を付ける。日ごとに `file_updated_at` が最新の 1 版を採る | 対象日の範囲を物理的に置き換える |
+| silver to gold | 使い捨ての DuckDB ファイルに dbt で作り(7 社の 3 テーブルを、日ごと・エリアごとの 1 行にまとめる)、データのテストに通ってから Iceberg に書く | 毎回、全期間を作り直し、表全体を 1 回のコミットで置き換える。テストに落ちたとき、0 行のとき、公開中の行数の 9 割を下回るときは書かず、前の表を残す |
 
 **会社ごとの違い**(すべて source to raw と raw to bronze の話で、silver の形は全社で同じ)
 
@@ -101,7 +105,7 @@ ZIP に目的の日が無ければ失敗する。
 
 ### 3.4 共通の記録
 
-- **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/power_usage_<area>/`。会社ごとのフォルダに置くが、中身が全社で同じことをテストで守っている
+- **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/power_usage_<area>/`。会社ごとのフォルダに置くが、中身が全社で同じことをテストで守っている。gold は `configuration/iceberg/schema/gold/power_usage/`
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に、取得したファイルと bronze への取り込み状況を記録する。書き込みは条件付き書き込みの再試行ループを通る
 - **実行の記録**: `metadata.pipeline_run_log` に、`power_usage_<area>` という名前で orchestrator の各ステップ(= hop)の結果が残り、`execution_id` で 1 回の実行をたどれる
 - **カタログ**: Basin Catalog(`dlh_basin`)。サービス側がカタログを持つので、実行の前後の復元や書き戻しは要らない。接続には `BASIN_*` の 3 つが要る(`docs/secrets.md`)
@@ -130,11 +134,13 @@ ZIP に目的の日が無ければ失敗する。
 | 変換ロジック | bronze to silver | 24 時間と 288 コマの展開、時刻(JST)の対応、空文字と NULL、改訂の最新版の採用 | `tests/pipeline/power_usage/test_bronze_to_silver_power_usage.py` |
 | 冪等性 | source to raw | 内容が同じなら保存しない | `tests/pipeline/power_usage/test_source_to_raw_power_usage.py` |
 | 冪等性 | raw to bronze | 同じ範囲を 2 回流しても、行が増えない。途中で止まった後の再実行は、足りないテーブルだけを埋める | `tests/pipeline/power_usage/test_raw_to_bronze_power_usage_range.py` |
-| 冪等性 | bronze to silver | **テストなし**(未整備)。区間の置き換えなので、同じ範囲を流し直しても増えない実装になっている | なし |
+| 冪等性 | bronze to silver | 改訂されたファイルを取り込み直すと、その日が置き換わり、行は増えない | `tests/e2e/test_power_usage_e2e.py` |
 | 異常な入力 | source to raw | HTML が返ったら保存しない。ZIP に目的の日が無ければ失敗する。サーバーのエラーでは ZIP に切り替えない | `tests/pipeline/power_usage/test_source_to_raw_power_usage.py` |
 | 異常な入力 | raw to bronze | 空のファイル、ブロックの数の違い、列の過不足があれば失敗する。読めない日が 1 日でもあれば、範囲のどの日も書かない | `tests/pipeline/power_usage/test_raw_to_bronze_power_usage.py`、`test_raw_to_bronze_power_usage_range.py` |
 | 通し(e2e) | bronze to silver | 対象の範囲の bronze だけを読み、最新の版を silver に書く | `tests/e2e/test_power_usage_silver_e2e.py` |
-| 通し(e2e) | source to raw 〜 bronze to silver | **テストなし**(未整備)。3 つの hop をつないだ確認は、手順の順番(中身は差し替え)だけを `tests/orchestration/test_power_usage_pipeline_orchestrator.py` で見ている | なし |
+| 通し(e2e) | source to raw 〜 bronze to silver | 年をまたぐ 4 日分が、日別ファイルと 2 つの四半期 ZIP から silver まで届く(北海道の形)。ZIP が 1 つ無ければ止まり、次の run が全部の日を取り込む | `tests/e2e/test_power_usage_e2e.py` |
+| 変換ロジック | silver to gold | 万 kW から MW と MWh への換算、最大需要と当日・前日の予想との差、値の無い時刻がある日の扱い | `tests/gold/test_power_usage.py` |
+| 通し(e2e) | silver to gold | silver の表を読み、gold に公開する。テストに落ちたときに前の表が残ることは、エリア別の需要(`occto_area_demand`)で確かめる | `tests/e2e/test_gold_e2e.py` |
 
 ### 5.2 データのチェック(実行のたびに動かす)
 
@@ -147,6 +153,11 @@ ZIP に目的の日が無ければ失敗する。
 | 鮮度 | source to raw | Worker の鮮度チェック(毎日 18:20 JST)。定期実行の 6 社それぞれで、D-1 と D-2 の manifest がどちらも無い。silver の鮮度は調べていない | Slack に通知 |
 | HTML の検知 | source to raw | 取得した本文が HTML なら、保存せずに止める(`reject_html_body`) | run が失敗する |
 | 形式の変化 | raw to bronze | 読めないファイルは `SKIPPED` にせず失敗にする。`SKIPPED` になるのは「未処理のスナップショットが無い」ときだけ | run が失敗する |
+| 主キーの一意性 | silver to gold | 対象日 × エリア の重複が無い(`unique_key`) | gold は前の表のまま残り、run が失敗する |
+| 鮮度 | silver to gold | 最新の対象日が 5 日以内。1 社だけの遅れは、ほかの社を止めないように warn にする(沖縄は対象外) | gold は前の表のまま残り、run が失敗する(1 社だけの遅れは warn のみ) |
+| 値の範囲 | silver to gold | 1 日の需要が 1〜2,000,000 MWh、最大使用率が 1〜110%、予想との差が ±100% 以内 | gold は前の表のまま残り、run が失敗する |
+| OCCTO との照合 | silver to gold | 需要の 1 時間値を OCCTO のエリア別需要と比べ、ほかのエリアのほうが 2 倍以上近い日も、自分のエリアとの差が 10% を超える日も無い。24 時間そろった日だけを比べる(`stg_power_usage_demand_check`) | gold は前の表のまま残り、run が失敗する |
+| 件数 | silver to gold | 0 行、または公開中の行数の 9 割未満なら書かない | gold は前の表のまま残り、run が失敗する |
 
 1 社が失敗しても残りの会社は流れ、1 社でも失敗があれば、最後に run を失敗にする。
 
@@ -159,7 +170,7 @@ ZIP に目的の日が無ければ失敗する。
 - **中部の前日分**: 昼ごろにも更新されるので、10:10 の run が取った版が最終ではないことがある。次の run が新しいハッシュを新しいスナップショットとして取り込み、silver は最新の `file_updated_at` を採る。前日分は約 1 日遅れて確定する(1 回の観測に基づく)
 - **リトライ方針**: source to raw だけが、HTTP の 1 リクエスト単位で再試行する(`BaseHttpScraper`。タイムアウト、接続断、429 / 5xx を最大 3 回試行、待ちは 2 秒 → 4 秒)。その他の 4xx は再試行しない。hop 単位の再試行は無く、再試行を使い切った失敗は、次の run を待つか手で再実行する(`docs/design/http-retry.md`、#154)
 - **復旧手順**:
-  1. 範囲を取り直すとき: `power-usage-pipeline.yml` を `workflow_dispatch` で起動し、`from_date`、`to_date`、`areas` を指定する。手元から流すなら `run-power-usage-orchestrator --area <area> --target-date <from> --to-date <to>`
+  1. 範囲を取り直すとき: `power-usage-pipeline.yml` を `workflow_dispatch` で起動し、`from_date`、`to_date`、`areas` を指定する。silver だけをもっと古い日から作り直すときは `silver_from_date` も指定する(1 社だけを指定した run で使える)。手元のトークンは読み取り専用なので、本番は Actions から流す
   2. bronze to silver だけをやり直すとき: `ingest-power-usage-<area>-bronze-to-silver --from-date <from> --to-date <to>`(`--to-date` だけの指定は使用エラー)。orchestrator で silver の範囲を変えるときは `--silver-from-date` / `--silver-to-date`、全期間は `--silver-all-dates`
 
 ## 7. 既知のリスクと未決事項

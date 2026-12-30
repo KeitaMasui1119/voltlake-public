@@ -14,7 +14,16 @@ from pathlib import Path
 
 import polars as pl
 
+from analysis.jepx.battery_report import run_battery
 from analysis.jepx.drivers_report import DEFAULT_SPLIT, run_drivers
+from analysis.jepx.forecast_areas import (
+    SERIES,
+    read_series,
+    refuse_reserved_days,
+    score_series,
+    write_series,
+)
+from analysis.jepx.forecast_areas_report import run_forecast_areas
 from analysis.jepx.forecast_weather import run_forecast_weather
 from analysis.jepx.load import (
     export_outages,
@@ -38,6 +47,7 @@ DEFAULT_SUPPLY = REPO_ROOT / "data" / "analysis" / "jepx" / "area_supply_demand.
 DEFAULT_WEATHER = REPO_ROOT / "data" / "analysis" / "jepx" / "weather.parquet"
 DEFAULT_LEADS = REPO_ROOT / "data" / "analysis" / "jepx" / "weather_leads.parquet"
 DEFAULT_OUTAGES = REPO_ROOT / "data" / "analysis" / "jepx" / "outages.parquet"
+DEFAULT_AREA_FORECASTS = REPO_ROOT / "data" / "analysis" / "jepx" / "area_forecast"
 DEFAULT_OUT = REPO_ROOT / "docs" / "analysis" / "jepx" / "img"
 
 
@@ -81,6 +91,41 @@ def _parser() -> argparse.ArgumentParser:
     ahead.add_argument("--data", type=Path, default=DEFAULT_DATA)
     ahead.add_argument("--leads", type=Path, default=DEFAULT_LEADS)
     ahead.add_argument("--until", type=date.fromisoformat, help="last delivery day")
+    backtest = commands.add_parser(
+        "backtest-areas", help="stage 6: forecast each area price and save the scores"
+    )
+    backtest.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    backtest.add_argument("--leads", type=Path, default=DEFAULT_LEADS)
+    backtest.add_argument("--forecasts", type=Path, default=DEFAULT_AREA_FORECASTS)
+    backtest.add_argument("--series", nargs="+", choices=SERIES, default=SERIES)
+    backtest.add_argument(
+        "--score-reserved-days",
+        action="store_true",
+        help="allow --until past 2026-12-05, the days kept for the final judgement",
+    )
+    backtest.add_argument(
+        "--until", type=date.fromisoformat, required=True, help="last delivery day"
+    )
+    areas = commands.add_parser(
+        "forecast-areas", help="stage 6: tables and charts from backtest-areas"
+    )
+    areas.add_argument("--forecasts", type=Path, default=DEFAULT_AREA_FORECASTS)
+    areas.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    areas.add_argument(
+        "--until", type=date.fromisoformat, required=True, help="last delivery day"
+    )
+    battery = commands.add_parser(
+        "battery", help="stage 7: what the forecasts would earn with a battery"
+    )
+    battery.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    battery.add_argument("--forecasts", type=Path, default=DEFAULT_AREA_FORECASTS)
+    battery.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    battery.add_argument(
+        "--score-reserved-days", action="store_true", help="as for backtest-areas"
+    )
+    battery.add_argument(
+        "--until", type=date.fromisoformat, required=True, help="last delivery day"
+    )
     drivers = commands.add_parser("drivers", help="stage 3: what moves the price")
     drivers.add_argument("--data", type=Path, default=DEFAULT_DATA)
     drivers.add_argument("--supply", type=Path, default=DEFAULT_SUPPLY)
@@ -102,6 +147,23 @@ def _parser() -> argparse.ArgumentParser:
         "--until", type=date.fromisoformat, required=True, help="last delivery day"
     )
     return parser
+
+
+def _forecast_areas(args: argparse.Namespace) -> None:
+    if args.command == "forecast-areas":
+        frames = read_series(args.forecasts, SERIES, args.until)
+        print(run_forecast_areas(frames, args.out))
+        return
+    refuse_reserved_days(args.until, allowed=args.score_reserved_days)
+    if args.command == "battery":
+        frames = read_series(args.forecasts, SERIES, args.until)
+        print(run_battery(read_prices(args.data, args.until), frames, args.out))
+        return
+    prices, leads = read_prices(args.data, args.until), read_weather(args.leads)
+    for series in args.series:
+        scores = score_series(prices, leads, series)
+        path = write_series(scores, args.forecasts, series, args.until)
+        print(f"wrote {scores.height} rows to {path}", flush=True)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -144,6 +206,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.command == "forecast-weather":
         prices = read_prices(args.data, args.until)
         print(run_forecast_weather(prices, read_weather(args.leads)))
+        return
+    if args.command in ("backtest-areas", "forecast-areas", "battery"):
+        _forecast_areas(args)
         return
     if args.command == "drivers":
         print(

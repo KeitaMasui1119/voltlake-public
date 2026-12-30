@@ -24,15 +24,17 @@ flowchart TB
   RAWJ -->|"raw to bronze<br/>縦持ちの文字列行に変換"| BRZ["bronze<br/>jma_forecast"]
   RAWX -->|"raw to bronze"| BRZ
   BRZ -->|"bronze to silver<br/>DuckDB で横に開く → 区間置換"| SLV["silver<br/>jma_forecast_daily / _pop / _temp<br/>jma_area_mapping"]
+  SLV -->|"silver to gold<br/>dbt で選択とテスト → 表全体を置換"| GLD["gold<br/>jma_forecast_latest_daily"]
   WRK["trigger<br/>Cloudflare Worker cron<br/>発表後 10 分おき"] -.-> JSON
   WRK -.->|"失敗時のみ workflow_dispatch"| FC["jma-forecast.yml<br/>(予備の schedule もある)"]
   FC -.-> JSON
   XMLWF["trigger<br/>jma-xml.yml の schedule"] -.-> XML
   PIPE["trigger<br/>jma-pipeline.yml の schedule<br/>19:20 JST"] -.-> ORC["orchestrator<br/>run-jma-orchestrator --from-raw"]
   ORC -.->|"流す hop: raw to bronze 〜 bronze to silver"| BRZ
+  PIPE -.->|"別ステップで silver to gold<br/>run-gold-orchestrator"| GLD
 ```
 
-orchestrator の `run-jma-orchestrator` は、source to raw(JSON)から bronze to silver までを 1 コマンドで流す。定期実行は `--from-raw` を付けて、raw to bronze から始める。source to raw は別のワークフローと Worker が受け持つ(カタログ DB を触るのは `jma-pipeline.yml` だけ)。
+orchestrator の `run-jma-orchestrator` は、source to raw(JSON)から bronze to silver までを 1 コマンドで流す。定期実行は `--from-raw` を付けて、raw to bronze から始める。source to raw は別のワークフローと Worker が受け持つ(カタログ DB を触るのは `jma-pipeline.yml` だけ)。silver to gold は、`jma-pipeline.yml` が別のステップとして `run-gold-orchestrator --dataset jma_forecast` を呼ぶ。
 
 ## 3. layer と hop の仕様
 
@@ -44,6 +46,7 @@ orchestrator の `run-jma-orchestrator` は、source to raw(JSON)から bronze t
 | source to raw(XML) | 防災情報 XML | raw | `scrape-jma-xml` | いいえ |
 | raw to bronze | raw(JSON と XML) | bronze | `ingest-jma-forecast-raw-to-bronze` | はい |
 | bronze to silver | bronze | silver | `ingest-jma-forecast-bronze-to-silver` | はい |
+| silver to gold | silver | gold | `run-gold-orchestrator --dataset jma_forecast` | いいえ(ワークフローの別ステップ) |
 
 ### 3.2 layer ごとにできるもの
 
@@ -85,10 +88,11 @@ orchestrator の `run-jma-orchestrator` は、source to raw(JSON)から bronze t
 | source to raw(XML) | フィードから `VPFD51` / `VPFW50` の報を選び、無加工で保存する | ファイル名が発表ごとに一意で、同じキーは書き直さない。取得済みかは取り込みログで判定する |
 | raw to bronze | 先に Worker の保存分を取り込みログに足し、JSON と XML を同じ形の行に変換する | 取り込みログの未処理分をまとめて 1 回の append で取り込む |
 | bronze to silver | 各エリアの代表地域だけを取り出し、DuckDB で横に開く | 予報日の範囲を物理的に置き換える。同じキーが複数あれば、取り込みの新しい版を採る。同点なら訂正の報が発表の報に勝つ |
+| silver to gold | 使い捨ての DuckDB ファイルに dbt で作り(予報日とエリアごとに、いちばん新しい予報を選ぶ)、データのテストに通ってから Iceberg に書く | 毎回、全期間を作り直し、表全体を 1 回のコミットで置き換える。テストに落ちたとき、0 行のとき、公開中の行数の 9 割を下回るときは書かず、前の表を残す |
 
 ### 3.4 共通の記録
 
-- **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/jma_forecast/`。官署の対応表は、CSV ではなく Python の定数 `JMA_OFFICES` から作る
+- **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver,gold}/jma_forecast/`。官署の対応表は、CSV ではなく Python の定数 `JMA_OFFICES` から作る
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に、取得した JSON と XML を記録する。Worker はこのログに書かない(ロックがなく、並行する書き込みを失うため)。代わりに `reconcile-jma-raw-log` が、Worker が保存したスナップショットをログに足す。`ingest-jma-forecast-raw-to-bronze` の先頭でも自動で呼ばれる
 - **実行の記録**: `metadata.pipeline_run_log` に orchestrator の各ステップ(= hop)が `jma_forecast` として残り、`execution_id` で 1 回の実行をたどれる。定期実行では source to raw は `skipped` になる。Worker と `jma-xml.yml` の取得は残らない
 - **カタログ**: Basin Catalog(`dlh_basin`)。サービス側がカタログを持つので、実行の前後の復元や書き戻しは要らない。接続には `BASIN_*` の 3 つが要る(`docs/secrets.md`)
@@ -119,6 +123,8 @@ orchestrator の `run-jma-orchestrator` は、source to raw(JSON)から bronze t
 | 異常な入力 | raw to bronze | 想定と違う構造の JSON と XML は例外で止める | `tests/pipeline/jma/test_raw_to_bronze_jma_forecast.py`、`test_jma_xml_flatten.py` |
 | 通し(e2e) | source to raw(JSON) 〜 bronze to silver | 固定した予報が silver の 4 テーブルまで届く | `tests/e2e/test_jma_orchestrator_e2e.py` |
 | 通し(e2e) | raw to bronze 〜 bronze to silver(XML) | 固定した報が silver まで届く。XML の取得は単体テストだけ | `tests/e2e/test_jma_xml_e2e.py` |
+| 変換ロジック | silver to gold | 列ごとに、その値を持つ最新の発表を採る。同じ時刻の発表では、短期予報を週間予報より優先する | `tests/gold/test_jma_forecast.py` |
+| 通し(e2e) | silver to gold | silver の表を読み、gold に公開する。テストに落ちたときに前の表が残ることは、エリア別の需要(`occto_area_demand`)で確かめる | `tests/e2e/test_gold_e2e.py` |
 | 定期実行の経路 | raw to bronze 〜 bronze to silver | `jma-pipeline.yml` が orchestrator を `--from-raw` で呼び、単独コマンドを呼ばない(5.2 の検証を必ず通るため) | `tests/test_jma_pipeline_workflow.py` |
 
 ### 5.2 データのチェック(実行のたびに動かす)
@@ -131,6 +137,11 @@ orchestrator の `run-jma-orchestrator` は、source to raw(JSON)から bronze t
 | 鮮度 | source to raw(JSON) | Worker の鮮度チェック(毎日 18:20 JST)。JSON の manifest が 8 時間より古い官署がある。XML と silver の鮮度は調べていない | Slack に通知 |
 | 取得の検証(JSON) | source to raw(JSON) | HTTP が 200 以外、本文が HTML、JSON として読めない、のどれかなら保存しない。1 官署の失敗で他の官署は止めない。取れなかった発表は、JSON では後から取り戻せない | run が失敗する(Worker の取得では、`jma-forecast.yml` を起動して取り直す) |
 | 取得の検証(XML) | source to raw(XML) | 本文が HTML、整形式の XML でない、ルートが `<Report>` でない、のどれかなら保存しない。フィード自体が取れない場合は例外にする(空の結果を「新着なし」と読まないため) | run が失敗する |
+| 主キーの一意性 | silver to gold | 対象日 × エリア の重複が無い(`unique_key`) | gold は前の表のまま残り、run が失敗する |
+| 鮮度 | silver to gold | 最新の発表が 3 日以内。1 エリアだけの遅れは warn | gold は前の表のまま残り、run が失敗する(1 エリアだけの遅れは warn のみ) |
+| 必須列の NULL | silver to gold | 発表時刻、都市名、天気コードが空でない | gold は前の表のまま残り、run が失敗する |
+| 値の範囲 | silver to gold | 気温が -45〜45℃、降水確率が 0〜100% | gold は前の表のまま残り、run が失敗する |
+| 件数 | silver to gold | 0 行、または公開中の行数の 9 割未満なら書かない | gold は前の表のまま残り、run が失敗する |
 
 raw to bronze が 1 つでも失敗すると、bronze to silver は動かさない(欠けた bronze から作ると、欠落が隠れるため)。失敗したオブジェクトは、エラーに名前が出る。
 
@@ -145,7 +156,7 @@ raw to bronze が 1 つでも失敗すると、bronze to silver は動かさな�
 - **訂正の報**: 同じ発表の訂正は、同じ `ReportDateTime` の別ファイルとして流れる。silver は、取り込みの新しい版、XML、取得時刻の新しい方、の順に選び、訂正が発表に勝つようにしている
 - **復旧手順**:
   1. 取り逃しを取り戻すとき: `scrape-jma-xml` を実行する(未保存の報だけを保存し、同じキーは書き直さない)。続けて `jma-pipeline.yml` で raw to bronze と bronze to silver を流す
-  2. bronze to silver だけをやり直すとき: `jma-pipeline.yml` の `from_date` と `to_date`、または手元で `run-jma-orchestrator --from-raw --from-date <日付> --to-date <日付>`。`--to-date` だけの指定は使用エラーになる
+  2. bronze to silver だけをやり直すとき: `jma-pipeline.yml` を `workflow_dispatch` で起動し、`from_date` と `to_date` を指定する。`to_date` だけの指定は使用エラーになる。手元のトークンは読み取り専用なので、本番は Actions から流す
   3. Worker が保存したスナップショットがログに無いとき: `reconcile-jma-raw-log`
 
 ## 7. 既知のリスクと未決事項
