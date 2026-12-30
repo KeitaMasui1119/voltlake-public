@@ -85,11 +85,20 @@ def test(session: nox.Session) -> None:
     """Unit tests with the coverage gate. Excludes integration by default.
 
     Pass positional args through, e.g. `nox -s test -- -k jepx -x`.
+
+    Runs in parallel: the gold tests each start dbt, and one at a time the
+    suite took 8 minutes on a 16-core machine against 2 with eight workers.
+    Capped at eight, because each worker loads Polars, DuckDB and Iceberg.
+    `-- -n 0` runs it in one process, which `--pdb` needs.
     """
     session.run(
         "pytest",
         "-m",
         "not integration",
+        "-n",
+        "auto",
+        "--maxprocesses=8",
+        "--dist=worksteal",
         "--cov=src",
         "--cov-branch",
         "--cov-report=term-missing",

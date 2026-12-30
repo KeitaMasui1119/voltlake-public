@@ -13,12 +13,14 @@ from datetime import datetime
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 from _storage_doubles import route_conditional_io
 
 from common.http_scraper import UnexpectedHtmlResponseError
 from pipeline.supply_demand_actuals.source_to_raw_supply_demand_actuals import (
     ScrapedRawObject,
     SupplyDemandActualsScraper,
+    YearNotPublishedError,
     _resolve_manifest_key,
     run_source_to_raw_supply_demand_actuals,
 )
@@ -198,6 +200,28 @@ def test_scrape_rejects_html_page_returned_instead_of_csv(company):
 
     with pytest.raises(UnexpectedHtmlResponseError, match="year=2026"):
         scraper.scrape(2026)
+
+
+def _session_answering(status_code: int) -> MagicMock:
+    response = requests.Response()
+    response.status_code = status_code
+    session = MagicMock()
+    session.request.return_value = response
+    return session
+
+
+def test_a_404_means_the_year_is_not_published():
+    scraper = SupplyDemandActualsScraper("shikoku", session=_session_answering(404))
+
+    with pytest.raises(YearNotPublishedError, match=r"juyo_shikoku_2027.*404"):
+        scraper.scrape(2027)
+
+
+def test_any_other_refusal_is_raised_as_it_is():
+    scraper = SupplyDemandActualsScraper("shikoku", session=_session_answering(403))
+
+    with pytest.raises(requests.HTTPError, match="403"):
+        scraper.scrape(2027)
 
 
 @every_company

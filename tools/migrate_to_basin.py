@@ -26,12 +26,14 @@ import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 from pyiceberg.catalog import Catalog
 from pyiceberg.catalog.sql import SqlCatalog
+from pyiceberg.io.pyarrow import ArrowScan, schema_to_pyarrow
 from pyiceberg.partitioning import PartitionSpec
 from pyiceberg.schema import Schema
 from pyiceberg.table import Table
@@ -56,6 +58,8 @@ NAMESPACES = ("bronze", "silver", "gold", "metadata")
 LOCATION_PROPERTIES = ("write.data.path", "write.metadata.path")
 LOCATION_PREFIXES = ("write.object-storage.",)
 BATCH_BYTES = 128 * 1024 * 1024
+# How many data files are read ahead of the writer (see _read_batches).
+FILES_PER_READ = 16
 
 Checksum = Callable[[Table], tuple[int, int]]
 
@@ -284,6 +288,30 @@ def _source_moved(source: Catalog, identifier: str, pinned: str) -> bool:
     return source.load_table(identifier).metadata_location != pinned
 
 
+def _read_batches(table: Table) -> pa.RecordBatchReader:
+    """Stream a table's live rows, reading a few data files at a time.
+
+    PyIceberg's own to_arrow_batch_reader() starts reading every file at once
+    and keeps what the writer has not taken yet, so a table whose rows are read
+    faster than they are written ends up in memory whole:
+    silver.occto_unit_generation_actuals (38 MB on storage, 7 GB as Arrow)
+    peaked at 10.8 GB, on a runner that has 16. Handing it the files in groups
+    keeps at most one group in memory.
+    """
+    scan = table.scan()
+    projection = scan.projection()
+    arrow_scan = ArrowScan(
+        table.metadata, table.io, projection, scan.row_filter, scan.case_sensitive
+    )
+    schema = schema_to_pyarrow(projection)
+    batches = (
+        batch
+        for tasks in batched(scan.plan_files(), FILES_PER_READ, strict=False)
+        for batch in arrow_scan.to_record_batches(tasks)
+    )
+    return pa.RecordBatchReader.from_batches(schema, batches).cast(schema)
+
+
 def _chunks(reader: pa.RecordBatchReader, batch_bytes: int) -> Iterator[pa.Table]:
     """Group record batches into tables of about batch_bytes each."""
     pending: list[pa.RecordBatch] = []
@@ -313,7 +341,7 @@ def _rewrite(
     )
     txn = dst.transaction()
     rows = 0
-    for chunk in _chunks(src.scan().to_arrow_batch_reader(), batch_bytes):
+    for chunk in _chunks(_read_batches(src), batch_bytes):
         txn.append(chunk)
         rows += chunk.num_rows
     if _source_moved(source, identifier, pinned):
