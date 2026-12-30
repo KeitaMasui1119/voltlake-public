@@ -123,6 +123,7 @@ _ONE_SOURCE: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]] = {
             }
         ],
         "hjks_units": [],
+        "occto_unit_generation_actuals": [],
     },
 }
 
