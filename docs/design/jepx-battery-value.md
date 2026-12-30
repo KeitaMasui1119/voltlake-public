@@ -1,6 +1,6 @@
 # JEPX 分析 段階7: 蓄電池を置いたら、いくら稼げたか
 
-Status: ready-for-review(2026-12-30 に Keita が方針を承認)
+Status: approved(2026-12-30 に Keita が方針を承認)
 
 関連: `docs/design/jepx-forecast-area-bands.md`(段階6。使う予測)、`docs/design/jepx-forecast-weather.md`(段階4b)、
 `docs/analysis/jepx/README.md`。
@@ -157,3 +157,10 @@ Status: ready-for-review(2026-12-30 に Keita が方針を承認)
 - `past_earnings()` は、前日の無い日を持ち越しだけでなく上限からも外す。北海道の FY2018 は、地震で取引が止まった期間を除いた 344 日になる。
 
 ## レビュー指摘
+
+### 第1回 (2026-12-30) — Codex: approved / Status: approved
+ゲート: `uv run nox` 全セッション成功 (2,150 passed、網羅率 91.79%)。その後、同じ処理を 2 回動かしていたテスト 2 件を 1 件にまとめ、18 件の再実行も成功。
+
+指摘なし。
+
+未検証: Codex はまとめた後の 18 件の再実行を「実行中」と扱った(上のとおり成功)。まとめた後の全体の実行は CI で確かめる。
