@@ -15,7 +15,6 @@ from cli.registry import dispatch
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s"
 )
-logger = logging.getLogger(__name__)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,10 +24,6 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
-
-    if args.command is None:
-        logger.info("No command given; running bootstrap-storage for compatibility.")
-        args.command = "bootstrap-storage"
 
     dispatch(
         ALL_COMMANDS,
