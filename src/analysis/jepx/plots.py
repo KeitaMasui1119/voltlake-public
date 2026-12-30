@@ -634,7 +634,7 @@ def plot_battery_ceiling(table: pl.DataFrame, path: Path) -> None:
 
 
 def plot_battery_share(
-    shares: pl.DataFrame, simple: Sequence[str], period: str, path: Path
+    shares: pl.DataFrame, rivals: Sequence[str], period: str, path: Path
 ) -> None:
     """Per area, how much of the ceiling the forecast and its rivals earned."""
     figure = _figure(
@@ -643,9 +643,14 @@ def plot_battery_share(
         BATTERY_NOTE,
     )
     percent = shares.with_columns(pl.exclude("series", "fy") * 100).with_columns(
-        pl.max_horizontal(simple).alias("best_simple")
+        pl.max_horizontal(rivals).alias("best_rival")
     )
-    _dots_by_area(figure, percent, FORECAST_DOTS, 100)
+    dots = (
+        ("persistence", "前日と同じ時間に動かす", YELLOW),
+        ("best_rival", "比べた方法の一番良いもの", ORANGE),
+        ("scaled_weather", "段階6の予測", BLUE),
+    )
+    _dots_by_area(figure, percent, dots, 100)
     _save(figure, path)
 
 
@@ -669,7 +674,7 @@ def plot_battery_day(
         (actual, "実際の価格", INK),
         (expected, "前日までに出した予測", BLUE),
     ):
-        axes.stairs(prices, edges, color=color, lw=2, label=label)
+        axes.stairs(prices, edges, baseline=None, color=color, lw=2, label=label)
     axes.set_ylim(bottom=0)
     axes.set_ylabel("円/kWh")
     _legend(axes)

@@ -23,7 +23,6 @@ from analysis.jepx.forecast_areas_report import RIVALS
 from analysis.jepx.forecast_weather import (
     ADOPTION_YEARS,
     CANDIDATE,
-    SIMPLE_METHODS,
     weekly_interval,
 )
 from analysis.jepx.plots import (
@@ -165,6 +164,17 @@ def _format(title: str, table: pl.DataFrame, precision: int = 0) -> str:
         return f"## {title}\n{table}"
 
 
+def _past_table(daily: pl.DataFrame) -> pl.DataFrame:
+    """Every year's ceiling, what yesterday's hours got, and the top days' part."""
+    top = top_days(daily, [PERSISTENCE]).select(*KEYS, "ceiling_share")
+    return (
+        mean_earnings(daily, [PERSISTENCE])
+        .with_columns((pl.col(PERSISTENCE) / pl.col(CEILING)).alias("share"))
+        .join(top, on=KEYS, maintain_order="left")
+        .rename({"ceiling_share": "top_days_share"})
+    )
+
+
 def _other_batteries(rows: Mapping[str, pl.DataFrame]) -> list[str]:
     sections = []
     for battery in OTHERS:
@@ -190,9 +200,7 @@ def _draw(
     actual, expected = grids["actual"], grids[CANDIDATE]
     with style():
         plot_battery_ceiling(past, out_dir / "16_battery_ceiling.png")
-        plot_battery_share(
-            shares, SIMPLE_METHODS, period, out_dir / "17_battery_share.png"
-        )
+        plot_battery_share(shares, RIVALS, period, out_dir / "17_battery_share.png")
         plot_battery_day(
             f"{last}、東京",
             actual[0],
@@ -212,9 +220,7 @@ def run_battery(
     table = mean_earnings(daily, METHODS)
     shares = ceiling_shares(table, METHODS)
     passed = areas_that_pass(table, RIVALS)
-    past = mean_earnings(
-        past_earnings(prices, HISTORY_START, MAIN), [PERSISTENCE]
-    ).with_columns((pl.col(PERSISTENCE) / pl.col(CEILING)).alias("share"))
+    past = _past_table(past_earnings(prices, HISTORY_START, MAIN))
     first_year = table.filter(pl.col("fy") == ADOPTION_YEARS[0])
     period = f"{daily['day'].min()}〜{daily['day'].max()}"
     out_dir.mkdir(parents=True, exist_ok=True)
