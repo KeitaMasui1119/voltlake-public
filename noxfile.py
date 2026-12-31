@@ -42,7 +42,7 @@ WORKER_DIR = "infra/cloudflare/jma-dispatch"
 # is on because an untaken else-path is where this pipeline's bugs live; the
 # floor sits just under the current measurement and ratchets up as the untested
 # surface shrinks.
-COVERAGE_FLOOR = "71"
+COVERAGE_FLOOR = "91"
 
 # Known vulnerabilities that have no fixed release yet, by advisory ID (issue
 # #158). Add one only together with an issue that tracks it, and name that
