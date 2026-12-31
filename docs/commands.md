@@ -616,7 +616,7 @@ One area and one fiscal year, chosen at the top, scope the first three tabs:
 | 価格と需給 | `area_market_daily` | mean price, demand, renewable share and outages per day, one panel each |
 | 停止出力 | `hjks_outage_daily` | capacity out of service by kind (planned, unplanned, reduced output), up to a year ahead |
 | 電源構成 | `area_supply_demand_daily` | each source's output as a share of the month's demand (Kyushu has none) |
-| 需要予想の誤差 | `power_usage_daily` | mean absolute error of the day-ahead peak forecast, every area and month |
+| 需要予想の誤差 | `power_usage_daily` | mean absolute error of the day-ahead peak forecast per area and month; only days whose forecast was published the day before (none for Hokkaido) |
 
 Design notes worth knowing before editing the charts:
 
