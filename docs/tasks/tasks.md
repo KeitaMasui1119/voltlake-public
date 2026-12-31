@@ -93,8 +93,8 @@ Issue の無い未完了項目だけが、このファイルにチェックボ�
       結果は `docs/design/power-usage-bronze-range-commit.md` の「本番の結果」）
 - [ ] 東京の残り 2022-04-01〜2024-03-31 の 731 日をどうするか決める（月別 ZIP にしか無く、GitHub Actions からの取得は 403。
       自宅の PC からは取れるが、手元のトークンは読み取り専用）
-- [ ] `gold.power_usage_daily` の `day_ahead_*` を、前日までに更新された予想だけにする（理由は `docs/pipelines/power_usage.md` の §7。
-      更新日は silver の `next_day_forecasted_peak_updated_date` にある）
+- [x] `gold.power_usage_daily` の `day_ahead_*` を、前日までに更新された予想だけにする（2026-12-31。理由は
+      `docs/pipelines/power_usage.md` の §7、規則は `docs/design/gold-dbt.md`）
 - [ ] 中部・中国・関西・沖縄のでんき予報の過去分を入れるかどうかを決める（会社ごとの範囲と制約は
       `docs/pipelines/power_usage.md` の「持っている範囲」）
 
