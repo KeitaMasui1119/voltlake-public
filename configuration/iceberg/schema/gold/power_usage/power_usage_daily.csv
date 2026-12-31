@@ -9,7 +9,7 @@ field_id,name,type,is_identifier,required,doc,partition_transform,source_name,co
 8,forecast_peak_demand_mw,double,FALSE,FALSE,Peak demand forecast in the day's own last report (MW),,当日の予想最大電力(MW),
 9,peak_forecast_error_mw,double,FALSE,FALSE,peak_demand_mw - forecast_peak_demand_mw; null when hours are missing,,当日予想との差(MW),
 10,peak_forecast_error_ratio,double,FALSE,FALSE,peak_forecast_error_mw / peak_demand_mw,,当日予想との差の比率,
-11,day_ahead_forecast_peak_demand_mw,double,FALSE,FALSE,Peak demand forecast in the last report of the day before (MW); null when that report is not held,,前日の予想最大電力(MW),
+11,day_ahead_forecast_peak_demand_mw,double,FALSE,FALSE,"Peak demand forecast for this day in the last report of the day before (MW); null when that report is not held, or when its next-day block was last updated on a later day",,前日の予想最大電力(MW),
 12,day_ahead_peak_forecast_error_mw,double,FALSE,FALSE,peak_demand_mw - day_ahead_forecast_peak_demand_mw; null when hours are missing,,前日予想との差(MW),
 13,day_ahead_peak_forecast_error_ratio,double,FALSE,FALSE,day_ahead_peak_forecast_error_mw / peak_demand_mw,,前日予想との差の比率,
 14,peak_supply_capacity_mw,double,FALSE,FALSE,Supply capacity at the peak (ピーク時供給力) in the day's last report (MW),,ピーク時供給力(MW),

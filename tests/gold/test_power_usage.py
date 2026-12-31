@@ -30,11 +30,17 @@ def _hours(
     ]
 
 
-def _summary(day: date, forecast: int, next_day: int | None) -> dict[str, Any]:
+def _summary(
+    day: date, forecast: int, next_day: int | None, *, updated: str | None = None
+) -> dict[str, Any]:
+    """One day's report, its next-day block last updated on that day or ``updated``."""
+    if updated is None:
+        updated = f"{day:%m/%d}"
     return {
         "target_date": day,
         "today_forecasted_peak_demand": forecast,
         "next_day_forecasted_peak_demand": next_day,
+        "next_day_forecasted_peak_updated_date": updated,
         "today_peak_supply_capacity": 600,
     }
 
@@ -111,6 +117,88 @@ def test_the_first_day_held_has_no_day_ahead_forecast(built: GoldBuild) -> None:
     assert row["forecast_peak_demand_mw"] == 4100
     assert row["day_ahead_forecast_peak_demand_mw"] is None
     assert row["day_ahead_peak_forecast_error_mw"] is None
+
+
+NEW_YEARS_EVE = date(2025, 12, 31)
+
+
+@pytest.fixture(scope="module")
+def updates(build_gold: BuildGold) -> GoldBuild:
+    """Reports of 450 for the next day, each updated on another date."""
+    # The day of the report, the company, and when its next-day block was updated.
+    reports = [
+        (DAY_BEFORE, "tokyo", "12/27"),
+        (DAY_BEFORE, "chubu", "12月27日"),
+        (DAY_BEFORE, "hokkaido", "12月28日"),
+        (DAY_BEFORE, "kansai", "12/28"),
+        (DAY_BEFORE, "chugoku", ""),
+        (NEW_YEARS_EVE, "tokyo", "12/31"),
+        (NEW_YEARS_EVE, "hokkaido", "1月1日"),
+        (NEW_YEARS_EVE, "kansai", "1/1"),
+        # One-digit months and days, with and without the zero.
+        (date(2026, 4, 1), "chubu", "04月01日"),
+        (date(2026, 4, 1), "hokuriku", "4月1日"),
+        (date(2026, 4, 1), "hokkaido", "4月2日"),
+    ]
+    silver: dict[str, list[dict[str, Any]]] = {}
+    for day, area, updated in reports:
+        next_day = day + timedelta(days=1)
+        silver.setdefault(f"power_usage_{area}_hourly", []).extend(
+            [*_hours(day, [400] * 24), *_hours(next_day, [500] * 24)]
+        )
+        silver.setdefault(f"power_usage_{area}_daily_summary", []).extend(
+            [
+                _summary(day, 410, next_day=450, updated=updated),
+                _summary(next_day, 480, next_day=None),
+            ]
+        )
+    return build_gold("power_usage", silver=silver)
+
+
+@pytest.mark.parametrize(
+    ("area", "day"),
+    [
+        ("tokyo", DAY),
+        ("chubu", DAY),
+        ("tokyo", date(2026, 1, 1)),
+        ("chubu", date(2026, 4, 2)),
+        ("hokuriku", date(2026, 4, 2)),
+    ],
+)
+def test_a_next_day_forecast_updated_on_its_own_day_is_the_day_ahead_forecast(
+    updates: GoldBuild, area: str, day: date
+) -> None:
+    row = updates.row(MART, area_name=area, target_date=day)
+
+    assert row["day_ahead_forecast_peak_demand_mw"] == 4500
+    assert row["day_ahead_peak_forecast_error_mw"] == 500
+    assert row["day_ahead_peak_forecast_error_ratio"] == pytest.approx(500 / 5000)
+
+
+@pytest.mark.parametrize(
+    ("area", "day"),
+    [
+        ("hokkaido", DAY),
+        ("kansai", DAY),
+        ("chugoku", DAY),
+        ("hokkaido", date(2026, 1, 1)),
+        ("kansai", date(2026, 1, 1)),
+        ("hokkaido", date(2026, 4, 2)),
+    ],
+)
+def test_a_next_day_forecast_rewritten_on_the_day_it_is_for_is_left_out(
+    updates: GoldBuild, area: str, day: date
+) -> None:
+    """Some companies' files carry the day's own forecast in that block."""
+    row = updates.row(MART, area_name=area, target_date=day)
+
+    assert row["day_ahead_forecast_peak_demand_mw"] is None
+    assert row["day_ahead_peak_forecast_error_mw"] is None
+    assert row["day_ahead_peak_forecast_error_ratio"] is None
+    # The rest of the day stays.
+    assert row["peak_demand_mw"] == 5000
+    assert row["forecast_peak_demand_mw"] == 4800
+    assert row["peak_forecast_error_mw"] == 200
 
 
 def test_a_day_with_hours_missing_has_no_forecast_error(built: GoldBuild) -> None:
