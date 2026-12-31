@@ -244,3 +244,13 @@ npm test                 # or: uv run nox -s worker (also run by CI)
 ```
 
 No dependencies are needed to run them: `node --test` and a fake `fetch`.
+
+## Dependency override
+
+`package.json` has an `overrides` entry that gives `miniflare` (pulled in by
+`wrangler`) `ws` 8.23.4 or a later 8.x. `miniflare` pins 8.23.1 exactly, even in
+the newest `wrangler` (4.177.0, 2026-12-31), and that version has four known
+vulnerabilities, so `nox -s audit` failed (GHSA-rx28-c24h-x234,
+GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525). `ws` is used only
+by the local `wrangler dev`; it is not in the deployed Worker. Remove the entry
+once `npm view miniflare dependencies.ws` shows 8.23.4 or later.
