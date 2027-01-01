@@ -11,9 +11,11 @@ from urllib.parse import urlparse
 
 import yaml
 from pyiceberg.catalog import Catalog, load_catalog
+from pyiceberg.catalog.rest import RestCatalog
 from pyiceberg.exceptions import NoSuchTableError
 from pyiceberg.schema import Schema
 
+from common.iceberg.rest_connection import KeepAliveAdapter
 from common.iceberg.schema import build_partition_spec, build_table_schema
 from common.repo_paths import ICEBERG_CATALOG_DIR, ICEBERG_CONFIG_DIR
 from common.utils import get_logger
@@ -22,6 +24,11 @@ logger = get_logger(__name__)
 
 CATALOG_CONFIG_PATH = ICEBERG_CONFIG_DIR / ".pyiceberg.yaml"
 DEFAULT_REGION = "us-east-1"
+# How long a read of a data file may receive nothing before it is given up, per
+# try (pyarrow tries 3 times). The AWS SDK's own 3 seconds failed a pipeline on a
+# short R2 stall (2027-01-01). pyarrow's docs say Linux ignores this setting; it
+# does not (measured against a stalling server, pyarrow 26.0.1).
+S3_REQUEST_TIMEOUT_SECONDS = 30
 SQL_CATALOG_TYPE = "sql"
 REST_CATALOG_TYPE = "rest"
 # REST catalog property -> the YAML key naming the variable that holds it.
@@ -90,6 +97,7 @@ def build_catalog_properties(
         **located,
         "s3.endpoint": endpoint,
         "s3.region": environ.get("AWS_REGION", DEFAULT_REGION).strip(),
+        "s3.request-timeout": str(S3_REQUEST_TIMEOUT_SECONDS),
     }
 
 
@@ -237,6 +245,9 @@ def get_catalog(catalog_name: str) -> Catalog:
             catalog_name, os.environ, catalog_dir=ICEBERG_CATALOG_DIR
         )
         catalog = load_catalog(catalog_name, **properties)
+        if isinstance(catalog, RestCatalog):
+            # PyIceberg offers no setting for this, so its session is reached into.
+            catalog._session.mount("https://", KeepAliveAdapter())
         logger.info("Successfully loaded catalog: '%s'", catalog_name)
         return catalog
     except Exception as error:
