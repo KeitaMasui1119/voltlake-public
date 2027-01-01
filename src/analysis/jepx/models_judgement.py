@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 
@@ -27,6 +27,7 @@ from analysis.jepx.models_report import (
     compare_forecasts,
     holds_every_slot,
 )
+from common.timezones import JST
 
 # Only the first two are judged; the others are printed beside them.
 SHOWN = (CANDIDATE, FITTED, "lasso", MEAN, *SIMPLE_METHODS)
@@ -39,12 +40,14 @@ class CheckPlan:
     reproduced: tuple[date, date]
     errors: Mapping[str, float]
     reserved: tuple[date, date]
+    not_before: date
 
 
 PLAN = CheckPlan(
     reproduced=(date(2026, 4, 1), date(2026, 12, 5)),
     errors={CANDIDATE: 2.926, FITTED: 2.670},
     reserved=(RESERVED_FROM, date(2027, 3, 31)),
+    not_before=date(2027, 4, 1),
 )
 
 
@@ -63,6 +66,10 @@ class Verdict:
     low: float
     high: float
     left_out: tuple[date, ...]
+
+
+def today() -> date:
+    return datetime.now(JST).date()
 
 
 def _within(frame: pl.DataFrame, period: tuple[date, date]) -> pl.DataFrame:
@@ -138,6 +145,8 @@ def _format(title: str, table: pl.DataFrame) -> str:
 
 def run_judge_models(folder: Path, plan: CheckPlan = PLAN) -> str:
     """Reproduce, then judge, then show the rest. Returns the tables as text."""
+    if today() < plan.not_before:
+        raise ValueError(f"the reserved days are judged once, from {plan.not_before}")
     runs, _ = read_runs(folder, plan.reserved[1])
     compared = compare_forecasts(runs)
     check_reproduced(compared.frame, plan)

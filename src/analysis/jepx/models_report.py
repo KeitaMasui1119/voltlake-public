@@ -164,8 +164,10 @@ def holds_every_slot(frame: pl.DataFrame, period: tuple[date, date]) -> bool:
     """Whether the rows cover every half-hour of ``period`` and nothing else."""
     slots = frame.select("day", "slot").unique()
     days = (period[1] - period[0]).days + 1
-    return (slots["day"].min(), slots["day"].max()) == period and (
-        slots.height == days * SLOTS
+    return (
+        (slots["day"].min(), slots["day"].max()) == period
+        and slots["slot"].is_between(1, SLOTS).all()
+        and slots.height == days * SLOTS
     )
 
 

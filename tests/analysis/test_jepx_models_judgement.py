@@ -34,6 +34,7 @@ SHORT = CheckPlan(
     reproduced=(UNTIL - timedelta(days=YEAR_DAYS - 1), UNSEEN_FROM - timedelta(days=1)),
     errors={OLD: 2.0, NEW: 0.5},
     reserved=(UNSEEN_FROM, UNTIL),
+    not_before=UNTIL + timedelta(days=1),
 )
 
 
@@ -64,6 +65,7 @@ def test_the_plan_is_the_designs() -> None:
     assert PLAN.reserved == (date(2026, 12, 6), date(2027, 3, 31))
     assert (PLAN.reserved[1] - PLAN.reserved[0]).days + 1 == RESERVED_DAYS
     assert PLAN.errors == {OLD: 2.926, NEW: 2.670}
+    assert PLAN.not_before == date(2027, 4, 1)
 
 
 def test_a_clear_win_switches() -> None:
@@ -125,6 +127,16 @@ def test_only_the_day_ahead_and_the_reserved_days_decide() -> None:
 )
 def test_rows_that_are_not_there_stop_the_verdict(missing: pl.Expr) -> None:
     frame = _day_ahead(PLAN.reserved, 3.0, 2.5).filter(~missing)
+
+    with pytest.raises(ValueError, match="every half-hour"):
+        judge(frame, PLAN.reserved)
+
+
+def test_another_slot_does_not_stand_in_for_a_missing_one() -> None:
+    wrong = (pl.col("day") == date(2027, 1, 15)) & (pl.col("slot") == 7)
+    frame = _day_ahead(PLAN.reserved, 3.0, 2.5).with_columns(
+        pl.when(wrong).then(49).otherwise(pl.col("slot")).alias("slot")
+    )
 
     with pytest.raises(ValueError, match="every half-hour"):
         judge(frame, PLAN.reserved)
@@ -237,9 +249,21 @@ def test_nothing_of_the_unseen_days_is_shown_when_not_reproduced(
     assert judged == []
 
 
-def test_the_command_reads_only_the_runs_through_the_last_reserved_day(
-    tmp_path: Path,
+def test_the_command_refuses_to_judge_before_april(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # JEPX publishes a day's prices the day before, so the runs could be there.
+    monkeypatch.setattr(models_judgement, "today", lambda: date(2027, 3, 31))
+
+    with pytest.raises(ValueError, match="2027-04-01"):
+        main(["judge-models", "--forecasts", str(tmp_path)])
+
+
+def test_the_command_reads_only_the_runs_through_the_last_reserved_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models_judgement, "today", lambda: date(2027, 4, 1))
+
     with pytest.raises(FileNotFoundError, match="2027-03-31"):
         main(["judge-models", "--forecasts", str(tmp_path)])
 
