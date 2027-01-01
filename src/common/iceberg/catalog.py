@@ -22,6 +22,11 @@ logger = get_logger(__name__)
 
 CATALOG_CONFIG_PATH = ICEBERG_CONFIG_DIR / ".pyiceberg.yaml"
 DEFAULT_REGION = "us-east-1"
+# How long a read of a data file may receive nothing before it is given up, per
+# try (pyarrow tries 3 times). The AWS SDK's own 3 seconds failed a pipeline on a
+# short R2 stall (2027-01-01). pyarrow's docs say Linux ignores this setting; it
+# does not (measured against a stalling server, pyarrow 26.0.1).
+S3_REQUEST_TIMEOUT_SECONDS = 30
 SQL_CATALOG_TYPE = "sql"
 REST_CATALOG_TYPE = "rest"
 # REST catalog property -> the YAML key naming the variable that holds it.
@@ -90,6 +95,7 @@ def build_catalog_properties(
         **located,
         "s3.endpoint": endpoint,
         "s3.region": environ.get("AWS_REGION", DEFAULT_REGION).strip(),
+        "s3.request-timeout": str(S3_REQUEST_TIMEOUT_SECONDS),
     }
 
 
