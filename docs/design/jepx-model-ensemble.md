@@ -115,6 +115,19 @@ FY2025 と FY2026 の結果を見た後で決めた。**2026-12-06 以降の予�
 - 冬だけの結果になる。春から秋にも良いとは言えない。
 - 2026-12-06 以降の価格そのものは、ダッシュボードに出ている(`docs/design/dashboard-battery-tab.md`)。見ていないのは予測の誤差。
 
+答え合わせの手順(2027-04-01 以降に、一度だけ):
+
+```bash
+PYTHONPATH=src uv run --env-file .env python -m analysis.jepx export
+PYTHONPATH=src uv run python -m analysis.jepx export-weather-leads --until 2027-03-31
+OMP_NUM_THREADS=2 PYTHONPATH=src uv run --group models python -m analysis.jepx backtest-models --until 2027-03-31 --score-reserved-days
+PYTHONPATH=src uv run python -m analysis.jepx judge-models
+```
+
+- `judge-models` は、上の「先に再現を確かめる」を最初に行う。2.926 と 2.670 にならなければ、2026-12-06 以降の誤差を何も出さずに止まる。
+- **`judge-models` より先に `compare-models --until 2027-03-31` を動かさない。** 再現を確かめる前に、答え合わせの期間を含む誤差が出てしまう。
+- 途中の日までのデータでは判定できない。`judge-models` に日付の引数は無く、2027-03-31 までの計算だけを読む。
+
 ## 調べること(判定には使わない)
 
 - 何日先か、時間帯、季節、価格の上位 5% のコマごとに、どのモデルが強いか。
@@ -142,6 +155,8 @@ FY2025 と FY2026 の結果を見た後で決めた。**2026-12-06 以降の予�
 - `src/analysis/jepx/models.py`: 5 つのモデルと、設定の選び方。`models_prophet.py`: Prophet。
 - `src/analysis/jepx/ensemble.py`: 混ぜ方と Model Confidence Set。
 - `src/analysis/jepx/models_report.py` と `plots_models.py`: 表、判定、グラフ。
+- `src/analysis/jepx/models_judgement.py`: 3 月末の答え合わせ。コマンドは `judge-models`。再現の確認、判定、何日先かごとの誤差の表だけで、
+  グラフは作らない。期間、再現する値、判定の条件は `PLAN` と `judge()` にある。
 - コマンドは 2 つ。`backtest-models --until D [--models …]` が、モデルごとの予測を `data/analysis/jepx/model_forecast/`(git 対象外)に書く。
   `compare-models --until D` がそれを読んで、表とグラフを出す。`backtest-models` は 2026-12-06 以降を断り、3 月末の答え合わせのときだけ
   `--score-reserved-days` を付ける(`refuse_reserved_days()`)。
@@ -169,8 +184,8 @@ FY2025 と FY2026 の結果を見た後で決めた。**2026-12-06 以降の予�
 - [x] FY2025 と FY2026 を計算する
 - [x] 解説を書く(`docs/analysis/jepx/README.md` の段階8)
 - [x] `CLAUDE.md` のコマンドと `docs/tasks/tasks.md`
-- [ ] 答え合わせの期間だけの表と判定を出すコードを書く。作り物のデータでテストし、2026-12-06 以降の誤差を計算する前に main に入れる
-      (`compare-models` の表は年度ごとなので、そのままでは期間を分けられない)
+- [x] 答え合わせの期間だけの表と判定を出すコードを書く。作り物のデータでテストし、2026-12-06 以降の誤差を計算する前に main に入れる
+      (`compare-models` の表は年度ごとなので、そのままでは期間を分けられない)。2027-01-02、`judge-models`
 - [ ] 2027-04-01 以降に、答え合わせを一度だけ行う
 
 ## 出典
@@ -205,6 +220,16 @@ FY2025 と FY2026 の結果を見た後で決めた。**2026-12-06 以降の予�
 - 7 つの計算が全部終わるまで、どのモデルの FY2025 と FY2026 の誤差も見ていない。
 - **判定は不採用。** 単純平均は 1.280 と 2.946、今のモデルは 1.308 と 2.926(受け入れ条件 6 の値と一致)。本命は今のモデルのまま。
 - 段階7 の蓄電池での収入の差は、計算していない(「今回は見送ることがある」としたとおり)。
+
+### 答え合わせのコード(2027-01-02)
+
+- **2026-12-06 以降の誤差は計算していない。** テストは作り物のデータだけ。実データで動かしたのは、一度評価した 2026-12-05 までの計算結果だけ。
+- 評価済みの期間に同じ判定をかけると、上の結果と同じ数字が出た。再現の確認は 2.926 と 2.670 で通り、差は FY2026 が 0.256 [0.142, 0.369]、FY2025 が
+  0.081 [0.028, 0.136]。1 日先の重みも LASSO 0.572、LightGBM 0.230、ニューラルネット 0.199。
+- **規則に書いていなかった場合は、判定せずに止める。** 期間の行が足りないときと、価格はあるのに予測が空のとき。黙って進めると、
+  「差が無い」と読み違える。
+- 「価格の無い日を外す」が効くのは、行はあるのに価格が空の日。行そのものが無い日があると、その前の `backtest-models` が止まる(`price_grid()` は、
+  日が続いていて 48 コマがそろっていることを求める)。JEPX のシステムプライスで、行が欠けた日は今まで無い。
 
 ## レビュー指摘
 
