@@ -11,9 +11,11 @@ from urllib.parse import urlparse
 
 import yaml
 from pyiceberg.catalog import Catalog, load_catalog
+from pyiceberg.catalog.rest import RestCatalog
 from pyiceberg.exceptions import NoSuchTableError
 from pyiceberg.schema import Schema
 
+from common.iceberg.rest_connection import KeepAliveAdapter
 from common.iceberg.schema import build_partition_spec, build_table_schema
 from common.repo_paths import ICEBERG_CATALOG_DIR, ICEBERG_CONFIG_DIR
 from common.utils import get_logger
@@ -243,6 +245,9 @@ def get_catalog(catalog_name: str) -> Catalog:
             catalog_name, os.environ, catalog_dir=ICEBERG_CATALOG_DIR
         )
         catalog = load_catalog(catalog_name, **properties)
+        if isinstance(catalog, RestCatalog):
+            # PyIceberg offers no setting for this, so its session is reached into.
+            catalog._session.mount("https://", KeepAliveAdapter())
         logger.info("Successfully loaded catalog: '%s'", catalog_name)
         return catalog
     except Exception as error:
