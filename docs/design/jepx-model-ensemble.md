@@ -277,3 +277,7 @@ Claude の見解: 今回のデータに欠けは無い(1 日先は 614 日 × 48
 > If complete runs through March 31 are available, invoking it before April 1 produces the reserved-period verdict early.
 
 比べる 2 つ、期間、乗り換える条件、再現を先に確かめること、価格の無い日の外し方、重みと設定に答え合わせの期間が入らないことは、規則どおりと確認された。
+
+### 第4回 (2027-01-02) — Codex: approved / Status: approved
+
+第3回の直しだけのレビュー(0eb8158)。新しい指摘なし。2 件とも解消と確認された。「一度だけ」はコードではなく手順で守ることも、文書のとおりと確認された。
