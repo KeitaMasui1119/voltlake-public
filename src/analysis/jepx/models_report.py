@@ -160,6 +160,17 @@ def _day_ahead(frame: pl.DataFrame) -> pl.DataFrame:
     return frame.filter(pl.col("h") == 1)
 
 
+def holds_every_slot(frame: pl.DataFrame, period: tuple[date, date]) -> bool:
+    """Whether the rows cover every half-hour of ``period`` and nothing else."""
+    slots = frame.select("day", "slot").unique()
+    days = (period[1] - period[0]).days + 1
+    return (
+        (slots["day"].min(), slots["day"].max()) == period
+        and slots["slot"].is_between(1, SLOTS).all()
+        and slots.height == days * SLOTS
+    )
+
+
 def is_adopted(
     frame: pl.DataFrame, period: tuple[date, date] = JUDGED_PERIOD
 ) -> bool | None:
@@ -169,10 +180,7 @@ def is_adopted(
     frame holds every half-hour of ``period`` and nothing else.
     """
     scored = _day_ahead(frame)
-    slots = scored.select("day", "slot").unique()
-    if (slots["day"].min(), slots["day"].max()) != period or (
-        slots.height != ((period[1] - period[0]).days + 1) * SLOTS
-    ):
+    if not holds_every_slot(scored, period):
         return None
     table = error_table(scored, "fy", (MEAN, CANDIDATE))
     better = pl.col(f"mae_{MEAN}") < pl.col(f"mae_{CANDIDATE}")

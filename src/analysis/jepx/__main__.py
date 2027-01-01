@@ -33,6 +33,7 @@ from analysis.jepx.load import (
     read_supply,
 )
 from analysis.jepx.models_backtest import RUNS, run_model, write_run
+from analysis.jepx.models_judgement import PLAN, run_judge_models
 from analysis.jepx.models_report import run_compare_models
 from analysis.jepx.outages_report import run_outages
 from analysis.jepx.report import run_report
@@ -158,6 +159,12 @@ def _parser() -> argparse.ArgumentParser:
     compared.add_argument(
         "--until", type=date.fromisoformat, required=True, help="last delivery day"
     )
+    judged = commands.add_parser(
+        "judge-models",
+        help="stage 8: the one check on the days kept unseen, on or after 2027-04-01; "
+        f"needs backtest-models --until {PLAN.reserved[1]} --score-reserved-days",
+    )
+    judged.add_argument("--forecasts", type=Path, default=DEFAULT_MODEL_FORECASTS)
     drivers = commands.add_parser("drivers", help="stage 3: what moves the price")
     drivers.add_argument("--data", type=Path, default=DEFAULT_DATA)
     drivers.add_argument("--supply", type=Path, default=DEFAULT_SUPPLY)
@@ -212,6 +219,9 @@ def _models(args: argparse.Namespace) -> None:
     if args.command == "compare-models":
         print(run_compare_models(args.forecasts, args.until, args.out))
         return
+    if args.command == "judge-models":
+        print(run_judge_models(args.forecasts))
+        return
     refuse_reserved_days(args.until, allowed=args.score_reserved_days)
     prices, leads = read_prices(args.data, args.until), read_weather(args.leads)
     for name in args.models:
@@ -255,7 +265,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.command in ("backtest-areas", "forecast-areas", "battery"):
         _forecast_areas(args)
         return
-    if args.command in ("backtest-models", "compare-models"):
+    if args.command in ("backtest-models", "compare-models", "judge-models"):
         _models(args)
         return
     if args.command == "drivers":

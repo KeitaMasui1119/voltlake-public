@@ -19,6 +19,7 @@ PYTHONPATH=src uv run python -m analysis.jepx forecast-areas --until 2026-12-05 
 PYTHONPATH=src uv run python -m analysis.jepx battery --until 2026-12-05              # 段階7: グラフ3枚と数値表(約30秒。export と backtest-areas が先)
 OMP_NUM_THREADS=2 PYTHONPATH=src uv run --group models python -m analysis.jepx backtest-models --until 2026-12-05  # 段階8: 7つの計算(この PC で合わせて約3時間。--models で分けられる。export と export-weather-leads が先)
 PYTHONPATH=src uv run python -m analysis.jepx compare-models --until 2026-12-05      # 段階8: 判定、グラフ4枚、数値表(約1分。backtest-models が先)
+PYTHONPATH=src uv run python -m analysis.jepx judge-models                            # 段階8: 答え合わせ。2027-04-01 以降に一度だけ(手順は docs/design/jepx-model-ensemble.md)
 PYTHONPATH=src uv run --env-file .env python -m analysis.jepx export-outages         # 段階5: 日ごとの停止出力(読むだけ)
 PYTHONPATH=src uv run python -m analysis.jepx outages --until 2026-12-05             # 段階5: グラフ2枚と数値表(約30秒。export と export-weather が先)
 ```
