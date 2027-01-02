@@ -1,0 +1,8 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,area_name,string,TRUE,TRUE,"Point the forecast is for, named after its JEPX area (hokkaido, tokyo, chubu, kansai). Source: Open-Meteo.com (CC BY 4.0), non-commercial learning use.",,area_name,"One city per area: Sapporo, Tokyo, Nagoya, Osaka. Read from the raw object key."
+2,lead_days,string,TRUE,TRUE,How many days before target_datetime the forecast was made (2-7),,lead,The N of Open-Meteo's _previous_dayN.
+3,target_datetime,string,TRUE,TRUE,"Hour the forecast is for, in JST as published, e.g. 2027-01-01T00:00",,time,
+4,temperature_2m,string,FALSE,TRUE,Air temperature at 2 m at target_datetime (degrees Celsius),,temperature_2m,
+5,shortwave_radiation,string,FALSE,TRUE,Mean solar radiation over the hour before target_datetime (W/m2),,shortwave_radiation,
+6,wind_speed_10m,string,FALSE,TRUE,Wind speed at 10 m at target_datetime (km/h),,wind_speed_10m,
+7,fetched_at,string,FALSE,TRUE,"When the value was fetched, e.g. 2027-01-03T13:00:00+00:00",,fetched_at,Only values settled by then are kept: 24 hours or more after the moment the forecast was made.

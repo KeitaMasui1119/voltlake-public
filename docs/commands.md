@@ -583,7 +583,29 @@ uv run python src/main.py run-occto-area-demand-actuals-orchestrator   # D-7..D-
 Scheduled as the third step of `.github/workflows/supply-demand-pipeline.yml`
 (daily, 05:40 JST nominal). The tables are created by the first run of each layer.
 
-### 14) Check silver data (the five basic checks)
+### 14) Open-Meteo's history of forecasts (for the JEPX price forecast)
+
+What was forecast 2 to 7 days before each hour (temperature, solar radiation,
+wind speed) at one city per area: Sapporo, Tokyo, Nagoya and Osaka. The JEPX
+price forecast learns from it. Weather data by [Open-Meteo.com](https://open-meteo.com/)
+(CC BY 4.0), for non-commercial learning.
+
+The service answers with its newest forecast until 24 hours after the moment an
+hour's forecast was made, so bronze (`bronze.open_meteo_forecast_leads`: area_name,
+lead_days, target_datetime) keeps a value only from then on, and never changes it.
+One request is one city and calendar month; a run fetches the months that were
+not settled yet when last fetched. The first run asks for everything since
+2024-02 (about 140 requests, 40 minutes); a run that stopped goes on from there.
+Design: `docs/design/jepx-forecast-daily.md`.
+
+```bash
+uv run python src/main.py scrape-open-meteo-forecast-leads
+uv run python src/main.py ingest-open-meteo-forecast-leads-raw-to-bronze
+```
+
+Started by hand with `.github/workflows/jepx-forecast.yml`; it has no schedule.
+
+### 15) Check silver data (the five basic checks)
 
 `check-silver` runs the five checks of `docs/templates/pipeline.md` section 5.2
 (row count, unique key, missing values, freshness, dataset rules) over the

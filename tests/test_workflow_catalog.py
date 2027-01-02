@@ -30,6 +30,7 @@ RAW_ONLY = {"jma-forecast.yml"}
 CATALOG_WORKFLOWS = [
     "hjks-pipeline.yml",
     "iceberg-maintenance.yml",
+    "jepx-forecast.yml",
     "jepx-pipeline.yml",
     "jma-pipeline.yml",
     "jma-xml.yml",
@@ -38,19 +39,32 @@ CATALOG_WORKFLOWS = [
     "prd-admin.yml",
     "supply-demand-pipeline.yml",
 ]
+SHARED_GROUP = {"group": "dlh-dev-catalog", "cancel-in-progress": False}
+# A long download inside a catalog workflow: it saves raw only, so it neither
+# holds up the other writers nor sees the catalog's token.
+RAW_ONLY_JOBS = {"jepx-forecast.yml": "weather-raw"}
 # jma-xml.yml only appends to the run log, and must not be cancelled by a
-# pipeline run waiting in the shared group.
-GROUPED_WORKFLOWS = [name for name in CATALOG_WORKFLOWS if name != "jma-xml.yml"]
+# pipeline run waiting in the shared group. A workflow with a raw-only job puts
+# its other jobs in the group one by one.
+GROUPED_WORKFLOWS = [
+    name for name in CATALOG_WORKFLOWS if name not in {"jma-xml.yml", *RAW_ONLY_JOBS}
+]
 
 
 def _load(name: str) -> dict[Any, Any]:
     return yaml.safe_load((WORKFLOWS_DIR / name).read_text(encoding="utf-8"))
 
 
+def _catalog_jobs(name: str) -> dict[str, dict[str, Any]]:
+    """The workflow's jobs, but for one that only saves raw."""
+    jobs = _load(name)["jobs"]
+    return {key: job for key, job in jobs.items() if key != RAW_ONLY_JOBS.get(name)}
+
+
 def _cli_steps(name: str) -> list[dict[str, Any]]:
     return [
         step
-        for job in _load(name)["jobs"].values()
+        for job in _catalog_jobs(name).values()
         for step in job["steps"]
         if "src/main.py" in step.get("run", "")
     ]
@@ -108,7 +122,7 @@ def test_every_command_gets_the_basin_secrets(name: str) -> None:
 
 @pytest.mark.parametrize("name", CATALOG_WORKFLOWS)
 def test_missing_basin_secrets_stop_the_run_at_the_first_step(name: str) -> None:
-    for job in _load(name)["jobs"].values():
+    for job in _catalog_jobs(name).values():
         checks = [s for s in job["steps"] if "missing+=" in s.get("run", "")]
         if not checks:  # jepx's backup-needed job uses no secret
             continue
@@ -126,10 +140,18 @@ def test_a_raw_only_workflow_is_not_given_the_catalog_token(name: str) -> None:
 def test_catalog_writers_still_run_one_at_a_time(name: str) -> None:
     # Basin allows concurrent writers, but colliding commits are retried and
     # can still lose; and the maintenance must not see a half-finished upload.
-    assert _load(name)["concurrency"] == {
-        "group": "dlh-dev-catalog",
-        "cancel-in-progress": False,
-    }
+    assert _load(name)["concurrency"] == SHARED_GROUP
+
+
+@pytest.mark.parametrize(("name", "raw_job"), RAW_ONLY_JOBS.items())
+def test_a_raw_only_job_stays_out_of_the_shared_group(name: str, raw_job: str) -> None:
+    workflow = _load(name)
+
+    assert workflow["concurrency"]["group"] != SHARED_GROUP["group"]
+    assert "concurrency" not in workflow["jobs"][raw_job]
+    assert "BASIN_" not in str(workflow["jobs"][raw_job])
+    for key, job in _catalog_jobs(name).items():
+        assert job["concurrency"] == SHARED_GROUP, key
 
 
 def test_the_jma_xml_run_is_recorded_in_the_run_log() -> None:

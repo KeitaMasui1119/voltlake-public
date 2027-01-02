@@ -28,7 +28,8 @@ dependencies = [
 ]
 
 [dependency-groups]
-# src/analysis/ only. No pipeline imports these.
+# src/analysis/ only. The pipeline imports from there what the JEPX price forecast
+# shares with its evaluation.
 analysis = [
     "holidays>=0.111",
     "matplotlib>=3.11.2",

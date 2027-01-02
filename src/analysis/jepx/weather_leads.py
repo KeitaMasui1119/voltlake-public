@@ -79,10 +79,10 @@ def _series(name: str, lead: int) -> str:
     return f"{name}_previous_day{lead}"
 
 
-def _fetch_part(part: Path, area: str, span: tuple[date, date], get: Get) -> None:
-    """Fetch one area and month, every lead, into ``part``: whole or not at all."""
+def lead_params(area: str, span: tuple[date, date]) -> dict[str, Any]:
+    """The query for one area's hours in ``span``, every lead and variable."""
     latitude, longitude = POINTS[area]
-    params = {
+    return {
         "latitude": latitude,
         "longitude": longitude,
         "start_date": span[0].isoformat(),
@@ -92,14 +92,18 @@ def _fetch_part(part: Path, area: str, span: tuple[date, date], get: Get) -> Non
         ),
         "timezone": "Asia/Tokyo",
     }
-    hourly = get(PREVIOUS_RUNS_URL, params)["hourly"]
+
+
+def _fetch_part(part: Path, area: str, span: tuple[date, date], get: Get) -> None:
+    """Fetch one area and month, every lead, into ``part``: whole or not at all."""
+    hourly = get(PREVIOUS_RUNS_URL, lead_params(area, span))["hourly"]
     partial = part.with_suffix(".tmp")
     partial.write_text(json.dumps(hourly))
     partial.replace(part)
 
 
-def _read_part(part: Path, area: str) -> pl.DataFrame:
-    hourly = json.loads(part.read_text())
+def lead_rows(hourly: Mapping[str, Any], area: str) -> pl.DataFrame:
+    """One row per lead and hour (JST) of an answer's ``hourly`` block."""
     return pl.concat(
         pl.DataFrame(
             {
@@ -143,7 +147,7 @@ def export_weather_leads(
                 _fetch_part(part, area, span, get)
                 logger.info("fetched %s", part.name)
                 time.sleep(pause_seconds)
-            frames.append(_read_part(part, area))
+            frames.append(lead_rows(json.loads(part.read_text()), area))
     combined = pl.concat(frames)
     path.parent.mkdir(parents=True, exist_ok=True)
     combined.write_parquet(path)
