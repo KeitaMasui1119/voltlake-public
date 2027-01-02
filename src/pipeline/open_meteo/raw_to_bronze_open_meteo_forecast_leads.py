@@ -4,6 +4,7 @@ One row per point, lead and hour. Two kinds of value are left out, and come with
 a later fetch of the same month: those whose forecast was not settled yet when
 they were fetched (open_meteo_common), and those the service had nothing for.
 What bronze holds is never changed, so a forecast trained on it can be repeated.
+Columns are strings, as in every bronze table; the price forecast casts them.
 Design: docs/design/jepx-forecast-daily.md.
 """
 
@@ -37,21 +38,20 @@ DEFAULT_SCHEMA_PATH = str(
     ICEBERG_SCHEMA_ROOT / "bronze" / DATASET_NAME / f"{DATASET_NAME}.csv"
 )
 KEY_COLUMNS = ("area_name", "lead_days", "target_datetime")
+# As the service writes an hour. Text in this form sorts in time order.
+HOUR_FORMAT = "%Y-%m-%dT%H:%M"
 
 
 def _read_object(
     client: ObjectStorageClient, bucket_name: str, key: str
 ) -> pl.DataFrame:
-    """Every value of one raw answer, settled or not."""
+    """Every value of one raw answer, settled or not; hours in JST."""
     saved = LeadsObject.from_key(key)
     hourly = json.loads(client.get_object(bucket_name, key))["hourly"]
     return lead_rows(hourly, saved.area).select(
         "area_name",
-        pl.col("lead").cast(pl.Int32).alias("lead_days"),
-        pl.col("time")
-        .dt.replace_time_zone("Asia/Tokyo")
-        .dt.convert_time_zone("UTC")
-        .alias("target_datetime"),
+        pl.col("lead").alias("lead_days"),
+        pl.col("time").dt.replace_time_zone("Asia/Tokyo").alias("target_datetime"),
         *LEAD_VARIABLES,
         pl.lit(saved.fetched_at).alias("fetched_at"),
         pl.lit(key).alias("source_data"),
@@ -59,27 +59,34 @@ def _read_object(
 
 
 def rows_to_keep(values: pl.DataFrame) -> pl.DataFrame:
-    """The settled and complete values, each once: from the earliest fetch."""
+    """The settled and complete values as text, each once: the earliest fetch's."""
     settled_at = (
         pl.col("target_datetime") - pl.duration(days="lead_days") + SETTLE_AFTER
     )
-    settled = values.filter(settled_at <= pl.col("fetched_at"))
+    settled = values.filter(
+        settled_at.dt.convert_time_zone("UTC") <= pl.col("fetched_at")
+    )
     complete = settled.drop_nulls(LEAD_VARIABLES)
     if missing := settled.height - complete.height:
         logger.warning("Left out %d settled hour(s) without a value", missing)
-    return complete.sort("fetched_at").unique(KEY_COLUMNS, keep="first")
+    return (
+        complete.sort("fetched_at")
+        .unique(KEY_COLUMNS, keep="first")
+        .with_columns(
+            pl.col("target_datetime").dt.strftime(HOUR_FORMAT),
+            pl.col("fetched_at").dt.strftime("%Y-%m-%dT%H:%M:%S%:z"),
+            pl.col("lead_days", *LEAD_VARIABLES).cast(pl.String),
+        )
+    )
 
 
 def _held(table: Table, rows: pl.DataFrame) -> pl.DataFrame:
     """What the table holds for the hours ``rows`` covers."""
-    hours = rows.select(
-        pl.col("target_datetime").min().dt.to_string("iso:strict").alias("low"),
-        pl.col("target_datetime").max().dt.to_string("iso:strict").alias("high"),
-    ).row(0, named=True)
+    hours = rows["target_datetime"]
     scan = table.scan(
         row_filter=And(
-            left=column_bound("target_datetime", GreaterThanOrEqual, hours["low"]),
-            right=column_bound("target_datetime", LessThanOrEqual, hours["high"]),
+            left=column_bound("target_datetime", GreaterThanOrEqual, str(hours.min())),
+            right=column_bound("target_datetime", LessThanOrEqual, str(hours.max())),
         ),
         selected_fields=(*KEY_COLUMNS, *LEAD_VARIABLES),
     )

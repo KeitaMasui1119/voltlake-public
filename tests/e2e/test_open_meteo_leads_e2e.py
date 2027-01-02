@@ -16,7 +16,7 @@ from _open_meteo_service import UNSETTLED, HistoryService, value_of
 from pyiceberg.catalog import Catalog
 
 from analysis.jepx.weather import POINTS
-from analysis.jepx.weather_leads import LEADS
+from analysis.jepx.weather_leads import LEAD_VARIABLES, LEADS
 from common import http_scraper
 from common.raw_ingestion_log import list_unprocessed_raw_objects
 from common.storage_client import ObjectStorageClient
@@ -75,7 +75,9 @@ def _load(bucket_name: str, catalog_name: str) -> int:
 def _rows(catalog: Catalog) -> pl.DataFrame:
     frame = pl.from_arrow(catalog.load_table(TABLE_IDENTIFIER).scan().to_arrow())
     assert isinstance(frame, pl.DataFrame)
-    return frame
+    return frame.with_columns(
+        pl.col("lead_days").cast(pl.Int64), pl.col(LEAD_VARIABLES).cast(pl.Float64)
+    )
 
 
 def _expected_hours(lead: int, now: datetime) -> int:
@@ -100,16 +102,14 @@ def test_only_settled_values_reach_bronze_once_each(
     assert per_lead == [len(POINTS) * _expected_hours(lead, EVENING) for lead in LEADS]
     # Two days before tomorrow's 23:00 is less than a day ago; three days is not.
     assert per_lead[0] < per_lead[1]
-    hour = datetime(2026, 12, 31, 15, tzinfo=UTC)  # 1 January 00:00 JST
+    hour = datetime(2027, 1, 1, tzinfo=JST)
     one = rows.filter(
         (pl.col("area_name") == "tokyo")
         & (pl.col("lead_days") == 5)
-        & (pl.col("target_datetime") == hour)
+        & (pl.col("target_datetime") == "2027-01-01T00:00")
     ).row(0, named=True)
-    assert one["shortwave_radiation"] == value_of(
-        5, "shortwave_radiation", hour.astimezone(JST)
-    )
-    assert one["fetched_at"] == EVENING
+    assert one["shortwave_radiation"] == value_of(5, "shortwave_radiation", hour)
+    assert datetime.fromisoformat(one["fetched_at"]) == EVENING
     assert "point=tokyo/month=2027-01/" in one["source_data"]
 
 
@@ -129,7 +129,7 @@ def test_the_next_day_adds_only_what_has_settled_since(
     assert added > 0
     assert after.height == first + added == after.select(KEY).n_unique()
     assert UNSETTLED not in after["temperature_2m"].to_list()
-    kept = after.filter(pl.col("fetched_at") == EVENING).sort(KEY)
+    kept = after.filter(pl.col("fetched_at") == EVENING.isoformat()).sort(KEY)
     assert kept.equals(before)
 
 

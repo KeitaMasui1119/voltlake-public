@@ -113,7 +113,7 @@ Raw paths are prefixes in the storage bucket. `<...>` marks a part that varies, 
 | HJKS outages | `raw/hjks/outages/` | `hjks_outages` | `hjks_outages` | `hjks_outage_daily` | `hjks-pipeline.yml` |
 | HJKS units | `raw/hjks/units/` | `hjks_units` | `hjks_units` | none (read for `hjks_outage_daily`) | `hjks-pipeline.yml` |
 | JMA forecast, JSON | `raw/jma/forecast/office=<office>/` | `jma_forecast` | `jma_forecast_daily`, `_pop`, `_temp`, `jma_area_mapping` | `jma_forecast_latest_daily` | raw: Cloudflare Worker, `jma-forecast.yml`; bronze to gold: `jma-pipeline.yml` |
-| Open-Meteo history of forecasts | `raw/open_meteo/previous_runs/point=<area>/month=<month>/` | `open_meteo_forecast_leads` | none (bronze is typed, one row per key) | none (input of the JEPX price forecast) | by hand: `jepx-forecast.yml` |
+| Open-Meteo history of forecasts | `raw/open_meteo/previous_runs/point=<area>/month=<month>/` | `open_meteo_forecast_leads` | none (the price forecast reads bronze) | none (input of the JEPX price forecast) | by hand: `jepx-forecast.yml` |
 | JMA forecast, XML | `raw/jma/forecast_xml/office=<office>/<file>` (no `ingested_at`) | same table as JSON | same tables as JSON | same table as JSON | raw: `jma-xml.yml`; bronze to gold: `jma-pipeline.yml` |
 
 `silver.jma_area_mapping` has no source file: it is built from the office list in the code. `run-jepx-raw-pipeline` is a manual-only older path that overwrites a fixed key, `raw/jepx/spot_summary/spot_summary_<FY>.csv`.
@@ -177,7 +177,7 @@ The Gold row above is JEPX's. A dbt mart is built and tested before it is writte
 | JEPX | Gold `monthly` | delivery_month × area_name | none | Aggregated from silver slots (medians do not roll up from daily); `day_count` marks partial months |
 | JEPX | Gold `events` | delivery_date × area_name × event_type × start_time_code (a run of consecutive spike or floor slots) | none | Cut at the delivery date; sparse, so its write window is the scanned date range and it clears an empty window |
 | JEPX | Gold `area_spread` | delivery_date × time_code × area_name | `year(delivery_date)` | The pre-joined interval fact; no aggregation |
-| Open-Meteo | Bronze | area_name × lead_days × target_datetime (typed; only values that no longer change) | none | Append-only; a run adds the hours that settled since the last one |
+| Open-Meteo | Bronze | area_name × lead_days × target_datetime (all strings; only values that no longer change) | none | Append-only; a run adds the hours that settled since the last one |
 | The dbt marts | Gold | target_date × area_name in most; `occto_unit_generation_daily`: target_date × power_plant_code × unit_name; `occto_generation_by_fuel_daily`, `hjks_outage_daily`: target_date × area_name × fuel_type | none | Rebuilt whole from Silver on every run |
 | OCCTO | Bronze | power_plant_code × unit_name × target_date (wide, 48 timeslot columns) | none | |
 | OCCTO | Silver | power_plant_code × unit_name × target_date × time_code (long, unpivoted) | `day(target_date)` | See below |
