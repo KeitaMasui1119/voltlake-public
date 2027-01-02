@@ -1,0 +1,12 @@
+field_id,name,type,is_identifier,required,doc,partition_transform,source_name,comment
+1,origin_date,date,TRUE,TRUE,"Last delivery day with a price when the forecast was made (JST calendar). Weather data by Open-Meteo.com (CC BY 4.0), non-commercial learning use.",,起点日,
+2,target_date,date,TRUE,TRUE,"Delivery day the forecast is for, 1 to 7 days after origin_date",,対象日,
+3,time_code,int,TRUE,TRUE,Business time code (1-48),,時刻コード,
+4,model_version,string,TRUE,TRUE,Model and inputs the forecast was made with,,モデル版,Raised whenever either changes.
+5,horizon_days,int,FALSE,TRUE,Days from origin_date to target_date (1-7),,何日先か,
+6,forecast_price,double,FALSE,TRUE,Forecast of the system price (Yen/kWh),,予測価格,
+7,naive_price,double,FALSE,TRUE,The same slot of the same weekday in the last week with prices (Yen/kWh),,先週の同じ曜日,A method to compare with; made from the same prices.
+8,avg4w_price,double,FALSE,TRUE,Mean of the same slot and weekday over the last four weeks (Yen/kWh),,4週平均,A method to compare with; made from the same prices.
+9,persistence_price,double,FALSE,TRUE,The same slot of origin_date (Yen/kWh),,持ち越し,A method to compare with; made from the same prices.
+10,issued_at,timestamptz,FALSE,TRUE,When the forecast was written; before 10:00 JST of origin_date,,予測を出した時刻,
+11,weather_fetched_at,timestamptz,FALSE,TRUE,When the download of the weather forecast it used began,,予報を取った時刻,

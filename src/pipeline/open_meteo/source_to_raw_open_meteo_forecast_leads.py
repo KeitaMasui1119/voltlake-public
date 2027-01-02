@@ -13,7 +13,6 @@ Design: docs/design/jepx-forecast-daily.md.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import time
 from collections.abc import Collection
@@ -21,72 +20,30 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 import polars as pl
-import requests
 
 from analysis.jepx.weather import PAUSE_SECONDS, POINTS, PREVIOUS_RUNS_URL
 from analysis.jepx.weather_leads import FIRST_DAY, lead_params, month_spans
-from common.http_scraper import (
-    BaseHttpScraper,
-    RequestSpec,
-    RetryPolicy,
-    reject_html_body,
-)
+from common.http_scraper import RequestSpec
 from common.raw_ingestion_log import append_ingestion_log_entry, load_ingestion_log
 from common.storage_client import ObjectStorageClient
 from common.timezones import JST
 from common.utils import gen_uuid
-from pipeline.open_meteo.open_meteo_common import LeadsObject
+from pipeline.open_meteo.open_meteo_common import (
+    LeadsObject,
+    OpenMeteoScraper,
+    Span,
+)
 
 logger = logging.getLogger(__name__)
 
 DATASET_NAME = "open_meteo_forecast_leads"
-TIMEOUT_SECONDS = 60
-# The limit is per minute and per address, and a request that timed out here can
-# still be running at the server, which refuses concurrent ones.
-RETRY_POLICY = RetryPolicy(base_delay_seconds=60.0)
-HOURS = 24
-Span = tuple[date, date]
 
 
-def _check_answer(body: bytes, area: str, span: Span) -> None:
-    """Refuse an answer that lacks a series or is not for the hours asked for.
-
-    Saved, it would mark the month as fetched and leave a gap in bronze.
-    """
-    hourly = json.loads(body)["hourly"]
-    days = (span[1] - span[0]).days + 1
-    first = datetime.combine(span[0], datetime.min.time())
-    expected = [
-        (first + timedelta(hours=i)).strftime("%Y-%m-%dT%H:%M")
-        for i in range(days * HOURS)
-    ]
-    what = f"{area} {span[0]}..{span[1]}"
-    if hourly["time"] != expected:
-        raise ValueError(f"Open-Meteo answered with other hours than {what}")
-    for name in lead_params(area, span)["hourly"].split(","):
-        if len(hourly.get(name, ())) != len(expected):
-            raise ValueError(f"Open-Meteo answered without a whole {name} for {what}")
-
-
-class OpenMeteoLeadsScraper(BaseHttpScraper):
-    """Downloads one point's forecasts, 2 to 7 days ahead, for a span of days."""
-
-    def __init__(self, session: requests.Session | None = None) -> None:
-        super().__init__(
-            timeout_seconds=TIMEOUT_SECONDS, session=session, retry_policy=RETRY_POLICY
-        )
-
-    def build_request(self, target_at: datetime) -> RequestSpec:
-        raise NotImplementedError("The request is for a point and a span; use scrape()")
-
-    def scrape(self, area: str, span: Span) -> bytes:
-        spec = RequestSpec(
-            method="GET", url=PREVIOUS_RUNS_URL, params=lead_params(area, span)
-        )
-        body = self._execute(spec).content
-        reject_html_body(body, source=spec.url)
-        _check_answer(body, area, span)
-        return body
+def request_for(area: str, span: Span) -> RequestSpec:
+    """One point's forecasts, 2 to 7 days ahead, for a span of days."""
+    return RequestSpec(
+        method="GET", url=PREVIOUS_RUNS_URL, params=lead_params(area, span)
+    )
 
 
 def months_to_fetch(
@@ -126,7 +83,7 @@ class LeadsFetchResult:
 
 def run_source_to_raw_open_meteo_forecast_leads(
     storage_client: ObjectStorageClient,
-    scraper: OpenMeteoLeadsScraper,
+    scraper: OpenMeteoScraper,
     bucket_name: str,
     execution_id: str | None = None,
     first_day: date = FIRST_DAY,
@@ -141,7 +98,7 @@ def run_source_to_raw_open_meteo_forecast_leads(
         # Taken before the request: what was settled by then is settled in the
         # answer, however long it takes.
         fetched_at = datetime.now(UTC).replace(microsecond=0)
-        body = scraper.scrape(area, span)
+        body = scraper.scrape(request_for(area, span), span)
         saved = LeadsObject(area, span[0].replace(day=1), fetched_at)
         storage_client.upload_bytes(
             bucket_name=bucket_name,

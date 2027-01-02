@@ -1,7 +1,8 @@
-"""Open-Meteo CLI commands: the history of forecasts, source to raw to bronze.
+"""Open-Meteo CLI commands, and the daily JEPX price forecast made from it.
 
-Neither takes a date: the download fetches what is not settled yet, and bronze
-loads what the ingestion log lists as pending.
+None takes a date: the download fetches what is not settled yet, bronze loads
+what the ingestion log lists as pending, and the forecast starts from the last
+day with a price.
 Design: docs/design/jepx-forecast-daily.md.
 """
 
@@ -12,13 +13,17 @@ import logging
 
 from cli.args import add_catalog_arg
 from cli.defaults import default_bucket
+from cli.orchestrator_results import report_step_results
 from cli.registry import CommandSpec
 from common.storage_client import ObjectStorageClient
+from orchestration.pl_jepx_price_forecast import (
+    run_jepx_price_forecast_orchestrated_pipeline,
+)
+from pipeline.open_meteo.open_meteo_common import OpenMeteoScraper
 from pipeline.open_meteo.raw_to_bronze_open_meteo_forecast_leads import (
     run_raw_to_bronze_open_meteo_forecast_leads,
 )
 from pipeline.open_meteo.source_to_raw_open_meteo_forecast_leads import (
-    OpenMeteoLeadsScraper,
     run_source_to_raw_open_meteo_forecast_leads,
 )
 
@@ -33,13 +38,13 @@ def _add_bucket_arg(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _configure_bronze(parser: argparse.ArgumentParser) -> None:
+def _configure_catalog(parser: argparse.ArgumentParser) -> None:
     _add_bucket_arg(parser)
     add_catalog_arg(parser)
 
 
 def _handle_scrape(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    with OpenMeteoLeadsScraper() as scraper:
+    with OpenMeteoScraper() as scraper:
         result = run_source_to_raw_open_meteo_forecast_leads(
             ObjectStorageClient(), scraper, args.bucket
         )
@@ -55,6 +60,14 @@ def _handle_bronze(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
     logger.info("Open-Meteo forecast history raw-to-bronze completed: rows=%d", rows)
 
 
+def _handle_forecast(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    report_step_results(
+        run_jepx_price_forecast_orchestrated_pipeline(
+            bucket_name=args.bucket, catalog_name=args.catalog
+        )
+    )
+
+
 COMMANDS: list[CommandSpec] = [
     CommandSpec(
         name="scrape-open-meteo-forecast-leads",
@@ -66,7 +79,15 @@ COMMANDS: list[CommandSpec] = [
     CommandSpec(
         name="ingest-open-meteo-forecast-leads-raw-to-bronze",
         help="Load the pending answers into bronze (settled, unseen values only)",
-        configure=_configure_bronze,
+        configure=_configure_catalog,
         handler=_handle_bronze,
+    ),
+    CommandSpec(
+        name="run-jepx-price-forecast-orchestrator",
+        help="Load the pending forecast history, then forecast the system price of"
+        " the 7 days after the last price and keep it (once per day, before 10:00"
+        " JST of that last day)",
+        configure=_configure_catalog,
+        handler=_handle_forecast,
     ),
 ]

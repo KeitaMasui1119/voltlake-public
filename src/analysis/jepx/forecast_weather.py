@@ -99,7 +99,7 @@ def model_inputs(
     return np.hstack(parts)
 
 
-def _fit_predict(
+def fit_predict(
     train: Samples,
     test: Samples,
     level: np.ndarray,
@@ -147,10 +147,10 @@ def _score_year(
             "h": test.horizon,
             "slot": test.slot,
             "avg7d": recent[origin, test.slot - 1],
-            SCALED: _fit_predict(train, test, level, None, params),
-            CANDIDATE: _fit_predict(train, test, level, weather, params),
+            SCALED: fit_predict(train, test, level, None, params),
+            CANDIDATE: fit_predict(train, test, level, weather, params),
             **{
-                quantile_column(quantile): _fit_predict(
+                quantile_column(quantile): fit_predict(
                     train,
                     test,
                     level,

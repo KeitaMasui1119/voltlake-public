@@ -386,6 +386,10 @@ EXPECTED_COMMANDS: dict[str, tuple[list[str], dict[str, object]]] = {
         [],
         {"bucket": "jp-power-grid-dev", "catalog": "dlh_basin"},
     ),
+    "run-jepx-price-forecast-orchestrator": (
+        [],
+        {"bucket": "jp-power-grid-dev", "catalog": "dlh_basin"},
+    ),
     "scrape-occto-area-demand-actuals": (
         [],
         {"bucket": "jp-power-grid-dev", "from_date": None, "to_date": None},
