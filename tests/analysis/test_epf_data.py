@@ -34,15 +34,29 @@ def _forecasts_csv(shift: float = 0.0) -> str:
     return "\n".join([header, *lines]) + "\n"
 
 
+Save = Callable[..., Path]
+
+
 @pytest.fixture
-def folder(tmp_path: Path) -> Path:
-    (tmp_path / "NP.csv").write_text(_prices_csv())
-    (tmp_path / "NP_forecasts.csv").write_text(_forecasts_csv())
-    return tmp_path
+def save(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Save:
+    """Save NP's two files, and name them as the ones the design names."""
+
+    def files(prices: str | None = None, forecasts: str | None = None) -> Path:
+        contents = {
+            "NP.csv": (prices or _prices_csv()).encode(),
+            "NP_forecasts.csv": (forecasts or _forecasts_csv()).encode(),
+        }
+        for name, content in contents.items():
+            (tmp_path / name).write_bytes(content)
+        digests = [hashlib.sha256(content).hexdigest() for content in contents.values()]
+        monkeypatch.setattr(data, "MARKETS", {"NP": Source("SE", *digests)})
+        return tmp_path
+
+    return files
 
 
-def test_a_market_is_read_by_day_and_hour(folder: Path) -> None:
-    market = read_market(folder, "NP")
+def test_a_market_is_read_by_day_and_hour(save: Save) -> None:
+    market = read_market(save(), "NP")
 
     assert (market.name, market.country) == ("NP", "SE")
     assert (market.days[0], len(market.days)) == (date(2013, 1, 1), DAYS)
@@ -56,26 +70,39 @@ def test_a_market_is_read_by_day_and_hour(folder: Path) -> None:
     assert market.published["lear"][0, 0] == 2.5
 
 
-def test_a_missing_hour_is_refused(folder: Path) -> None:
+@pytest.mark.parametrize("name", ["NP.csv", "NP_forecasts.csv"])
+def test_a_file_changed_after_the_download_is_refused(save: Save, name: str) -> None:
+    folder = save()
+    path = folder / name
+    # Still every hour of whole days, and only the last digit differs.
+    path.write_text(path.read_text().rstrip("\n")[:-1] + "9\n")
+
+    with pytest.raises(ValueError, match=rf"{name}.*delete it"):
+        read_market(folder, "NP")
+    with pytest.raises(ValueError, match=rf"{name}.*delete it"):
+        download(folder, lambda url: pytest.fail(f"asked for {url}"))
+
+
+def test_a_missing_hour_is_refused(save: Save) -> None:
     lines = _prices_csv().splitlines()
-    (folder / "NP.csv").write_text("\n".join(lines[:100] + lines[101:]))
+    folder = save(prices="\n".join(lines[:100] + lines[101:]))
 
     with pytest.raises(ValueError, match="every hour"):
         read_market(folder, "NP")
 
 
-def test_an_empty_value_is_refused(folder: Path) -> None:
+def test_an_empty_value_is_refused(save: Save) -> None:
     text = _prices_csv().replace(
         f"{START + timedelta(hours=30)},2.5", f"{START + timedelta(hours=30)},"
     )
-    (folder / "NP.csv").write_text(text)
+    folder = save(prices=text)
 
     with pytest.raises(ValueError, match="empty"):
         read_market(folder, "NP")
 
 
-def test_forecasts_of_other_prices_are_refused(folder: Path) -> None:
-    (folder / "NP_forecasts.csv").write_text(_forecasts_csv(shift=0.1))
+def test_forecasts_of_other_prices_are_refused(save: Save) -> None:
+    folder = save(forecasts=_forecasts_csv(shift=0.1))
 
     with pytest.raises(ValueError, match="other prices"):
         read_market(folder, "NP")

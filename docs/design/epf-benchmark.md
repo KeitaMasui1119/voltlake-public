@@ -161,9 +161,24 @@ JEPX と違う所:
 | 2. 論文並みか | **いいえ** | 0 / 5(必要 3) |
 | 3. 混ぜ方は本物か | はい | 5 / 5(必要 4) |
 
+- **計算し直しても同じ。** データを取り直して北欧とフランスをもう一度計算し、予測の差は最大でも 1e-13 未満だった。
+- フランスの計算で、LASSO の「収束していない」という警告が 8 回出た。選ばれた設定で学習し直すと(5 市場、各年 5 日分ずつ)1 回も出ないので、設定を選ぶ途中の、
+  選ばれなかった弱い罰則で出たもの。
+
 結果を見た後に調べたのは 1 つだけで、公開されている LEAR の 4 つの予測の、1 つずつの誤差。判定には使っていない。
 
 ## レビュー指摘
+
+### 第1回 (2027-01-02) — Codex: changes-requested / Status: changes-requested
+ゲート: `nox` の lint、format_check、typecheck、test、worker、audit 全成功 (2334 passed、網羅率 92.91%)
+
+| # | 重要度 | 箇所 | 指摘（要約） | 対応 |
+|---|---|---|---|---|
+| 1 | blocking | src/analysis/epf/data.py:107 | `download()` は、既にあるファイルの sha256 を照合せずに飛ばす。`read_market` も形しか見ないので、ダウンロードの後に変わったファイルで計算できてしまう | 読むたびに照合し、`download` も既にあるファイルを照合するようにした。今の 10 ファイルは照合を通り、計算に使った価格と一致する |
+
+> If a benchmark CSV is altered or corrupted after download, rerunning `download` accepts it; `read_market` checks structure and some alignment, but not the pinned checksum.
+
+未検証: ExtraTrees の JEPX の予測が変わらないこと(受け入れ条件の外)。Codex は、計算の再実行はしていない。
 
 ## 出典
 

@@ -95,6 +95,22 @@ def _paths(folder: Path, name: str) -> tuple[Path, Path]:
     return folder / f"{name}.csv", folder / f"{name}_forecasts.csv"
 
 
+def _is_named(content: bytes, expected: str) -> bool:
+    return hashlib.sha256(content).hexdigest() == expected
+
+
+def _saved(path: Path, expected: str) -> bytes:
+    """A downloaded file's bytes, refused when they changed since."""
+    if not path.exists():
+        raise FileNotFoundError(f"no {path}; run `python -m analysis.epf download`")
+    content = path.read_bytes()
+    if not _is_named(content, expected):
+        raise ValueError(
+            f"{path} is not the file the design names; delete it and download it again"
+        )
+    return content
+
+
 def download(folder: Path, get: Get = http_get) -> None:
     """Fetch what is not there yet. A file that changed at its source is refused."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -105,19 +121,18 @@ def download(folder: Path, get: Get = http_get) -> None:
             (forecasts, FORECASTS_URL, source.forecasts),
         ):
             if path.exists():
+                _saved(path, expected)
                 continue
             content = get(url.format(market=name))
-            if hashlib.sha256(content).hexdigest() != expected:
+            if not _is_named(content, expected):
                 raise ValueError(f"{path.name} is not the file the design names")
             path.write_bytes(content)
             logger.info("saved %s", path)
 
 
-def _read_hours(path: Path) -> pl.DataFrame:
+def _read_hours(path: Path, expected_sha256: str) -> pl.DataFrame:
     """The file with its first column as ``time``; every hour of whole days."""
-    if not path.exists():
-        raise FileNotFoundError(f"no {path}; run `python -m analysis.epf download`")
-    frame = pl.read_csv(path, infer_schema_length=None)
+    frame = pl.read_csv(_saved(path, expected_sha256), infer_schema_length=None)
     frame = frame.rename({name: name.strip() for name in frame.columns})
     time, *values = frame.columns
     frame = frame.select(
@@ -142,7 +157,9 @@ def _by_day(frame: pl.DataFrame, column: str) -> np.ndarray:
 
 def read_market(folder: Path, name: str) -> Market:
     prices_path, forecasts_path = _paths(folder, name)
-    frame, forecasts = _read_hours(prices_path), _read_hours(forecasts_path)
+    source = MARKETS[name]
+    frame = _read_hours(prices_path, source.prices)
+    forecasts = _read_hours(forecasts_path, source.forecasts)
     price, *drivers = frame.columns[1:]
     prices = _by_day(frame, price)
     real = _by_day(forecasts, REAL_PRICE)
@@ -151,7 +168,7 @@ def read_market(folder: Path, name: str) -> Market:
         raise ValueError(f"{forecasts_path.name} forecasts other prices")
     return Market(
         name=name,
-        country=MARKETS[name].country,
+        country=source.country,
         days=tuple(frame["time"].dt.date()[::HOURS].to_list()),
         prices=prices,
         drivers=np.stack([_by_day(frame, driver) for driver in drivers], axis=2),
