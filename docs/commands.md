@@ -583,11 +583,11 @@ uv run python src/main.py run-occto-area-demand-actuals-orchestrator   # D-7..D-
 Scheduled as the third step of `.github/workflows/supply-demand-pipeline.yml`
 (daily, 05:40 JST nominal). The tables are created by the first run of each layer.
 
-### 14) Open-Meteo's history of forecasts (for the JEPX price forecast)
+### 14) The JEPX price forecast, and Open-Meteo's history of forecasts
 
-What was forecast 2 to 7 days before each hour (temperature, solar radiation,
-wind speed) at one city per area: Sapporo, Tokyo, Nagoya and Osaka. The JEPX
-price forecast learns from it. Weather data by [Open-Meteo.com](https://open-meteo.com/)
+The price forecast learns from what was forecast 2 to 7 days before each hour
+(temperature, solar radiation, wind speed) at one city per area: Sapporo, Tokyo,
+Nagoya and Osaka. Weather data by [Open-Meteo.com](https://open-meteo.com/)
 (CC BY 4.0), for non-commercial learning.
 
 The service answers with its newest forecast until 24 hours after the moment an
@@ -601,7 +601,15 @@ Design: `docs/design/jepx-forecast-daily.md`.
 ```bash
 uv run python src/main.py scrape-open-meteo-forecast-leads
 uv run python src/main.py ingest-open-meteo-forecast-leads-raw-to-bronze
+uv run python src/main.py run-jepx-price-forecast-orchestrator   # loads the pending history, then forecasts
 ```
+
+The orchestrator forecasts the system price of the 7 days after the last day
+with a price, with the model of stage 4b fitted anew on everything up to that day,
+and appends 336 rows to `gold.jepx_price_forecast`. It does so once per origin day
+and model version, never replaces a row, and fails after 10:00 JST of the origin
+day, because the next day's prices come out around noon. Do not compare these rows
+with actual prices before the check of 2027-04-01 is done (the design, 決めたこと 5).
 
 Started by hand with `.github/workflows/jepx-forecast.yml`; it has no schedule.
 

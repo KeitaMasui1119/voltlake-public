@@ -1,8 +1,10 @@
 name: JEPX forecast
 
-# Collects the weather forecasts the JEPX price forecast learns from: what
-# Open-Meteo forecast 2 to 7 days before each hour, at four cities. The price
-# forecast itself is to follow as a third job.
+# Forecasts the JEPX system price of the 7 days after the last price and keeps the
+# forecast in gold.jepx_price_forecast, never to be replaced. It learns from what
+# Open-Meteo forecast 2 to 7 days before each hour, at four cities, which the
+# first job collects. A run after 10:00 JST of the last day with a price fails
+# without writing a forecast, because the prices it is for may be out.
 # Design: docs/design/jepx-forecast-daily.md. Weather data by Open-Meteo.com
 # (CC BY 4.0), for non-commercial learning.
 #
@@ -68,11 +70,12 @@ jobs:
           AWS_REGION: auto
         run: uv run --locked python src/main.py scrape-open-meteo-forecast-leads
 
-  weather-bronze:
-    name: Weather forecasts to bronze (R2 dev)
+  price-forecast:
+    name: Weather to bronze, price forecast to gold (R2 dev)
     needs: weather-raw
     # Also after a download that was refused part way: what it saved is complete
-    # month by month, and bronze only ever adds rows.
+    # month by month, and bronze only ever adds rows. The forecast itself refuses
+    # a history with a hole in it.
     if: ${{ !cancelled() }}
     environment: production
     runs-on: ubuntu-latest
@@ -105,7 +108,7 @@ jobs:
           fi
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-with-uv
-      - name: Load the settled values
+      - name: Load the settled values and forecast the price
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
@@ -116,7 +119,7 @@ jobs:
           BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: |
           uv run --locked python src/main.py \
-            ingest-open-meteo-forecast-leads-raw-to-bronze --catalog "$VOLTLAKE_CATALOG"
+            run-jepx-price-forecast-orchestrator --catalog "$VOLTLAKE_CATALOG"
       - name: Check the R2 token's expiry
         # Last, after the pipeline: from two weeks before
         # the R2_PRD_* token expires this fails the run, and GitHub's failure

@@ -22,7 +22,7 @@ from common.raw_ingestion_log import list_unprocessed_raw_objects
 from common.storage_client import ObjectStorageClient
 from common.timezones import JST
 from pipeline.open_meteo import source_to_raw_open_meteo_forecast_leads as to_raw
-from pipeline.open_meteo.open_meteo_common import OBJECT_PREFIX
+from pipeline.open_meteo.open_meteo_common import OBJECT_PREFIX, OpenMeteoScraper
 from pipeline.open_meteo.raw_to_bronze_open_meteo_forecast_leads import (
     TABLE_IDENTIFIER,
     run_raw_to_bronze_open_meteo_forecast_leads,
@@ -59,7 +59,7 @@ def _fetch(bucket_name: str, clock: _Clock, refuse_after: int | None = None) -> 
     service = HistoryService(lambda: clock.now, refuse_after)
     result = to_raw.run_source_to_raw_open_meteo_forecast_leads(
         ObjectStorageClient(),
-        to_raw.OpenMeteoLeadsScraper(session=service),  # type: ignore[arg-type]
+        OpenMeteoScraper(session=service),  # type: ignore[arg-type]
         bucket_name,
         first_day=FIRST_DAY,
         pause_seconds=0,
