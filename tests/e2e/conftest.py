@@ -9,10 +9,12 @@ the test, and `isolated_s3` asserts the endpoint is loopback before yielding.
 
 from __future__ import annotations
 
+import itertools
 import socket
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
+from types import ModuleType
 from urllib.parse import urlparse
 
 import boto3
@@ -53,7 +55,10 @@ def catalog_name() -> str:
 
 @pytest.fixture
 def isolated_s3(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bucket_name: str
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    bucket_name: str,
+    catalog_name: str,
 ) -> Iterator[str]:
     """A moto S3 server holding the dev bucket, with the env pointed at it.
 
@@ -70,6 +75,9 @@ def isolated_s3(
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
         monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
         monkeypatch.setenv("AWS_REGION", "us-east-1")
+        # An entrypoint given no catalog must take the redirected SQLite one,
+        # not the default, which is the Basin service.
+        monkeypatch.setenv("VOLTLAKE_CATALOG", catalog_name)
         monkeypatch.setattr(catalog_module, "ICEBERG_CATALOG_DIR", tmp_path / "catalog")
 
         # moto keeps its backend state per process, not per server instance,
@@ -88,6 +96,27 @@ def isolated_s3(
         yield endpoint
     finally:
         server.stop()
+
+
+@pytest.fixture
+def advance_clock_of(monkeypatch: pytest.MonkeyPatch):
+    """Make ``datetime.now()`` in a module move on by a minute per call.
+
+    A raw key carries ``ingested_at`` to the second, so two runs of a test within
+    one second would save to the same key and the second would look processed.
+    """
+    minutes = itertools.count()
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            start = datetime(2027, 1, 3, 1, 10, tzinfo=UTC)
+            return (start + timedelta(minutes=next(minutes))).astimezone(tz)
+
+    def _advance(module: ModuleType) -> None:
+        monkeypatch.setattr(module, "datetime", _Clock)
+
+    return _advance
 
 
 @pytest.fixture

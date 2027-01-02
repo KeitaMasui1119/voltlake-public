@@ -143,6 +143,9 @@ appearing in `src/`. A source keyed by date, or not CSV, is not covered. Design:
 	everything else is `unit` by default -- see Quality Gates below for how CI
 	and `nox` use the split
 
+Issue and pull request numbers written in the docs and comments before 2026-12-18 (up to `#275`)
+belong to the repository this one was published from. They do not match the numbers here.
+
 ## Pipeline Design Notes
 
 The project uses a Python module + CLI orchestration model instead of notebook-first orchestration.
@@ -229,13 +232,14 @@ were built and pushed to GHCR on every merge until 2026-11-03, but nothing
 pulled them, so the Dockerfile and `deploy.yml` were removed; git history has
 them if a VM deployment ever needs an image.
 
-The `test` job enforces a coverage floor with `--cov-fail-under=71`, measured
-with `--cov-branch`. That is 1 point below the current 71.81% baseline, not a
-target -- the target is 80%, ratcheted upward as untested modules get their
-first tests. The floor exists to catch regressions, not to describe what "good"
+The `test` job enforces a coverage floor with `--cov-fail-under=91`, measured
+with `--cov-branch`. That is 1 point below the 92.2% measured on 2026-12-31
+(92.5% in CI), not a target. It stood at 71 until then, under the first
+measurement of 71.81%, and is raised when the measured figure has moved well
+above it. The floor exists to catch regressions, not to describe what "good"
 looks like.
 
-The number is lower than the line-only figure it replaced (75.01%) because
+That first number was lower than the line-only figure it replaced (75.01%) because
 branch coverage is the stricter measure, not because coverage fell. Line
 coverage marks an `if` covered as soon as either side runs; branch coverage
 wants both. The paths that go untaken are where this pipeline's bugs have
@@ -246,9 +250,10 @@ stopped parsing -- so the stricter measure is the one worth gating on.
 `pytest -m "not integration"` skips the tests that need real R2, but not the
 end-to-end tests in `tests/e2e/`: they run the JEPX pipeline (source -> raw ->
 bronze -> silver -> gold) against an in-process moto S3 server, replacing only
-the HTTP download with a canned CSV. A green CI run is therefore evidence that
-the JEPX pipeline still ingests. It is not evidence for the other five
-datasets (issue #120), and it cannot see R2-specific behaviour -- the weekly
+the HTTP download with a canned CSV. The other datasets are covered from the
+download to silver too, and every dbt gold table is built from hand-written
+silver rows (issue #120). What a green CI run cannot see is a source that changed its
+format, and R2-specific behaviour -- the weekly
 run below covers that. The coverage number does not include the
 integration-marked tests that exercise `common/storage_client.py`, so its low
 line in the report is an artifact of the CI-only run, not a real gap.

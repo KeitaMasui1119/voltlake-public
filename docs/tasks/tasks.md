@@ -87,6 +87,16 @@ Issue の無い未完了項目だけが、このファイルにチェックボ�
       Silverの行数検証は未着手。定期実行は power_usage が `.github/workflows/power-usage-pipeline.yml`、
       supply_demand_actuals が `.github/workflows/supply-demand-pipeline.yml`。
 - [x] CLI コマンドを追加する（`src/cli/commands/` の `CommandSpec`。`src/main.py` は編集しない）
+- [x] 北海道のでんき予報（`power_usage`）の過去分を入れる（2021-04-01〜2023-02-02 の 673 日、2026-12-30。
+      結果は `docs/design/power-usage-bronze-range-commit.md` の「本番の結果」）
+- [x] 東京のでんき予報の過去分のうち、日別ファイルがある 2024-04-01〜2026-12-12 の 986 日を入れる（2026-12-31。
+      結果は `docs/design/power-usage-bronze-range-commit.md` の「本番の結果」）
+- [ ] 東京の残り 2022-04-01〜2024-03-31 の 731 日をどうするか決める（月別 ZIP にしか無く、GitHub Actions からの取得は
+      2026-12-31 に 2 回とも 403。Actions からはもう試さない。自宅の PC からは取れるが、手元のトークンは読み取り専用）
+- [x] `gold.power_usage_daily` の `day_ahead_*` を、前日までに更新された予想だけにする（2026-12-31。理由は
+      `docs/pipelines/power_usage.md` の §7、規則は `docs/design/gold-dbt.md`）
+- [ ] 中部・中国・関西・沖縄のでんき予報の過去分を入れるかどうかを決める（会社ごとの範囲と制約は
+      `docs/pipelines/power_usage.md` の「持っている範囲」）
 
 ---
 
@@ -165,8 +175,10 @@ Silver は dbt ではなく既存データセットと同じ DuckDB + PyIceberg 
       `docs/design/basin-catalog-migration.md`）。HJKS(outages、units)、エリア需給、OCCTO エリア需要に
       オーケストレーターを足し、run id を raw の取り込み台帳・bronze・silver の `execution_id` に渡す。
       共通部分は `src/orchestration/recorded_run.py` の `RecordedRun`。スキーマ変更なし
-- [ ] JMA XML の実行履歴を有効にする（Basin 切り替えの P5 で `jma-xml.yml` に `--run-log-catalog` を足す。
-      SQLite カタログには書けないので、切り替えの前はやらない）
+- [ ] JMA XML の実行履歴を有効にする（Basin 切り替えの P5 で `jma-xml.yml` に `--run-log-catalog` を足した。
+      切り替えの後、`metadata.pipeline_run_log` に行が入ることを確かめたら閉じる）
+- [ ] Basin への切り替え（本移行）をする（手順は `docs/design/basin-catalog-migration.md` の「切り替え手順」。
+      P5 の PR のマージが切り替えそのもの）
 - [x] リトライポリシー（上限回数・非一時エラーの除外）を組み込んだ。層はオーケストレーターではなく
       `BaseHttpScraper`(HTTP の 1 リクエスト単位。設計: `docs/design/http-retry.md`） → #154
 
@@ -484,9 +496,11 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
       `gold.hjks_outage_daily`、`gold.area_market_daily`(価格・需要・再エネ・停止を日 × エリアで並べた表)
 - [x] `gold.hjks_outage_daily` に、2026-12-12 より前に廃止されたユニットの停止を載せる（OCCTO の発電実績に最後に
       載った日まで。2024-03-25 より前に廃止されたユニットは、廃止日が分からないので除く。`gold-dbt.md`）
-- [ ] `silver.power_usage_hokuriku_*` の 2020-04-01〜2025-12-12 を取り直す（中身が沖縄の値。`gold-dbt.md`）。
-      取り直したら `src/dbt/voltlake/macros/power_usage.sql` の除外を外す
-- [ ] 残りのデータと、データをまたぐ「日 × エリア」の表
+- [x] `silver.power_usage_hokuriku_*` の沖縄の値を直し、`gold.power_usage_daily` に載せる（2026-12-30）。2020-12-31 以降は
+      取り直し、サイトに無い 274 日は消した（`gold-dbt.md`）
+- [x] 別のエリアの需要が入ったら公開しない検査を、でんき予報・エリア需給・需給実績の Gold に足す（2026-12-30。需要の
+      1 時間値が、OCCTO の自分のエリアより別のエリアに近い日があれば止まる。`gold-dbt.md`）
+- [x] 残りのデータと、データをまたぐ「日 × エリア」の表（2026-12-30、上の 9 表）
 
 ---
 
@@ -548,6 +562,8 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
 - [x] ダッシュボードに、JEPX 以外の gold のページを足す(2026-12-30)
       「需給と停止」: 価格と需給 / 停止出力 / 電源構成 / 需要予想の誤差 の 4 タブ。
       設計: `docs/design/dashboard-power-system.md`。
+- [x] ダッシュボードに「蓄電池の収入」のタブを足す(2026-12-30)
+      エリアと年度ごとに、上限と、単純な 2 つの方法での収入。設計: `docs/design/dashboard-battery-tab.md`。
 - [x] `gold_jepx_monthly` / `gold_jepx_price_events` を実装する → #150
       完了。`gold.jepx_spot_price_monthly`(月 × エリア。Silver から直接集計、前年同月比は保存しない)と
       `gold.jepx_spot_price_events`(連続したスパイク / 下限張り付きのコマの塊。受渡日で区切る)。
@@ -577,15 +593,35 @@ bronze 380,256 / base 374,400 / block 374,400 / area 3,364,896 と**全テーブ
 
 - [x] 発電所の停止と価格の関係を調べる(段階5、2026-12-30)
       停止を足しても、価格の説明は良くなるとは言えなかった。設計: `docs/design/jepx-outage-effect.md`、結果: `docs/analysis/jepx/README.md`。
-- [ ] 予測を実運用の形にする（今は `docs/analysis/jepx/` の段階4b が 1 週間先の手元の評価で、定期実行はしていない。
-      設計の案: `docs/design/jepx-forecast-daily.md`、2026-12-30）。計画していた内容:
+- [x] 価格予測を、エリア価格と予測の幅（P10〜P90）に広げて評価する(段階6、2026-12-30)
+      9 エリアとも決めた条件を満たした。幅は、直近の外れ方で直したものを採用。設計: `docs/design/jepx-forecast-area-bands.md`、
+      結果: `docs/analysis/jepx/README.md`。
+- [x] 蓄電池を置いたらいくら稼げたかを計算し、予測の価値を円で見る(段階7、2026-12-30)
+      予測が全部の相手に両年度で勝ったのは 9 エリア中 5。直近 7 日の平均でも、かなりの部分を稼げる。
+      設計: `docs/design/jepx-battery-value.md`、結果: `docs/analysis/jepx/README.md`。
+- [x] LightGBM、LASSO、Prophet などの予測モデルを比べて、混ぜる(段階8、2026-12-30)
+      5 つの単純平均は FY2025 で勝ち FY2026 で負けたので、決めた条件どおり不採用。前の年度で学習した重みは両年度で一番良かったが、結果を見た後の
+      発見なので、下の答え合わせで決める。設計: `docs/design/jepx-model-ensemble.md`、結果: `docs/analysis/jepx/README.md`。
+- [x] 欧米 5 市場の公開データで、段階8 の手法を試す(段階9、2027-01-02)
+      単純な方法には 5 市場すべてで勝ち、論文の LEAR には 5 市場とも負けた(誤差が 3〜5% 大きい)。「学習した重み」は、単純平均と今のモデルに 5 市場とも勝った。
+      設計: `docs/design/epf-benchmark.md`、結果: `docs/analysis/epf/README.md`。
+- [x] 短い期間で学習した LASSO を、JEPX の混ぜる候補に足して試す(段階10、2027-01-02)
+      両年度で誤差は減ったが、偶然の範囲。効いたのは短い期間より、罰則を 1 日先だけで選ぶことと、毎日の学習だった(後から分けて調べた)。採用はしていない。
+      設計: `docs/design/jepx-short-windows.md`、結果: `docs/analysis/jepx/README.md`。
+- [ ] 罰則を 1 日先だけで選び、毎日学習する LASSO を、まだ見ていない期間で確かめるかを決める(段階10 の続き)
+      確かめるなら、比べる相手と条件を、その期間の誤差を計算する前に書く。下の答え合わせの対象と条件は変えない
+- [ ] 2027-04-01 以降に、2026-12-06〜2027-03-31 の受渡分で予測の答え合わせを一度だけ行う(今のモデルと「学習した重み」)
+      乗り換える条件と手順は `docs/design/jepx-model-ensemble.md` の「3 月末の答え合わせ」。期間を分けて判定するコード(`judge-models`)は、
+      作り物のデータでテストして入れた(2027-01-02)。**それまで、この期間の予測の誤差を計算しない。**
+- [ ] 予測を実運用の形にする（今は `docs/analysis/jepx/` の段階4b と段階6 が手元の評価で、定期実行はしていない。
+      設計: `docs/design/jepx-forecast-daily.md`。2026-12-30 に方針を決めた。実装は Basin への切り替えのあと）。計画していた内容:
       本命は翌日(D+1)。前日同コマ・前週同曜日同コマ・直近 7 日の同コマ平均をベースラインにし、
       これに勝てないモデルは採らない。分割は時系列順で、予測時点に無い情報は使わない。通常時とスパイク時の
       誤差は分けて評価する。0.01 円に張り付くコマ(九州で多い)は、分類と回帰を分けることを検討する。
       2 週間先は点予測にせず分布(P10 / P50 / P90)にする(使える気象予報が無いため)。予測は上書きせず
       追記し、後から実績と突き合わせる
-- [ ] CLI を引数なしで実行すると `bootstrap-storage` が走る。usage を表示して終了コード 2 にするかを決める
-      （互換性が変わるので保留していた）
+- [x] CLI を引数なしで実行すると `bootstrap-storage`（バケットを作る）が走っていた。usage を表示して
+      終了コード 2 にした（2026-12-30。引数なしで呼ぶ workflow やスクリプトは無いことを確かめた）
 
 ### 実装時に判明した事実
 

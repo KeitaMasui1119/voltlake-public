@@ -50,7 +50,11 @@ def test_jepx_gold_rejects_a_bad_area_location() -> None:
 
 def test_jepx_gold_rejects_a_bad_base_location() -> None:
     with pytest.raises(ValueError, match="Not a plain s3:// table location"):
-        gold_jepx.run_silver_to_gold_jepx_spot_price(base_location=BAD_LOCATION)
+        gold_jepx.run_silver_to_gold_jepx_spot_price(
+            # Given, so that no catalog is asked for it: a REST catalog has to be.
+            area_location="s3://bucket/silver/area",
+            base_location=BAD_LOCATION,
+        )
 
 
 def test_dashboard_relation_rejects_a_bad_location() -> None:

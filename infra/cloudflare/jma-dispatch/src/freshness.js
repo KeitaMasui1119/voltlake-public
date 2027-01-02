@@ -27,9 +27,6 @@ export const POWER_USAGE_AREAS = [
   "kansai",
 ];
 
-/** The catalog every scheduled pipeline restores and backs up. */
-export const CATALOG_LATEST_KEY = "metadata/catalog_backup/dlh_dev/latest.db";
-
 /** The JST calendar date of `ms` as YYYY-MM-DD. */
 export function jstDate(ms) {
   return new Date(ms + JST_OFFSET_MS).toISOString().slice(0, 10);
@@ -131,15 +128,6 @@ export function freshnessChecks() {
       // every day, but not certainly, and the 23:40 JST run starts hours late.
       maxAgeHours: 72,
       keys: () => ["raw/hjks/manifests/outages/latest.json"],
-    },
-    {
-      name: "カタログ (latest.db)",
-      rule: "maxAge",
-      // Every bronze/silver/gold run backs it up, JEPX at least once a day.
-      // Stale means no transform has succeeded for more than a day, the JMA
-      // bronze/silver pipeline included, which has no raw data of its own.
-      maxAgeHours: 30,
-      keys: () => [CATALOG_LATEST_KEY],
     },
   ];
 }

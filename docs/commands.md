@@ -9,7 +9,7 @@ be in the README. Setup and the quality gates are in [`development.md`](developm
 - `configuration/iceberg/.pyiceberg.yaml` holds only machine-independent
 	catalog settings (`type`, `warehouse`). `get_catalog()` adds the rest at
 	load time (`common/iceberg/catalog.py`, `build_catalog_properties()`):
-	- `uri` -- the SQLite metadata DB, always named after the catalog:
+	- `uri` -- for a `type: sql` catalog, the SQLite metadata DB, always named after the catalog:
 		`dlh_dev` -> `configuration/iceberg/local_catalog/dlh_dev.db` under the repo root.
 		**Not in git** since 2026-10-04: it is local state pointing at whichever
 		metadata file is current on object storage, and it changes on every run.
@@ -21,7 +21,17 @@ be in the README. Setup and the quality gates are in [`development.md`](developm
 	- `s3.endpoint` / `s3.region` -- from `AWS_ENDPOINT_URL` / `AWS_REGION`
 - The file is read directly, so `PYICEBERG_HOME` is not needed.
 
-### Catalog backup and restore
+### The production catalog
+
+`dlh_basin` (Basin Catalog, REST) is production and the default of every command.
+Opening it needs `BASIN_URI`, `BASIN_WAREHOUSE` and `BASIN_TOKEN` besides the
+`AWS_*` variables ([`secrets.md`](secrets.md)); the local token only reads. It
+is one catalog for every writer, so nothing is restored before a run or backed
+up after it, and the next section does not apply to it. The tables as they were
+at the cutover stay readable with `VOLTLAKE_CATALOG=dlh_dev` until the rollback
+period ends ([`design/basin-catalog-migration.md`](design/basin-catalog-migration.md)).
+
+### Catalog backup and restore (SQLite catalogs only)
 
 The catalog DB is the only thing that says which metadata file is current, and
 losing it fails silently: the next silver write creates an empty table at the
@@ -122,14 +132,14 @@ JEPX bronze appends only rows that are new or whose values changed since the lat
 ### 4) Provision silver tables from schema CSV
 
 ```bash
-uv run python src/main.py provision-silver-tables --catalog dlh_dev
+uv run python src/main.py provision-silver-tables --catalog dlh_basin
 ```
 
 Optional schema directory:
 
 ```bash
 uv run python src/main.py provision-silver-tables \
-	--catalog dlh_dev \
+	--catalog dlh_basin \
 	--schema-dir configuration/iceberg/schema/silver
 ```
 
@@ -505,7 +515,7 @@ the commands above when needed. Create the tables once per company: bronze with
 uv run --env-file .env python -m setup.manage_iceberg table \
 	--name bronze.area_supply_demand_tokyo \
 	--csv configuration/iceberg/schema/bronze/area_supply_demand/area_supply_demand_tokyo.csv create
-uv run python src/main.py provision-silver-tables --catalog dlh_dev
+uv run python src/main.py provision-silver-tables --catalog dlh_basin
 ```
 
 ### 12) HJKS outages (発電情報公開システム 停止情報)
@@ -582,7 +592,6 @@ only reads. Registered: power_usage and area_supply_demand; how to add a
 dataset is in `docs/templates/silver_checks.md`.
 
 ```bash
-uv run python src/main.py restore-catalog --force
 uv run python src/main.py check-silver
 uv run python src/main.py check-silver --dataset area_supply_demand --area tokyo --days 14
 ```
@@ -596,8 +605,8 @@ which is what `gold.jepx_spot_price_area_spread` exists for.
 PYTHONPATH=src uv run --env-file .env streamlit run src/dashboard/app.py   # http://localhost:8501
 ```
 
-Two pages. **JEPX スポット価格** has five tabs, one per finding the JEPX gold
-tables were built to carry:
+Two pages. **JEPX スポット価格** has six tabs: one per finding the JEPX gold
+tables were built to carry, and what a battery could make of the prices:
 
 | Tab | Source table | Shows |
 |---|---|---|
@@ -606,6 +615,7 @@ tables were built to carry:
 | 日内カーブ | `_period_profile` | intraday price curve, up to three fiscal years overlaid |
 | 月次推移 | `_monthly` | monthly mean price with its 5th-95th percentile band, up to three areas |
 | 価格イベント | `_events` | SPIKE / FLOOR events per month for one fiscal year and area, plus the event list |
+| 蓄電池の収入 | `_area_spread` | mean yen a day a 2-hour battery earns, by month, planned on the last seven days' mean or on yesterday's prices, next to the ceiling (planned on the real prices); `docs/design/dashboard-battery-tab.md` |
 
 **需給と停止** shows what stood behind an area's price (`docs/design/dashboard-power-system.md`).
 One area and one fiscal year, chosen at the top, scope the first three tabs:
@@ -615,7 +625,7 @@ One area and one fiscal year, chosen at the top, scope the first three tabs:
 | 価格と需給 | `area_market_daily` | mean price, demand, renewable share and outages per day, one panel each |
 | 停止出力 | `hjks_outage_daily` | capacity out of service by kind (planned, unplanned, reduced output), up to a year ahead |
 | 電源構成 | `area_supply_demand_daily` | each source's output as a share of the month's demand (Kyushu has none) |
-| 需要予想の誤差 | `power_usage_daily` | mean absolute error of the day-ahead peak forecast, every area and month |
+| 需要予想の誤差 | `power_usage_daily` | mean absolute error of the day-ahead peak forecast per area and month; only days whose forecast was published the day before (none for Hokkaido) |
 
 Design notes worth knowing before editing the charts:
 
@@ -638,6 +648,9 @@ Design notes worth knowing before editing the charts:
 `queries.py` / `power_queries.py` and `charts.py` / `power_charts.py` in
 `src/dashboard/` are free of Streamlit so they can be tested without a server;
 `price_page.py` and `power_page.py` are only glue, and `app.py` lists the pages.
+`battery_income.py`, also free of Streamlit, feeds the battery tab and takes its
+rules from `analysis/jepx/battery.py`, so the page and the analysis agree. The tab
+shows no price forecast: those are computed by hand and are not in gold.
 
 ## Bronze Table Schema
 
@@ -661,6 +674,6 @@ uv run python -m setup.manage_iceberg table \
 	create
 ```
 
-`--catalog` (default `dlh_dev`) goes before the `table` subcommand; `create`
+`--catalog` (default `dlh_basin`) goes before the `table` subcommand; `create`
 is idempotent (diffs and evolves an existing table's schema, additive only
 -- column removals only warn, never drop).

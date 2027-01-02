@@ -30,6 +30,7 @@ dependencies = [
 [dependency-groups]
 # src/analysis/ only. No pipeline imports these.
 analysis = [
+    "holidays>=0.111",
     "matplotlib>=3.11.2",
     "scikit-learn>=1.9.1",
 ]
@@ -42,9 +43,16 @@ dev = [
     'pyright>=1.1.408',
     'pytest>=9.0.2',
     'pytest-cov>=7.1.0',
+    'pytest-xdist>=3.8.0',
     # Keep in step with the ruff-pre-commit rev in .pre-commit-config.yaml.
     'ruff>=0.16.3',
     "sqlfluff>=4.6.1",
+]
+# The model comparison in src/analysis/jepx/ only. Not a default group: the
+# scheduled workflows must not install it. CI adds it for the types and tests.
+models = [
+    "lightgbm>=4.7.0",
+    "prophet>=1.6.0",
 ]
 
 [tool.uv]

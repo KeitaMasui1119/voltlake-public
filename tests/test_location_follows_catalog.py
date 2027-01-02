@@ -115,15 +115,18 @@ def test_with_no_catalog_given_the_target_catalog_decides(
     assert location.startswith("s3://jp-power-grid-sandbox/")
 
 
-@pytest.mark.usefixtures("_endpoint")
-def test_an_unset_target_still_reads_production(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Stage 1: nothing that runs today changes.
-    location = _first_scanned_location(
-        monkeypatch,
-        "pipeline.jepx.bronze_to_silver_jepx_spot_price",
-        "run_bronze_to_silver_jepx_spot_price",
+def test_an_unset_target_reads_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Production is Basin, which has to be asked where the table is.
+    module = importlib.import_module("pipeline.jepx.bronze_to_silver_jepx_spot_price")
+    asked: list[str] = []
+
+    def record(catalog_name: str, *_args: object) -> str:
+        asked.append(catalog_name)
+        return "s3://bucket/bronze/table"
+
+    monkeypatch.setattr(module, "table_location", record)
+    _first_scanned_location(
+        monkeypatch, module.__name__, "run_bronze_to_silver_jepx_spot_price"
     )
 
-    assert location == "s3://jp-power-grid-dev/bronze/jepx_spot_price"
+    assert asked == ["dlh_basin"]

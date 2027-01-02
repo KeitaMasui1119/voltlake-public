@@ -69,3 +69,24 @@ def test_pandas_is_loaded_before_a_page_draws() -> None:
     )
 
     assert result.returncode == 0, result.stderr
+
+
+def test_the_price_page_loads_without_the_forecast_models() -> None:
+    """The battery tab reuses the analysis code, but not its scikit-learn.
+
+    Every tab is drawn on each visit, so the page would wait for that import.
+    """
+    code = (
+        "import sys; import dashboard.price_page; "
+        "sys.exit(1 if 'sklearn' in sys.modules else 0)"
+    )
+    result = subprocess.run(  # noqa: S603 -- a literal, run by this interpreter
+        [sys.executable, "-c", code],
+        cwd=REPO_ROOT / "src",
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr

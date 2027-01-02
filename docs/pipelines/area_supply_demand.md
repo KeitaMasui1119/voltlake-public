@@ -22,7 +22,7 @@
 - **更新頻度**: 当月のファイルが日々伸びる。公表値は後から修正され、修正前の値は提供されない。修正データは翌月中に月次ファイルへ公表される
 - **重要度**: 低。全社で過去分を取り直せる(JMA のような「最新のみ」ではない)ので、急がず確実さを優先する
 - **稼働状況**: 8 社すべて `supply-demand-pipeline.yml` で毎日(05:40 JST 目安)。東北・北陸・中国・四国は 2026-12-18 に過去分を dev へ取り込み、同日に定期実行へ加えた
-- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`)。prd は未構築
+- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_basin`)。prd は未構築
 - **設計書**: `docs/design/area-supply-demand.md`
 
 ## 2. 処理フロー図
@@ -32,7 +32,8 @@ flowchart TB
   SRC["各社のサイト<br/>eria_jukyu_YYYYMM_NN.csv<br/>月別・30 分値"] -->|"scrape-area-supply-demand<br/>当月と前月を取得<br/>sha256 が同じならスキップ"| RAW["Raw<br/>raw/area_supply_demand/&lt;area&gt;/month=YYYYMM/"]
   RAW -->|"ingest-area-supply-demand-raw-to-bronze<br/>変わった行だけ append"| BRZ["Bronze<br/>bronze.area_supply_demand_&lt;area&gt;"]
   BRZ -->|"ingest-area-supply-demand-bronze-to-silver<br/>型付け → 最新の版 → 区間置換"| SLV["Silver<br/>silver.area_supply_demand_&lt;area&gt;"]
-  MAN["手元から手動実行"] -.-> SRC
+  SLV -->|"run-gold-orchestrator<br/>dbt で集計とテスト → 表全体を置換"| GLD["Gold<br/>gold.area_supply_demand_daily<br/>全社で 1 テーブル"]
+  MAN["定期実行と手動起動"] -.-> SRC
 ```
 
 `run-area-supply-demand-orchestrator --area <area>` が Raw から Silver までを 1 コマンドで流す。Gold の `gold.area_supply_demand_daily`(日 × エリア)は、ワークフローの別の段が dbt で作る(`docs/design/gold-dbt.md`)。
@@ -44,20 +45,21 @@ flowchart TB
 | Raw | 各社の月別 CSV | `raw/area_supply_demand/<area>/month=<YYYYMM>/ingested_at=<UTC>/eria_jukyu_<YYYYMM>_<NN>.csv` と `metadata.json`。manifest は `raw/area_supply_demand/manifests/<area>/month=<YYYYMM>/latest.json` | area × 月ごとに 1 ファイル | manifest の sha256 が同じならスキップ。スナップショットの prefix の下の固定キーは書き換えない | `scrape-area-supply-demand --area <area>` |
 | Bronze | Raw の CSV | `bronze.area_supply_demand_<area>`(全列 string。電源別の列は MW) | `target_date`(ISO)× `target_time`(`HH:MM`)。列名で読むので 20 列と 22 列の版を同じ列に揃え、無い列は null | 取り込む月の範囲で、既存の「キーごとの最新行」と突き合わせ、新規の行か値が違う行だけを `ingestion_time` 付きで追記する。同じ月を取り込み直しても 0 行 | `ingest-area-supply-demand-raw-to-bronze --area <area>` |
 | Silver | Bronze | `silver.area_supply_demand_<area>`(型付き。`demand_mw`、`nuclear_mw`、… `total_mw`) | `target_date` × `slot_of_day`(0〜47 の 30 分スロット)。`delivery_datetime` はスロットの開始時刻(JST) | `ingestion_time` が最新の 1 行を採り、`target_date` の範囲を物理的に置き換える | `ingest-area-supply-demand-bronze-to-silver --area <area>` |
+| Gold | Silver(全社) | `gold.area_supply_demand_daily`(需要、電源別の電力量、最大・最小需要、再エネ比率。MWh と MW) | `target_date` × `area_name` | 毎回、全期間を作り直し、表全体を 1 回のコミットで置き換える。テストに落ちたとき、0 行のとき、公開中の行数の 9 割を下回るときは書かず、前の表を残す | `run-gold-orchestrator --dataset area_supply_demand` |
 
 - **コードは 1 実装、会社は設定**: 会社ごとの違い(URL、開始月、ZIP、さかのぼる月数)は `AREAS` の表にある。テーブルは会社ごと。スキーマ CSV も会社ごとに置くが、**全社のファイルが同一内容であること**をテストで守る
 - **ファイルの違いを Bronze が吸収する**: 文字コード(UTF-8 BOM 付き → CP932 の順に試す)、全角括弧(関西は `火力（LNG）`)、日付と時刻の 0 埋め、2026 年に追加された 2 列(`火力出力制御量`、`バイオマス出力制御量`。会社ごとに追加の時期が違う)。位置ではなく列名で読む
 - **中部の過去月**: 年度別 ZIP(4 月始まり)から該当ファイルを取り出し、**取り出した CSV を**他社と同じキーで保存する。ZIP は Raw に残さない。`metadata.json` の `source_url` に ZIP の URL と中のファイル名を書く
 - **単位**: MW のまま持ち、列名に単位を入れる(`demand_mw`)。`supply_demand_actuals`(万kW)とは 10 倍違う
-- **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/area_supply_demand/`
+- **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver,gold}/area_supply_demand/`
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に `area_supply_demand_<area>` として記録する。area × 月ごとに `is_latest` を 1 つにする。取り込み済みの印は、取り込みログの `bronze_status`。書き込みは条件付き書き込みの再試行ループを通る
 - **実行の記録**: `metadata.pipeline_run_log` に `area_supply_demand_<area>` のステップが残り、`execution_id` で 1 回の実行をたどれる
-- **カタログ**: SQLite のカタログ DB は git 管理外のローカル状態。手元から流す前に `restore-catalog --force`、流した後は `backup-catalog` が自動で走る(カタログを使うコマンドの成功後)
+- **カタログ**: Basin Catalog(`dlh_basin`)。サービス側がカタログを持つので、実行の前後の復元や書き戻しは要らない。接続には `BASIN_*` の 3 つが要る(`docs/secrets.md`)
 
 ## 4. 起動と運用
 
-- **起動方式**: `supply-demand-pipeline.yml` の定期実行と手動起動(手動起動では `areas` で会社を選べる)。過去分の取り戻しは、手元から下のコマンドで行う
-- **実行例**:
+- **起動方式**: `supply-demand-pipeline.yml` の定期実行と手動起動(手動起動では `areas` で会社を選べる)。ワークフローが取るのは「取得する月」だけで、それより前の月を取り直す入力は無い
+- **実行例**(手元のトークンは読み取り専用なので、本番に対しては書けない):
   ```bash
   uv run python src/main.py scrape-area-supply-demand --area kansai
   uv run python src/main.py ingest-area-supply-demand-raw-to-bronze --area kansai
@@ -65,8 +67,8 @@ flowchart TB
   ```
 - **取得する月**: 毎回「当月」と「前月」を取る(前月は、翌月中の修正を拾うため)。東北だけは月の終わりから数週間たって公表する(2026-12-18 の最新は 2026-10)ので、3 か月前から当月までを取る(`lookback_months`)。過去分は `--from-month YYYYMM --to-month YYYYMM` で取り戻す。Silver の範囲は `--from-date` / `--to-date`
 - **まだ公表されていない月**: サイトに無い月(404、中部は ZIP にも無い月)は、その run で見つかったどの月よりも新しければ「未公表」(`not_published`)とし、失敗にしない。見つかった月より古い月が無いとき(途中の抜け)と、どの月も見つからないとき(URL が変わった疑い)は、失敗にする
-- **排他 / 同時実行**: ワークフローは `dlh-dev-catalog` の `concurrency` グループに入る。手元から流すときは、それが効かない。取り込みログは条件付き書き込みになったので、JMA の窓を避ける必要は無くなった。カタログに書くので、JEPX(13:20 / 21:20 JST)・OCCTO(16:40 JST)の前後 30 分と、power_usage(10:10 JST)の実行中は避ける
-- **手動実行の前に**: cron の時刻どおりには始まらないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる。カタログを書くので、先に `restore-catalog --force` を実行する
+- **排他 / 同時実行**: カタログを書く全ワークフローと、`concurrency` の group `dlh-dev-catalog`(名前は切り替え前のカタログのまま)を共有する。手元のトークンは読み取り専用なので、手元からは書かない
+- **手動実行の前に**: cron の時刻どおりには始まらないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる
 - **シークレット / 期限**: 定期実行は `R2_PRD_*`(GitHub の `production` environment)。手元の `AWS_*` は読み取り専用で、本番には書けない(`docs/secrets.md`)
 - **確認方法**: Silver の行数が、月の日数 × 48 になる。同じ月をもう一度取り込むと、Raw はスキップされ、Bronze への追記は 0 行になる
 
@@ -84,15 +86,17 @@ flowchart TB
 | 冪等性(テスト) | 同じ月を 2 回取り込むと、Raw はスキップされ、Bronze への追記は 0 行 | テストが落ちる |
 | スキーマの同一性(テスト) | 全社のスキーマ CSV が同一 | テストが落ちる |
 | 行数の確認(手動) | Silver が月の日数 × 48 行になる(2026-12-06 の初回取り込みで、4 社とも日ごとの欠けと重複が無いことを確認した) | 手で調べる |
+| Gold のテスト(dbt、書く前に毎回) | `target_date` × `area_name` の重複が無い。最新の対象日が 5 日以内。需要が 1〜2,000,000 MWh、再エネ比率が 0〜5、スロット数が 1〜48。0 行でなく、公開中の行数の 9 割を下回らない | gold は前の表のまま残り、run が失敗する。1 社だけの遅れは警告だけで、ほかの社は公開する |
+| Gold の OCCTO との照合(dbt、書く前に毎回) | 需要の 1 時間値を OCCTO のエリア別需要と比べ、ほかのエリアのほうが 2 倍以上近い日も、自分のエリアとの差が 10% を超える日も無い。24 時間そろった日だけを比べる(`stg_area_supply_demand_check`) | gold は前の表のまま残り、run が失敗する |
+| Gold の計算(テスト) | 30 分の平均 MW から MWh への換算、電源の足し上げ、揚水と連系線の正負の分け方、空欄と 0 の区別(`tests/gold/test_area_supply_demand.py`) | テストが落ちる |
 
 ## 6. 障害時の扱い
 
 - **取り逃しの影響**: 失われない。月別ファイルは過去分も取り直せる。ただし、公表値が後から修正されると、修正前の値はもう取れない。Bronze に追記された履歴が、修正前の値の唯一の記録になる
 - **リトライ方針**: HTTP の 1 リクエスト単位で再試行する(`BaseHttpScraper`。タイムアウト、接続断、429 / 5xx を最大 3 回試行、待ちは 2 秒 → 4 秒)。その他の 4xx は再試行しない。ステップ単位の再試行は無く、再試行を使い切った失敗は、次の run を待つか手で再実行する(`docs/design/http-retry.md`、#154)
-- **復旧手順**:
+- **復旧手順**(手元のトークンは読み取り専用なので、本番で行うには、書き込めるトークンか、月を指定できるワークフローが別に要る):
   1. 月を取り直すとき: `scrape-area-supply-demand --area <area> --from-month <YYYYMM> --to-month <YYYYMM>`、続けて Bronze と Silver
   2. Silver だけを作り直すとき: `ingest-area-supply-demand-bronze-to-silver --area <area> --from-date <from> --to-date <to>`
-  3. 手動で書き込む前: `restore-catalog --force`
 
 ## 7. 既知のリスクと未決事項
 
@@ -103,7 +107,7 @@ flowchart TB
 - **データの欠け**: 北海道の 2026-11-30 は、元ファイルの値がすべて null。2026-12 分は未公開で、最終日は途中まで(2026-12-06 時点)
 - **列の追加**: 新しい列はスキーマ CSV に足し、`provision_table` が nullable の列として追加する。削除はしない(警告だけ)
 - **利用条件**: 北海道・中部・関西・北陸・中国・四国とも、私的使用を超える複製・二次利用を認めていない(中部は派生物の作成も。東京は読めず、東北は利用条件のページが見つからず未確認、2026-12-17)。個人の分析に留め、データも、データから作った分析結果(JEPX 分析の段階3)も公開しない。テストの行は形式だけを写し、数値は作り替えてある。サイト側の URL や仕様は予告なく変わりうる
-- **Iceberg の保守**: 区間置換で古い snapshot のデータファイルが残る → #156
+- **Iceberg の保守**: 置き換えで残る古い snapshot とデータファイルは、毎週日曜の `iceberg-maintenance.yml` が消す(bronze は 30 日、silver と gold は 7 日。`docs/design/iceberg-maintenance.md`)
 - **prd は未構築** → #161
 
 ## 8. 関連

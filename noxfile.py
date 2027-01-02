@@ -42,7 +42,7 @@ WORKER_DIR = "infra/cloudflare/jma-dispatch"
 # is on because an untaken else-path is where this pipeline's bugs live; the
 # floor sits just under the current measurement and ratchets up as the untested
 # surface shrinks.
-COVERAGE_FLOOR = "71"
+COVERAGE_FLOOR = "91"
 
 # Known vulnerabilities that have no fixed release yet, by advisory ID (issue
 # #158). Add one only together with an issue that tracks it, and name that
@@ -50,7 +50,7 @@ COVERAGE_FLOOR = "71"
 # --ignore: the entry stops applying by itself the day a fix ships, so the
 # audit goes red again until uv.lock is upgraded and the entry is removed.
 AUDIT_IGNORE_UNTIL_FIXED: tuple[str, ...] = (
-    "GHSA-rr9w-vmjp-9cg9",  # Pillow ImageMath, no fix yet (issue #34)
+    "GHSA-fhjh-xqqj-cjf5",  # LightGBM loading a crafted model (issue #103)
 )
 
 
@@ -85,11 +85,20 @@ def test(session: nox.Session) -> None:
     """Unit tests with the coverage gate. Excludes integration by default.
 
     Pass positional args through, e.g. `nox -s test -- -k jepx -x`.
+
+    Runs in parallel: the gold tests each start dbt, and one at a time the
+    suite took 8 minutes on a 16-core machine against 2 with eight workers.
+    Capped at eight, because each worker loads Polars, DuckDB and Iceberg.
+    `-- -n 0` runs it in one process, which `--pdb` needs.
     """
     session.run(
         "pytest",
         "-m",
         "not integration",
+        "-n",
+        "auto",
+        "--maxprocesses=8",
+        "--dist=worksteal",
         "--cov=src",
         "--cov-branch",
         "--cov-report=term-missing",

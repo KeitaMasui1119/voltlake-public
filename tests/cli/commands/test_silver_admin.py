@@ -204,11 +204,22 @@ def test_a_retention_below_one_day_is_rejected(
     assert recorder.expire_calls == []
 
 
+# The SQLite catalog: a REST one (the default) has no DB to back up.
+EXPIRE_GOLD_SQLITE = (
+    "expire-snapshots",
+    "--layer",
+    "gold",
+    "--delete",
+    "--catalog",
+    "dlh_dev",
+)
+
+
 def test_the_catalog_is_backed_up_once_after_a_delete_run(
     monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
 ) -> None:
     # Arrange / Act
-    _run(monkeypatch, "expire-snapshots", "--layer", "gold", "--delete")
+    _run(monkeypatch, *EXPIRE_GOLD_SQLITE)
 
     # Assert
     assert recorder.backups == ["dlh_dev"]
@@ -218,7 +229,7 @@ def test_a_delete_run_backs_up_after_each_expiry_before_the_orphan_scan(
     monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
 ) -> None:
     # Arrange / Act
-    _run(monkeypatch, "expire-snapshots", "--layer", "gold", "--delete")
+    _run(monkeypatch, *EXPIRE_GOLD_SQLITE)
 
     # Assert: every table's expiry is backed up before its (slow) orphan scan,
     # so a run killed mid-scan leaves latest.db in step with storage.
@@ -250,3 +261,12 @@ def test_a_table_with_nothing_expired_is_not_backed_up(
 
     # Assert
     assert recorder.table_backups == []
+
+
+def test_a_delete_run_on_the_default_catalog_backs_nothing_up(
+    monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
+) -> None:
+    _run(monkeypatch, "expire-snapshots", "--layer", "gold", "--delete")
+
+    assert recorder.expire_calls
+    assert recorder.backups == []

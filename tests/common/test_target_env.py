@@ -13,11 +13,11 @@ from common.target_env import (
 
 
 def test_an_unset_variable_targets_the_current_production_catalog() -> None:
-    assert target_catalog({}) == STAGE1_DEFAULT_CATALOG == "dlh_dev"
+    assert target_catalog({}) == STAGE1_DEFAULT_CATALOG == "dlh_basin"
 
 
 def test_a_blank_variable_is_treated_as_unset() -> None:
-    assert target_catalog({CATALOG_ENV_VAR: "   "}) == "dlh_dev"
+    assert target_catalog({CATALOG_ENV_VAR: "   "}) == "dlh_basin"
 
 
 def test_the_variable_selects_the_catalog() -> None:
@@ -36,7 +36,7 @@ def test_an_unknown_catalog_is_refused_with_the_defined_ones_listed() -> None:
 
 def test_the_environment_is_read_at_call_time(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(CATALOG_ENV_VAR, raising=False)
-    assert target_catalog() == "dlh_dev"
+    assert target_catalog() == "dlh_basin"
     monkeypatch.setenv(CATALOG_ENV_VAR, "dlh_sandbox")
     assert target_catalog() == "dlh_sandbox"
     assert target_bucket() == "jp-power-grid-sandbox"

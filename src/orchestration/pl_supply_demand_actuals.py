@@ -5,6 +5,10 @@ day's rows daily. So the raw step fetches each *year* in the requested range
 once, not once per day, while bronze extracts one day's rows per call and
 silver runs once at the end over the whole range. The company is a parameter:
 one implementation serves every row of ``SDA_COMPANIES``.
+
+In the first days of January the range spans two years and the new year's file
+may not be out. That year is then skipped, so December still loads; silver's
+per-day check reports its days once they are overdue.
 """
 
 from __future__ import annotations
@@ -37,6 +41,7 @@ from pipeline.supply_demand_actuals.raw_to_bronze_supply_demand_actuals import (
 )
 from pipeline.supply_demand_actuals.source_to_raw_supply_demand_actuals import (
     SupplyDemandActualsScraper,
+    YearNotPublishedError,
     run_source_to_raw_supply_demand_actuals,
 )
 from pipeline.supply_demand_actuals.supply_demand_actuals_common import (
@@ -45,6 +50,43 @@ from pipeline.supply_demand_actuals.supply_demand_actuals_common import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _raw_step(
+    *,
+    company: SdaCompany,
+    storage_client: ObjectStorageClient,
+    scraper: SupplyDemandActualsScraper,
+    bucket_name: str,
+    year: int,
+    may_be_unpublished: bool,
+    run_id: str,
+) -> PipelineStepResult:
+    """Fetch one year's file.
+
+    A missing file is a skip only when ``may_be_unpublished``: the newest year
+    of a range whose earlier years were found. Alone, a 404 may just as well
+    mean that the URL moved, so it is raised.
+    """
+    try:
+        snapshot = run_source_to_raw_supply_demand_actuals(
+            storage_client=storage_client,
+            scraper=scraper,
+            bucket_name=bucket_name,
+            year=year,
+            company=company.key,
+            execution_id=run_id,
+        )
+    except YearNotPublishedError as error:
+        if not may_be_unpublished:
+            raise
+        logger.warning("%s: %s; skipping that year", company.label, error)
+        return PipelineStepResult(
+            name="source_to_raw",
+            status=STATUS_SKIPPED,
+            detail=f"year={year} is not published yet: {error}",
+        )
+    return _raw_step_result(snapshot)
 
 
 def _raw_step_result(snapshot: Any) -> PipelineStepResult:
@@ -172,17 +214,18 @@ def run_supply_demand_actuals_orchestrated_pipeline(
         try:
             for year in range(resolved_from_date.year, resolved_to_date.year + 1):
                 step, started_at = "source_to_raw", get_now_utc()
-                snapshot = run_source_to_raw_supply_demand_actuals(
+                raw_step = _raw_step(
+                    company=spec,
                     storage_client=storage_client,
                     scraper=scraper,
                     bucket_name=bucket_name,
                     year=year,
-                    company=spec.key,
-                    execution_id=run_id,
+                    may_be_unpublished=(
+                        resolved_from_date.year < year == resolved_to_date.year
+                    ),
+                    run_id=run_id,
                 )
-                results.append(
-                    stamp_step_timing(_raw_step_result(snapshot), started_at=started_at)
-                )
+                results.append(stamp_step_timing(raw_step, started_at=started_at))
         finally:
             scraper.close()
 

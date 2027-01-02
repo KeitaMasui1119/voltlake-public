@@ -9,12 +9,15 @@ Colour choices and the reasoning behind them live in ``theme.py``.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import cast
 
 import plotly.graph_objects as go
 import polars as pl
 
-from dashboard.queries import slot_label
+from analysis.jepx.battery import CEILING, PERSISTENCE
+from dashboard.battery_income import AVG7D
+from dashboard.queries import FISCAL_YEAR_START_MONTH, slot_label
 from dashboard.theme import (
     SEQUENTIAL_BLUE,
     SERIES_COLORS,
@@ -310,6 +313,74 @@ def build_event_counts(frame: pl.DataFrame) -> go.Figure:
             barmode="group",
             xaxis={"title": "月", "showgrid": False},
             yaxis={"title": "イベント件数"},
+            showlegend=True,
+            legend={"orientation": "h", "y": 1.15, "x": 0},
+        )
+    )
+    return figure
+
+
+# What each plan is called on the page. The simple plans keep a colour slot each;
+# the ceiling is a limit rather than a plan, so it stays a neutral line.
+BATTERY_PLAN_LABELS = {
+    CEILING: "上限（価格を先に知っていた場合）",
+    AVG7D: "直近7日平均で計画",
+    PERSISTENCE: "前日の価格で計画",
+}
+BATTERY_PLAN_SLOTS = {AVG7D: 0, PERSISTENCE: 1}
+
+
+def _fiscal_months(fiscal_year: int) -> list[date]:
+    start = date(fiscal_year, FISCAL_YEAR_START_MONTH, 1)
+    return pl.date_range(
+        start, date(fiscal_year + 1, 3, 1), interval="1mo", eager=True
+    ).to_list()
+
+
+def build_battery_income(months: pl.DataFrame, *, fiscal_year: int) -> go.Figure:
+    """Mean yen per day by month: the simple plans as bars under the ceiling.
+
+    All twelve months keep their place, so a year in progress does not stretch
+    its few bars over the whole width.
+    """
+    whole_year = pl.DataFrame({"month": _fiscal_months(fiscal_year)}).join(
+        months, on="month", how="left", maintain_order="left"
+    )
+    labels = [f"{month:%Y-%m}" for month in whole_year["month"]]
+    figure = go.Figure(
+        go.Scatter(
+            x=labels,
+            y=whole_year[CEILING].to_list(),
+            mode="lines+markers",
+            name=BATTERY_PLAN_LABELS[CEILING],
+            line={"color": TEXT_SECONDARY, "width": 2},
+            marker={"size": 8},
+            hovertemplate="%{y:,.0f} 円/日",
+        )
+    )
+    for plan, slot in BATTERY_PLAN_SLOTS.items():
+        figure.add_trace(
+            go.Bar(
+                x=labels,
+                y=whole_year[plan].to_list(),
+                name=BATTERY_PLAN_LABELS[plan],
+                marker={"color": SERIES_COLORS[slot]},
+                hovertemplate="%{y:,.0f} 円/日",
+            )
+        )
+    figure.update_layout(
+        plotly_layout(
+            height=420,
+            barmode="group",
+            bargap=0.5,
+            bargroupgap=0.06,
+            hovermode="x unified",
+            xaxis={"title": "月", "showgrid": False, "type": "category"},
+            yaxis={
+                "title": "1日あたりの収入 (円)",
+                "tickformat": ",",
+                "zeroline": True,
+            },
             showlegend=True,
             legend={"orientation": "h", "y": 1.15, "x": 0},
         )

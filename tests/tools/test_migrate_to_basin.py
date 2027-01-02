@@ -172,6 +172,34 @@ def test_the_repo_pair_passes_the_guard() -> None:
     )
 
 
+def test_copying_is_refused_once_the_target_is_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # After the cutover the target holds newer rows than the source. The copy
+    # would find every table "not verified", purge it and write old rows back.
+    opened: list[str] = []
+    monkeypatch.setattr(mig, "get_catalog", opened.append)
+    monkeypatch.setattr(mig, "STAGE1_DEFAULT_CATALOG", mig.TARGET_CATALOG)
+
+    with pytest.raises(ValueError, match="already the production catalog"):
+        mig.main(["copy", "--table", IDENT, "--apply"])
+
+    assert opened == []
+
+
+def test_copying_is_allowed_while_the_source_is_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Before the cutover, and again after a rollback (a revert of it).
+    monkeypatch.setattr(mig, "STAGE1_DEFAULT_CATALOG", mig.SOURCE_CATALOG)
+
+    mig.require_before_cutover(mig.TARGET_CATALOG)
+
+
+def test_the_source_stays_the_sqlite_catalog_whatever_the_default_is() -> None:
+    assert mig.SOURCE_CATALOG == "dlh_dev"
+
+
 def test_a_sql_catalog_is_never_purged(source: SqlCatalog) -> None:
     _make_source(source)
     with pytest.raises(ValueError, match="SQL catalog"):
@@ -249,6 +277,36 @@ def test_the_copy_is_one_commit_even_in_small_batches(
     assert copied.scan().to_arrow().num_rows == 20
     # The table's first metadata (create) plus one commit, however many appends.
     assert len(copied.metadata.metadata_log) == 1
+
+
+def test_the_source_is_read_a_few_files_at_a_time(
+    source: SqlCatalog, target: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading every file at once held a whole 7 GB table in memory."""
+    # Arrange
+    table = _make_source(source)
+    files = len(list(table.scan().plan_files()))
+    assert files > 2
+    groups: list[int] = []
+    read = mig.ArrowScan.to_record_batches
+
+    def record(self: Any, tasks: Any) -> Any:
+        tasks = list(tasks)
+        groups.append(len(tasks))
+        return read(self, tasks)
+
+    monkeypatch.setattr(mig, "FILES_PER_READ", 2)
+    monkeypatch.setattr(mig.ArrowScan, "to_record_batches", record)
+
+    # Act
+    result = mig.copy_table(source, target, IDENT, checksum=lambda _: (0, 0))
+
+    # Assert
+    assert result.status == "copied"
+    assert max(groups) == 2
+    assert sum(groups) == files
+    monkeypatch.undo()
+    assert _check(source, target).ok
 
 
 def test_an_evolved_schema_copies_old_rows_as_null(

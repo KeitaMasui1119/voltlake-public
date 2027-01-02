@@ -17,14 +17,13 @@ import numpy as np
 import polars as pl
 from sklearn.ensemble import HistGradientBoostingRegressor
 
-from analysis.jepx.periods import last_complete_fiscal_year
+from analysis.jepx.periods import SLOTS, last_complete_fiscal_year
 
-SLOTS = 48
 HORIZONS = range(1, 8)
 # The oldest price a sample needs: 35 days before its origin.
 HISTORY_DAYS = 34
 PRICE_FLOOR = 0.01
-# The last columns of ``Samples.features`` are prices, from _price_features().
+# The last columns of ``Samples.features`` are prices, from price_features().
 PRICE_FEATURE_COUNT = 8
 METHODS = ("naive", "avg4w", "persistence", "model")
 MODEL_PARAMS: Mapping[str, Any] = {
@@ -105,7 +104,8 @@ def _calendar_features(day: date, week_before: date, horizon: int) -> list[float
     ]
 
 
-def _price_features(prices: np.ndarray, origin: int, target: int) -> list[np.ndarray]:
+def price_features(prices: np.ndarray, origin: int, target: int) -> list[np.ndarray]:
+    """PRICE_FEATURE_COUNT columns per slot, from prices shaped (days, slots)."""
     lags = np.stack([prices[target - 7 * weeks] for weeks in (1, 2, 3, 4)])
     base = lags.mean(axis=0)
     last_week = prices[origin - 6 : origin + 1]
@@ -117,8 +117,8 @@ def _price_features(prices: np.ndarray, origin: int, target: int) -> list[np.nda
         lags.std(axis=0),
         prices[origin] - base,
         last_week.mean(axis=0) - base,
-        np.full(SLOTS, prices[origin].mean() - base.mean()),
-        np.full(SLOTS, last_week.mean() - month_before.mean()),
+        np.full(base.shape, prices[origin].mean() - base.mean()),
+        np.full(base.shape, last_week.mean() - month_before.mean()),
     ]
 
 
@@ -139,7 +139,7 @@ def build_samples(
             calendar = _calendar_features(
                 grid.days[target], grid.days[target - 7], horizon
             )
-            by_slot = _price_features(prices, origin, target)
+            by_slot = price_features(prices, origin, target)
             columns = [slots, *(np.full(SLOTS, value) for value in calendar), *by_slot]
             rows["features"].append(np.stack(columns, axis=1))
             rows["actual"].append(prices[target])

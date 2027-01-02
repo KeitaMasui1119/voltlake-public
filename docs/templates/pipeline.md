@@ -103,7 +103,7 @@ flowchart TB
 - **スキーマの正本**: (`configuration/iceberg/schema/...`)
 - **取り込みログ**: (`metadata/raw_ingestion_log.parquet` に何を記録するか)
 - **実行の記録**: (`metadata.pipeline_run_log` に残るステップ = どの hop か。`execution_id` で 1 回の実行をたどれる)
-- **カタログ**: (カタログ DB を Actions で復元・バックアップするか。`restore-catalog` / `backup-catalog`)
+- **カタログ**: (`dlh_basin`。`BASIN_*` を渡す段)
 
 ## 4. 起動と運用
 
@@ -111,7 +111,7 @@ flowchart TB
 - **orchestrator**: (`run-…-orchestrator`。流す hop の範囲。無ければ「なし」)
 - **スケジュール**: (時刻。JST と UTC を併記)
 - **排他 / 同時実行**: (`concurrency` の group 名。他のパイプラインと衝突する時間帯)
-- **手動実行の前に**: (`gh run list --status in_progress` / `--status queued` で動いている run が無いことを確かめる。カタログを書くなら `restore-catalog --force` を先に実行する)
+- **手動実行の前に**: (`gh run list --status in_progress` / `--status queued` で動いている run が無いことを確かめる。カタログを書く run と重ねない)
 - **シークレット / 期限**: (使うトークンと期限)
 - **確認方法**: (正常に動いているかを見るコマンド・画面)
 

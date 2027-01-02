@@ -6,9 +6,9 @@ name: JEPX pipeline
 # 18 days stale (2026-11-01 to 11-19). Design: docs/design/jepx-scheduled-pipeline.md.
 #
 # Runs against the dev bucket with the R2_PRD_* secrets of the `production`
-# GitHub Environment, like the JMA workflow. The Iceberg catalog DB is local state, so the job restores it
-# from the newest backup first; the CLI backs it up again after each command
-# that writes to it.
+# GitHub Environment, like the JMA workflow. It writes the
+# Basin Catalog (dlh_basin) with the BASIN_* secrets; the service keeps the
+# catalog, so there is no DB to restore first or back up afterwards.
 #
 # Started by the Cloudflare Worker in infra/cloudflare/jma-dispatch/ (via
 # workflow_dispatch at 13:20 and 21:20 JST): GitHub's `schedule` below ran once
@@ -24,8 +24,8 @@ on:
     # one entry at 21:20 JST says what actually happens; the freshness check
     # tolerates three days. The backup-needed job below runs the pipeline
     # only when no dispatched run succeeded in the last 12 hours. Do not run
-    # the pipeline by hand within 30 minutes of 13:20 or 21:20: the WSL and CI
-    # copies of the catalog would collide.
+    # the pipeline by hand within 30 minutes of 13:20 or 21:20: two
+    # writers of one table can lose a commit to each other.
     - cron: "20 12 * * *"
   workflow_dispatch:
 
@@ -33,21 +33,22 @@ permissions:
   contents: read
 
 concurrency:
-  # Shared by every workflow that restores and backs up the dlh_dev catalog
-  # DB: each run restores latest.db, writes, and uploads it again, so two runs
-  # at once would erase one's catalog updates. Any new such workflow must use
-  # this group too. GitHub keeps one pending run per group and cancels an
-  # older pending one when a newer arrives, so stagger their schedules; a
-  # cancelled run of a re-fetchable dataset loses nothing. JMA's raw scrape
-  # does not touch the catalog and stays out of it, so it is never cancelled
-  # by this group.
+  # Shared by every workflow that writes the catalog, one at a time. Basin
+  # accepts concurrent writers and a losing commit is retried
+  # (common/iceberg/commit_retry.py), but retries run out, and the Iceberg
+  # maintenance must not run beside a writer. Any new such workflow must use
+  # this group too; it keeps the name of the old SQLite catalog. GitHub keeps
+  # one pending run per group and cancels an older pending one when a newer
+  # arrives, so stagger their schedules; a cancelled run of a re-fetchable
+  # dataset loses nothing. JMA's raw scrape stays out of it, so it is never
+  # cancelled by this group.
   group: dlh-dev-catalog
   cancel-in-progress: false
 
 env:
   # Stated rather than left to the stage 1 default, so stage 2 (an unset
   # VOLTLAKE_CATALOG is an error) needs no change here.
-  VOLTLAKE_CATALOG: dlh_dev
+  VOLTLAKE_CATALOG: dlh_basin
 
 jobs:
   backup-needed:
@@ -99,34 +100,28 @@ jobs:
     # can write to the dev bucket, and checkout and setup-uv (third-party
     # code) have no need to see it.
     steps:
-      - name: Require the R2 secrets
+      - name: Require the R2 and Basin secrets
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: |
           missing=()
           [ -n "$AWS_ENDPOINT_URL" ] || missing+=("R2_PRD_ENDPOINT_URL")
           [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("R2_PRD_ACCESS_KEY_ID")
           [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("R2_PRD_SECRET_ACCESS_KEY")
+          [ -n "$BASIN_URI" ] || missing+=("BASIN_URI")
+          [ -n "$BASIN_WAREHOUSE" ] || missing+=("BASIN_WAREHOUSE")
+          [ -n "$BASIN_TOKEN" ] || missing+=("BASIN_TOKEN")
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::Secrets not set in this job's GitHub Environment (docs/secrets.md): ${missing[*]}"
             exit 1
           fi
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-with-uv
-      - name: Restore the catalog DB
-        id: restore
-        # A fresh runner has no catalog DB; without one, provisioning would
-        # create empty tables. restore-catalog also checks the restored DB
-        # against the newest metadata on storage and exits 1 if it is behind,
-        # so a stale backup stops the run here instead of rewinding tables.
-        env:
-          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-        run: uv run --locked python src/main.py restore-catalog
       - name: Raw, bronze and silver
         # Exits 1 if any step failed. Gold is its own step below, so a
         # failure shows which layer broke; --run-gold-step is not used.
@@ -135,6 +130,9 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: uv run --locked python src/main.py run-jepx-orchestrator
       - name: Gold
         env:
@@ -142,6 +140,9 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: uv run --locked python src/main.py ingest-jepx-silver-to-gold
       - name: Check the gold tables
         # Fails the run on a stale or inconsistent gold table, so GitHub's
@@ -151,23 +152,12 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: uv run --locked python src/main.py check-jepx-gold
-      - name: Back up the catalog DB
-        # The CLI backs up only after a command succeeds. If the orchestrator
-        # wrote bronze or silver and a later step then failed, storage is ahead
-        # of latest.db, and every following run would stop at restore-catalog
-        # until someone repaired it by hand. So back up whatever state this run
-        # reached -- but only if the restore succeeded, because that check is
-        # what makes the local DB safe to publish as the newest copy.
-        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
-        env:
-          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-        run: uv run --locked python src/main.py backup-catalog
       - name: Check the R2 token's expiry
-        # Last, after the pipeline and the catalog backup: from two weeks before the
+        # Last, after the pipeline: from two weeks before the
         # R2_PRD_* token expires this fails the run, and GitHub's failure email
         # is the reminder. The date lives in the action (issue #169).
         if: ${{ !cancelled() }}

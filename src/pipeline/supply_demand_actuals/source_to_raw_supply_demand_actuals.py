@@ -20,6 +20,8 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+import requests
+
 from common.http_scraper import BaseHttpScraper, RequestSpec, reject_html_body
 from common.raw_ingestion_log import (
     DEFAULT_INGESTION_LOG_KEY,
@@ -33,6 +35,13 @@ from pipeline.supply_demand_actuals.supply_demand_actuals_common import (
 )
 
 logger = logging.getLogger(__name__)
+
+HTTP_NOT_FOUND = 404
+
+
+class YearNotPublishedError(LookupError):
+    """The site has no file for this year (yet): it answered 404."""
+
 
 # resolve_default_target_date() moved to common/utils.py (shared by every
 # denki-yohou dataset).
@@ -75,8 +84,16 @@ class SupplyDemandActualsScraper(BaseHttpScraper):
         return RequestSpec(method="GET", url=url)
 
     def scrape(self, year: int) -> ScrapedRawObject:
+        """Download one year's CSV; a 404 raises ``YearNotPublishedError``."""
         target_at = datetime(year, 1, 1, tzinfo=UTC)
-        response = self.fetch_response(target_at)
+        try:
+            response = self.fetch_response(target_at)
+        except requests.HTTPError as exc:
+            if exc.response is None or exc.response.status_code != HTTP_NOT_FOUND:
+                raise
+            raise YearNotPublishedError(
+                f"{self.build_request(target_at).url} answered 404 (year={year})"
+            ) from exc
         reject_html_body(
             response.content,
             source=f"{self.build_request(target_at).url} (year={year})",

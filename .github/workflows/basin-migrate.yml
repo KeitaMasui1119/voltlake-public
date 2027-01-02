@@ -6,6 +6,10 @@ name: Basin migrate
 # cutover with the catalog-writing workflows disabled: plan, then copy with
 # apply ticked, then verify until every table passes.
 #
+# Run it before the cutover PR is merged: once dlh_basin is the default catalog
+# in the code, a copy with apply is refused, because it would replace the rows
+# the pipelines have written there since.
+#
 # In the dlh-dev-catalog concurrency group so it never reads the source while
 # a pipeline writes it. It restores the catalog DB to read the source and
 # never backs it up: the source is only read. The copy and verify write a JSON

@@ -1,33 +1,30 @@
 name: Production admin
 
-# Runs one maintenance command against the production catalog (dlh_dev), on
-# demand. Once WSL holds a token for the sandbox only
-# (docs/design/dev-prd-environment-separation.md, step 4), this is the only way
-# to promote a schema change, maintain the Iceberg tables or repair the catalog
-# in production; until then it is simply the safer place to do it, because the
-# run joins the catalog's concurrency group instead of relying on WSL to keep
-# clear of the scheduled jobs.
+# Runs one maintenance command against the production catalog, Basin
+# (dlh_basin), on demand. WSL holds a read-only token (docs/secrets.md), so this
+# is the way to promote a schema change or maintain the Iceberg tables in
+# production. The run joins the catalog's concurrency group, clear of the
+# scheduled jobs. Basin keeps the catalog itself, so there is no catalog DB to
+# restore, back up or repair here.
 #
-# A command that deletes or rewrites something only does so with `apply`
-# ticked: `expire-silver-snapshots` expires silver snapshots and deletes the orphaned files (`--delete`), and
-# `verify-catalog` repoints tables that are behind storage (`--repair`).
-# Without it they report what they would do.
+# `expire-silver-snapshots` changes something only with `apply` ticked: it
+# expires silver snapshots and removes the orphaned files. Without it, it
+# reports what it would do.
 
 on:
   workflow_dispatch:
     inputs:
       command:
-        description: "Command to run against dlh_dev"
+        description: "Command to run against dlh_basin"
         required: true
         type: choice
         options:
-          - verify-catalog
           - provision-silver-tables
           - provision-metadata-tables
           - evolve-silver-partition-spec
           - expire-silver-snapshots
       apply:
-        description: "Delete / repair for real (expire-silver-snapshots --delete, verify-catalog --repair)"
+        description: "expire-silver-snapshots only: expire and delete for real"
         required: false
         type: boolean
         default: false
@@ -40,14 +37,13 @@ permissions:
   contents: read
 
 concurrency:
-  # Shared with every workflow that restores and backs up the dlh_dev catalog
-  # DB (see jepx-pipeline.yml): two such runs at once would erase one's catalog
-  # updates.
+  # Shared with every workflow that writes the catalog (see jepx-pipeline.yml):
+  # one writer at a time.
   group: dlh-dev-catalog
   cancel-in-progress: false
 
 env:
-  VOLTLAKE_CATALOG: dlh_dev
+  VOLTLAKE_CATALOG: dlh_basin
 
 jobs:
   admin:
@@ -62,16 +58,22 @@ jobs:
     # can write to the dev bucket, and checkout and setup-uv (third-party
     # code) have no need to see it.
     steps:
-      - name: Require the R2 secrets
+      - name: Require the R2 and Basin secrets
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: |
           missing=()
           [ -n "$AWS_ENDPOINT_URL" ] || missing+=("R2_PRD_ENDPOINT_URL")
           [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("R2_PRD_ACCESS_KEY_ID")
           [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("R2_PRD_SECRET_ACCESS_KEY")
+          [ -n "$BASIN_URI" ] || missing+=("BASIN_URI")
+          [ -n "$BASIN_WAREHOUSE" ] || missing+=("BASIN_WAREHOUSE")
+          [ -n "$BASIN_TOKEN" ] || missing+=("BASIN_TOKEN")
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::Secrets not set in this job's GitHub Environment (docs/secrets.md): ${missing[*]}"
             exit 1
@@ -87,8 +89,6 @@ jobs:
         run: |
           args=("$COMMAND")
           case "$COMMAND" in
-            verify-catalog)
-              [ "$APPLY" = "true" ] && args+=(--repair) ;;
             expire-silver-snapshots)
               if ! [[ "$OLDER_THAN_DAYS" =~ ^[0-9]+$ ]] || [ "$OLDER_THAN_DAYS" -lt 1 ]; then
                 echo "::error::older_than_days must be a whole number of days, at least 1: $OLDER_THAN_DAYS"
@@ -109,30 +109,6 @@ jobs:
           echo "Will run: ${args[*]}"
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-with-uv
-      - name: Restore the catalog DB
-        id: restore
-        # A fresh runner has no catalog DB. restore-catalog exits 1 when the
-        # restored DB is behind storage, which stops every command but
-        # verify-catalog: writing through a stale catalog would split it from
-        # storage. verify-catalog is the command that inspects and repairs that
-        # state, so for it the run goes on (the DB file is in place by then; the
-        # next step checks).
-        continue-on-error: ${{ inputs.command == 'verify-catalog' }}
-        env:
-          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-        run: uv run --locked python src/main.py restore-catalog
-      - name: Require the restored DB
-        # A restore that failed before writing the file (no backup, no access)
-        # must not let verify-catalog run against an empty catalog.
-        run: |
-          db="configuration/iceberg/local_catalog/${VOLTLAKE_CATALOG}.db"
-          if [ ! -s "$db" ]; then
-            echo "::error::No restored catalog DB at $db; see the restore step"
-            exit 1
-          fi
       - name: Run ${{ inputs.command }}
         id: admin
         env:
@@ -140,23 +116,14 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
           ARGS: ${{ steps.cmd.outputs.args }}
         # ARGS holds only the words built above, so splitting it is safe.
         run: |
           read -r -a args <<< "$ARGS"
           uv run --locked python src/main.py "${args[@]}"
-      - name: Back up the catalog DB
-        # Also after a failed command, which may have written part of its work.
-        # Not for verify-catalog: it changes nothing unless --repair, and
-        # --repair backs the catalog up itself; a backup after a restore that
-        # found the DB behind would publish that stale DB as latest.db.
-        if: ${{ !cancelled() && steps.restore.outcome == 'success' && inputs.command != 'verify-catalog' }}
-        env:
-          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-        run: uv run --locked python src/main.py backup-catalog
       - name: Check the R2 token's expiry
         if: ${{ !cancelled() }}
         uses: ./.github/actions/check-r2-token-expiry

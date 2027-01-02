@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pyiceberg.io import S3_REQUEST_TIMEOUT
 
 from common.iceberg import catalog as catalog_module
 from common.iceberg.catalog import build_catalog_properties
@@ -45,6 +46,7 @@ def test_properties_combine_file_settings_repo_root_and_environment(
         "uri": f"sqlite:///{ICEBERG_CATALOG_DIR / 'dlh_dev.db'}",
         "s3.endpoint": "https://account.r2.cloudflarestorage.com",
         "s3.region": "auto",
+        "s3.request-timeout": "30",
     }
 
 
@@ -81,6 +83,17 @@ def test_environment_overrides_an_endpoint_left_in_the_file(tmp_path: Path) -> N
     properties = build_catalog_properties("dlh_dev", R2_ENV, config_path=config)
 
     assert properties["s3.endpoint"] == R2_ENV["AWS_ENDPOINT_URL"]
+
+
+@pytest.mark.parametrize("name", ["dlh_dev", "dlh_basin"])
+def test_every_catalog_waits_longer_than_the_sdk_for_a_stalled_read(
+    name: str,
+) -> None:
+    """The AWS SDK gives up after 3 silent seconds, which failed a run on
+    2027-01-01; the key must be the one PyIceberg hands to pyarrow."""
+    properties = build_catalog_properties(name, {**R2_ENV, **BASIN_ENV})
+
+    assert float(properties[S3_REQUEST_TIMEOUT]) == 30
 
 
 def test_missing_endpoint_fails_fast_instead_of_falling_back_to_aws(
@@ -183,6 +196,7 @@ def test_a_rest_catalog_takes_uri_warehouse_and_token_from_the_named_variables(
         "token": "secret-token",
         "s3.endpoint": R2_ENV["AWS_ENDPOINT_URL"],
         "s3.region": "auto",
+        "s3.request-timeout": "30",
     }
 
 
