@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
-from _jepx_synthetic import prices
+from _jepx_synthetic import YEAR_DAYS, prices, save_runs
 
 from analysis.jepx import models, plots, short_windows, short_windows_report
 from analysis.jepx.__main__ import main
@@ -18,11 +18,7 @@ from analysis.jepx.load import system_prices
 from analysis.jepx.model_days import Rows, build_rows
 from analysis.jepx.models import MEMBERS, Lasso
 from analysis.jepx.models_backtest import (
-    BASELINE,
-    PROPHET,
-    RUNS,
     read_runs,
-    write_run,
 )
 from analysis.jepx.short_windows import PENALTIES as PENALTIES_USED
 from analysis.jepx.short_windows import (
@@ -51,7 +47,6 @@ from analysis.jepx.weather_leads import LEAD_VARIABLES, LEADS
 PENALTIES = (0.01, 0.001)
 ASKED = date(2022, 6, 20)
 # Three made-up years of 63 days; the last two are judged.
-YEAR_DAYS = 63
 UNTIL = date(2025, 7, 31)
 PERIOD = (UNTIL - timedelta(days=2 * YEAR_DAYS - 1), UNTIL)
 
@@ -259,35 +254,6 @@ def test_the_judged_years_errors_do_not_choose_its_penalty(
     assert details["2025"]["setting"]["penalty"] == 0.01
 
 
-def _save(folder: Path, sizes: Mapping[str, float]) -> None:
-    """Runs whose forecasts miss by the given sizes, each in its own hours."""
-    first = UNTIL - timedelta(days=3 * YEAR_DAYS - 1)
-    index = np.arange(3 * YEAR_DAYS * 7 * 48)
-    rows = pl.DataFrame(
-        {
-            "fy": (2023 + index // (YEAR_DAYS * 7 * 48)).astype(np.int32),
-            "day": [first + timedelta(days=int(i)) for i in index // (7 * 48)],
-            "h": index // 48 % 7 + 1,
-            "slot": index % 48 + 1,
-            "actual": 10.0 + index % 5,
-        }
-    )
-    judged = rows.filter(pl.col("fy") >= 2024)
-    for name in (*RUNS, *SAVED):
-        size = sizes.get(name, 4.0)
-        if name == BASELINE:
-            columns = ("naive", "avg4w", "avg7d", "persistence", "current")
-            frame = judged.with_columns(
-                *((pl.col("actual") + 3.0).alias(other) for other in columns),
-                (pl.col("actual") + 2.0).alias("scaled_weather"),
-            )
-        else:
-            kept = judged if name == PROPHET else rows
-            kept = kept.filter(pl.col("h") == 1) if name in SAVED else kept
-            frame = kept.with_columns((pl.col("actual") + size).alias("forecast"))
-        write_run(frame, {}, folder, name, UNTIL)
-
-
 def _compare(folder: Path) -> Comparison:
     runs, _ = read_runs(folder, UNTIL)
     return compare_windows(folder, UNTIL, runs, day_ahead_of(runs))
@@ -303,7 +269,7 @@ def test_the_errors_to_find_again_are_the_designs() -> None:
 
 
 def test_a_closer_short_window_lowers_the_error_in_both_years(tmp_path: Path) -> None:
-    _save(tmp_path, {BEST: 1.0, "lasso_56": 0.4})
+    save_runs(tmp_path, UNTIL, {BEST: 1.0, "lasso_56": 0.4})
 
     compared = _compare(tmp_path)
     verdict = judge(compared.frame)
@@ -317,7 +283,7 @@ def test_a_closer_short_window_lowers_the_error_in_both_years(tmp_path: Path) ->
 
 def test_weights_come_from_the_year_before(tmp_path: Path) -> None:
     """A model that turns good only in the last year gets no weight there."""
-    _save(tmp_path, {BEST: 1.0})
+    save_runs(tmp_path, UNTIL, {BEST: 1.0})
     path = tmp_path / f"lasso_56_{UNTIL}.parquet"
     late = pl.read_parquet(path).with_columns(
         pl.when(pl.col("fy") == 2025)
@@ -382,7 +348,7 @@ def out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_the_report_has_the_verdict_the_tables_and_the_chart(
     tmp_path: Path, out: Path
 ) -> None:
-    _save(tmp_path, {BEST: 1.0, "lasso_56": 0.4})
+    save_runs(tmp_path, UNTIL, {BEST: 1.0, "lasso_56": 0.4})
 
     report = run_compare_windows(tmp_path, UNTIL, out, seen=SEEN, period=PERIOD)
 
@@ -396,7 +362,7 @@ def test_the_report_has_the_verdict_the_tables_and_the_chart(
 def test_nothing_new_is_mixed_when_the_known_error_is_not_found(
     tmp_path: Path, out: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _save(tmp_path, {BEST: 1.1, "lasso_56": 0.4})
+    save_runs(tmp_path, UNTIL, {BEST: 1.1, "lasso_56": 0.4})
 
     mixed: list[object] = []
     monkeypatch.setattr(
@@ -410,7 +376,7 @@ def test_nothing_new_is_mixed_when_the_known_error_is_not_found(
 
 
 def test_a_missing_half_hour_stops_the_report(tmp_path: Path, out: Path) -> None:
-    _save(tmp_path, {BEST: 1.0})
+    save_runs(tmp_path, UNTIL, {BEST: 1.0})
     longer = (PERIOD[0] - timedelta(days=1), PERIOD[1])
 
     with pytest.raises(ValueError, match="every half-hour"):
@@ -418,7 +384,7 @@ def test_a_missing_half_hour_stops_the_report(tmp_path: Path, out: Path) -> None
 
 
 def test_windows_that_cover_other_days_are_refused(tmp_path: Path) -> None:
-    _save(tmp_path, {BEST: 1.0})
+    save_runs(tmp_path, UNTIL, {BEST: 1.0})
     path = tmp_path / f"lasso_84_{UNTIL}.parquet"
     pl.read_parquet(path).filter(pl.col("slot") != 7).write_parquet(path)
 
@@ -427,7 +393,7 @@ def test_windows_that_cover_other_days_are_refused(tmp_path: Path) -> None:
 
 
 def test_a_window_not_run_says_how_to_run_it(tmp_path: Path) -> None:
-    _save(tmp_path, {BEST: 1.0})
+    save_runs(tmp_path, UNTIL, {BEST: 1.0})
     (tmp_path / f"lasso_84_{UNTIL}.parquet").unlink()
 
     with pytest.raises(FileNotFoundError, match=r"lasso_84.*backtest-windows"):

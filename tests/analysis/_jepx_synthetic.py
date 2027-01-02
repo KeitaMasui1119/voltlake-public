@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from datetime import date, timedelta
+from pathlib import Path
 
+import numpy as np
 import polars as pl
 
+from analysis.jepx.models_backtest import BASELINE, PROPHET, RUNS, write_run
+from analysis.jepx.short_windows import SAVED
+
+# Days in a year of save_runs().
+YEAR_DAYS = 63
 AREAS = (
     "hokkaido",
     "tohoku",
@@ -50,3 +58,32 @@ def prices(first: date, last: date) -> pl.DataFrame:
         )
         for area in AREAS
     )
+
+
+def save_runs(folder: Path, until: date, sizes: Mapping[str, float]) -> None:
+    """Three made-up years of every run of stages 8 and 10, off by the given sizes."""
+    first = until - timedelta(days=3 * YEAR_DAYS - 1)
+    index = np.arange(3 * YEAR_DAYS * 7 * 48)
+    rows = pl.DataFrame(
+        {
+            "fy": (2023 + index // (YEAR_DAYS * 7 * 48)).astype(np.int32),
+            "day": [first + timedelta(days=int(i)) for i in index // (7 * 48)],
+            "h": index // 48 % 7 + 1,
+            "slot": index % 48 + 1,
+            "actual": 10.0 + index % 5,
+        }
+    )
+    judged = rows.filter(pl.col("fy") >= 2024)
+    for name in (*RUNS, *SAVED):
+        size = sizes.get(name, 4.0)
+        if name == BASELINE:
+            columns = ("naive", "avg4w", "avg7d", "persistence", "current")
+            frame = judged.with_columns(
+                *((pl.col("actual") + 3.0).alias(other) for other in columns),
+                (pl.col("actual") + 2.0).alias("scaled_weather"),
+            )
+        else:
+            kept = judged if name == PROPHET else rows
+            kept = kept.filter(pl.col("h") == 1) if name in SAVED else kept
+            frame = kept.with_columns((pl.col("actual") + size).alias("forecast"))
+        write_run(frame, {}, folder, name, until)

@@ -22,6 +22,7 @@ PYTHONPATH=src uv run python -m analysis.jepx compare-models --until 2026-12-05 
 PYTHONPATH=src uv run python -m analysis.jepx judge-models                            # 段階8: 答え合わせ。2027-04-01 以降に一度だけ(手順は docs/design/jepx-model-ensemble.md)
 OMP_NUM_THREADS=1 PYTHONPATH=src uv run python -m analysis.jepx backtest-windows --until 2026-12-05  # 段階10: 毎日学習する LASSO(この PC で約15分。--windows で分けられる。export と export-weather-leads が先)
 PYTHONPATH=src uv run python -m analysis.jepx compare-windows --until 2026-12-05     # 段階10: 判定、グラフ1枚、数値表(数秒。backtest-models と backtest-windows が先)
+PYTHONPATH=src uv run python -m analysis.jepx judge-windows                           # 段階10: 毎日学習する LASSO の判定。judge-models の後に一度だけ(手順は docs/design/jepx-daily-lasso-check.md)
 PYTHONPATH=src uv run --env-file .env python -m analysis.jepx export-outages         # 段階5: 日ごとの停止出力(読むだけ)
 PYTHONPATH=src uv run python -m analysis.jepx outages --until 2026-12-05             # 段階5: グラフ2枚と数値表(約30秒。export と export-weather が先)
 ```
@@ -613,8 +614,8 @@ FY2025 の収入が毎年続くとして、充電 1 kWh あたり何万円まで
   1 日先の誤差で比べる。「学習した重み」の誤差が小さく、差の 95% 区間が 0 を含まないときだけ乗り換える。条件は、その期間の誤差を計算する前に
   `docs/design/jepx-model-ensemble.md` に書いた。
 - 同じ手法を欧米 5 市場の公開データで試した(段階9、[結果](../epf/README.md))。答え合わせの条件は変えない。
-- LASSO の罰則を 1 日先だけで選ぶことと、毎日学習し直すことは、両方とも効いた(段階10)。ただし、見終わった年度での結果なので、使うかどうかは、
-  まだ見ていない期間で確かめてから決める。その条件は、上の答え合わせとは別に、先に書いてから始める。
+- **その後に、段階10 で見つかった「直近 3 年を毎日学習する LASSO」も、同じ期間で一度だけ確かめる。** 今のモデルにはっきり勝ち(差の 95% 区間の下限が 0 より
+  大きい)、「学習した重み」より誤差が小さければ、1 日先の乗り換え先にする。条件は `docs/design/jepx-daily-lasso-check.md` に書いた。
 - 幅(P10〜P90)は段階6で評価した。毎日の予測に載せるかは `docs/design/jepx-forecast-daily.md` で決める。
 - 段階7 で、7 日平均が蓄電池の収入では強いと分かった。予測を直すなら、価格の高さより 1 日の中の形を当てることが、収入に効く見込み。
 - 分断に効くはずの連系線の空きと、エリアごとの天気は、まだ入れていない。

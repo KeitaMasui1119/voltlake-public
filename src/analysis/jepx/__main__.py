@@ -17,7 +17,6 @@ import polars as pl
 from analysis.jepx.battery_report import run_battery
 from analysis.jepx.drivers_report import DEFAULT_SPLIT, run_drivers
 from analysis.jepx.forecast_areas import (
-    RESERVED_FROM,
     SERIES,
     read_series,
     refuse_reserved_days,
@@ -39,6 +38,10 @@ from analysis.jepx.models_report import run_compare_models
 from analysis.jepx.outages_report import run_outages
 from analysis.jepx.report import run_report
 from analysis.jepx.short_windows import SAVED, run_window
+from analysis.jepx.short_windows_judgement import (
+    refuse_unseen_days,
+    run_judge_windows,
+)
 from analysis.jepx.short_windows_report import run_compare_windows
 from analysis.jepx.weather import (
     export_weather,
@@ -183,6 +186,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     added.add_argument("--forecasts", type=Path, default=DEFAULT_MODEL_FORECASTS)
     added.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    daily = commands.add_parser(
+        "judge-windows",
+        help="stage 10: the one check of the daily LASSO, after judge-models; "
+        f"needs backtest-windows --until {PLAN.reserved[1]}",
+    )
+    daily.add_argument("--forecasts", type=Path, default=DEFAULT_MODEL_FORECASTS)
     for command in (windows, added):
         command.add_argument(
             "--until", type=date.fromisoformat, required=True, help="last delivery day"
@@ -253,11 +262,10 @@ def _models(args: argparse.Namespace) -> None:
 
 
 def _windows(args: argparse.Namespace) -> None:
-    if args.until >= RESERVED_FROM:
-        raise ValueError(
-            f"{RESERVED_FROM} and later is kept for the check of April 2027, "
-            "which these forecasts are not part of"
-        )
+    if args.command == "judge-windows":
+        print(run_judge_windows(args.forecasts))
+        return
+    refuse_unseen_days(args.until, for_the_check=args.command == "backtest-windows")
     if args.command == "compare-windows":
         print(run_compare_windows(args.forecasts, args.until, args.out))
         return
@@ -306,7 +314,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.command in ("backtest-models", "compare-models", "judge-models"):
         _models(args)
         return
-    if args.command in ("backtest-windows", "compare-windows"):
+    if args.command in ("backtest-windows", "compare-windows", "judge-windows"):
         _windows(args)
         return
     if args.command == "drivers":
