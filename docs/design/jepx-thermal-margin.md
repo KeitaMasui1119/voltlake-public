@@ -1,6 +1,6 @@
 # JEPX 分析 段階11: 火力の余力は、価格をどれだけ説明するか
 
-Status: draft(ユーザーの承認待ち)
+Status: approved(ユーザー、2027-01-03。問い 2 と問い 3 の合格条件を含む)
 
 関連: `docs/design/jepx-outage-effect.md`(段階5)、`docs/design/occto-unit-generation.md`、`docs/design/gold-dbt.md`
 (`gold.hjks_outage_daily`)、`docs/design/jepx-weather-drivers.md`(段階3b)。
