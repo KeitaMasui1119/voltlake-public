@@ -118,6 +118,44 @@ def test_a_model_learns_a_pattern_the_base_does_not_have(
     assert np.abs(forecast - test.actual).mean() < 1.0
 
 
+def _hourly_below_zero(rows: Rows) -> Rows:
+    """Another market's shape: 24 hours, one day ahead, prices that go negative."""
+    ahead = rows.where(rows.horizon == 1)
+    return replace(
+        ahead,
+        base=ahead.base[:, ::2] - 30,
+        actual=ahead.actual[:, ::2] - 30,
+        slots=ahead.slots[:, ::2],
+        floor=-np.inf,
+    )
+
+
+@pytest.mark.parametrize("name", SMALL_MODELS)
+def test_a_model_reads_the_hours_horizons_and_floor_from_the_rows(
+    rows: Rows, grid: PriceGrid, name: str
+) -> None:
+    train, test = _split(_hourly_below_zero(rows), grid)
+    model = SMALL[name]
+
+    forecast = model.fit(train, model.settings()[0])(test)
+
+    assert forecast.shape == (len(test.target), 24)
+    assert forecast.max() < 0
+    assert np.abs(forecast - test.actual).mean() < 1.0
+
+
+def test_lasso_has_no_forecast_for_a_horizon_it_never_learned(
+    rows: Rows, grid: PriceGrid
+) -> None:
+    train, test = _split(rows, grid)
+    model = SMALL["lasso"]
+
+    forecast = model.fit(train.where(train.horizon == 1), model.settings()[0])(test)
+
+    assert np.isnan(forecast[test.horizon != 1]).all()
+    assert not np.isnan(forecast[test.horizon == 1]).any()
+
+
 @pytest.mark.parametrize("name", SMALL_MODELS)
 def test_a_forecast_does_not_change_with_what_came_later(
     grid: PriceGrid, weather: dict[int, np.ndarray], name: str

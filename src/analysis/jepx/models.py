@@ -25,7 +25,6 @@ from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import lasso_path
 from sklearn.neural_network import MLPRegressor
 
-from analysis.jepx.forecast import HORIZONS, PRICE_FLOOR, SLOTS
 from analysis.jepx.model_days import (
     CALENDAR,
     PRICE,
@@ -136,15 +135,15 @@ class LightGbm(_Grid):
         return _lightgbm().Dataset(
             self._inputs(rows),
             label=change.ravel(),
-            weight=np.repeat(rows.level, SLOTS),
+            weight=np.repeat(rows.level, rows.base.shape[1]),
             reference=reference,
             free_raw_data=False,
         )
 
     def _forecast(self, booster: Any, rows: Rows, trees: int) -> np.ndarray:
         change = booster.predict(self._inputs(rows), num_iteration=trees)
-        yen = rows.base + rows.level[:, None] * change.reshape(-1, SLOTS)
-        return np.maximum(yen, PRICE_FLOOR)
+        yen = rows.base + rows.level[:, None] * change.reshape(rows.base.shape)
+        return np.maximum(yen, rows.floor)
 
     def fit(self, train: Rows, setting: Setting) -> Predictor:
         trees = setting.get("trees", self.max_trees)
@@ -203,7 +202,7 @@ class Lasso(_Grid):
         scale = day_inputs(train)
         inputs, change = scale(train), train.change
         fitted = {}
-        for horizon in HORIZONS:
+        for horizon in np.unique(train.horizon):
             here = train.horizon == horizon
             fitted[horizon] = _lasso_coefficients(
                 inputs[here], change[here], _weights(train.where(here)), penalties
@@ -212,7 +211,7 @@ class Lasso(_Grid):
         def predictor(index: int) -> Predictor:
             def predict(rows: Rows) -> np.ndarray:
                 inputs = scale(rows)
-                result = np.empty(rows.base.shape)
+                result = np.full(rows.base.shape, np.nan)
                 for horizon, (coefficients, intercepts) in fitted.items():
                     here = rows.horizon == horizon
                     result[here] = (
@@ -310,12 +309,12 @@ class ExtraTrees(_Grid):
         model.fit(
             train.slots.reshape(-1, width),
             train.change.ravel(),
-            sample_weight=np.repeat(_weights(train), SLOTS),
+            sample_weight=np.repeat(_weights(train), train.base.shape[1]),
         )
 
         def predict(rows: Rows) -> np.ndarray:
             change = model.predict(rows.slots.reshape(-1, width))
-            return rows.to_yen(_held(change.reshape(-1, SLOTS), train))
+            return rows.to_yen(_held(change.reshape(rows.base.shape), train))
 
         return predict
 

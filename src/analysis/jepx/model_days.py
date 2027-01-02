@@ -39,7 +39,11 @@ MIN_SCALED_ROWS = 30
 
 @dataclass(frozen=True)
 class Rows:
-    """One row per (origin, days ahead); prices are in yen per kWh."""
+    """One row per (origin, days ahead); prices are in yen per kWh.
+
+    The models take the slots of a day, the days ahead and the lowest price from
+    here, so that stage 9 can give them hourly prices of other markets.
+    """
 
     origin: np.ndarray
     target: np.ndarray
@@ -49,6 +53,7 @@ class Rows:
     actual: np.ndarray  # (rows, 48)
     slots: np.ndarray  # (rows, 48, inputs)
     days: Mapping[str, np.ndarray]  # per group, (rows, inputs)
+    floor: float = PRICE_FLOOR
 
     @property
     def change(self) -> np.ndarray:
@@ -56,9 +61,7 @@ class Rows:
         return np.arcsinh((self.actual - self.base) / self.level[:, None])
 
     def to_yen(self, change: np.ndarray) -> np.ndarray:
-        return np.maximum(
-            self.base + self.level[:, None] * np.sinh(change), PRICE_FLOOR
-        )
+        return np.maximum(self.base + self.level[:, None] * np.sinh(change), self.floor)
 
     def where(self, keep: np.ndarray) -> Rows:
         return Rows(
@@ -70,10 +73,11 @@ class Rows:
             actual=self.actual[keep],
             slots=self.slots[keep],
             days={name: values[keep] for name, values in self.days.items()},
+            floor=self.floor,
         )
 
 
-def _price_columns(
+def price_columns(
     prices: np.ndarray, base: np.ndarray, level: np.ndarray, rows: Rows
 ) -> np.ndarray:
     """The curves of the origin, the two days before it and a week before the target.
@@ -144,7 +148,7 @@ def build_rows(grid: PriceGrid, weather: Weather, first_origin: int) -> Rows:
     return replace(
         rows,
         days={
-            PRICE: _price_columns(grid.prices, base, rows.level, rows),
+            PRICE: price_columns(grid.prices, base, rows.level, rows),
             CALENDAR: _calendar_columns(calendar),
             WEATHER: _weather_columns(weather, rows),
         },
