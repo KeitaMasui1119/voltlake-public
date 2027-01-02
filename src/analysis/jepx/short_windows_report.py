@@ -30,7 +30,7 @@ from analysis.jepx.models_report import (
 )
 from analysis.jepx.plots import style
 from analysis.jepx.plots_models import plot_short_windows
-from analysis.jepx.short_windows import ADDED, WINDOWS
+from analysis.jepx.short_windows import ADDED, ONCE_A_YEAR, SAVED, WINDOWS
 
 FIVE, SHORT, DAILY, WINDOW_MEAN = FITTED, "fitted_short", "fitted_daily", "window_mean"
 # What each mix averages with weights learned on the year before.
@@ -38,7 +38,7 @@ MIXES: Mapping[str, tuple[str, ...]] = {
     SHORT: (*MEMBERS, *ADDED),
     DAILY: (*MEMBERS, "lasso_all"),
 }
-METHODS = (CANDIDATE, "lasso", *WINDOWS, WINDOW_MEAN, FIVE, DAILY, SHORT)
+METHODS = (CANDIDATE, "lasso", *ONCE_A_YEAR, *WINDOWS, WINDOW_MEAN, FIVE, DAILY, SHORT)
 # Each new forecast, and the one it has to be closer than.
 GAINS = (
     (FIVE, SHORT),
@@ -46,6 +46,8 @@ GAINS = (
     (DAILY, SHORT),
     (FIVE, WINDOW_MEAN),
     ("lasso", "lasso_all"),
+    ("lasso", "lasso_3y_once"),
+    ("lasso_3y_once", "lasso_3y"),
 )
 # The day-ahead errors of the fitted average of five that stage 8 reported.
 SEEN_ERRORS: Mapping[int, float] = {2025: 1.227, 2026: 2.670}
@@ -84,7 +86,7 @@ class Verdict:
 def _read_windows(
     folder: Path, until: date
 ) -> tuple[dict[str, pl.DataFrame], dict[str, str]]:
-    paths = {name: _path(folder, name, until) for name in WINDOWS}
+    paths = {name: _path(folder, name, until) for name in SAVED}
     missing = [name for name, path in paths.items() if not path.exists()]
     if missing:
         raise FileNotFoundError(
@@ -249,7 +251,9 @@ def run_compare_windows(
             _format("gain, with a 95% interval", _gain_table(frame)),
             _format(
                 "weights learned on the year before",
-                compared.weights.pivot(on=["mix", "fy"], index="model"),
+                compared.weights.select(
+                    "model", "weight", mix=pl.format("{} FY{}", "mix", "fy")
+                ).pivot(on="mix", index="model", values="weight"),
             ),
             f"## penalties chosen on the year before\n{compared.settings}",
         ]

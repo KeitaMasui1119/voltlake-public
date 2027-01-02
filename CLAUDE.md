@@ -33,6 +33,7 @@ PYTHONPATH=src uv run python -m analysis.jepx backtest-areas --until 2026-12-05 
 PYTHONPATH=src uv run python -m analysis.jepx battery --until 2026-12-05   # stage 7: what the stage 6 forecasts would earn with a battery; after `export` and `backtest-areas`
 OMP_NUM_THREADS=2 PYTHONPATH=src uv run --group models python -m analysis.jepx backtest-models --until 2026-12-05 && PYTHONPATH=src uv run python -m analysis.jepx compare-models --until 2026-12-05   # stage 8: compare models and average them; about 3 hours, `--models lasso ...` runs some of them; LightGBM needs libgomp1 from apt
 PYTHONPATH=src uv run python -m analysis.epf download && OMP_NUM_THREADS=2 PYTHONPATH=src uv run --group models python -m analysis.epf backtest && PYTHONPATH=src uv run python -m analysis.epf report   # stage 9: stage 8's models on five open European and US markets (docs/analysis/epf/); `--markets NP ...` runs some of them
+OMP_NUM_THREADS=1 PYTHONPATH=src uv run python -m analysis.jepx backtest-windows --until 2026-12-05 && PYTHONPATH=src uv run python -m analysis.jepx compare-windows --until 2026-12-05   # stage 10: LASSO relearned daily on short windows, added to stage 8's average; after `backtest-models`; refuses days from 2026-12-06
 ```
 
 ## Git Workflow

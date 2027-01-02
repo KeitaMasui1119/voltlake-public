@@ -43,6 +43,7 @@ LABELS = {
 WINDOW_LABELS = {
     **LABELS,
     "lasso": "LASSO（年に1回学習）",
+    "lasso_3y_once": "LASSO（年1回、罰則変更）",
     "lasso_56": "LASSO（毎日、直近56日）",
     "lasso_84": "LASSO（毎日、直近84日）",
     "lasso_3y": "LASSO（毎日、直近3年）",

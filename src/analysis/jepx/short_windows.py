@@ -31,6 +31,10 @@ WINDOWS: Mapping[str, int | None] = {
     "lasso_all": None,
 }
 ADDED = ("lasso_56", "lasso_84")
+# Learned once a year, like stage 8's LASSO, but with the penalty chosen on the day
+# ahead alone. Added after the results were seen: it tells the two changes apart.
+ONCE_A_YEAR: Mapping[str, int | None] = {"lasso_3y_once": THREE_YEARS}
+SAVED: Mapping[str, int | None] = {**WINDOWS, **ONCE_A_YEAR}
 # Strongest first, as the path of coefficients is walked. Stage 8's eight, and one
 # more above them: few days to learn from ask for a stronger one.
 PENALTIES = (0.058, *sorted(Lasso().penalties, reverse=True))
@@ -61,6 +65,15 @@ def daily_forecasts(
     return np.stack(by_day, axis=1)
 
 
+def yearly_forecasts(
+    rows: Rows, window: int | None, targets: np.ndarray, penalties: Sequence[float]
+) -> np.ndarray:
+    """The same shape, from one model learned before the first of ``targets``."""
+    asked = rows.where(np.isin(rows.target, targets))
+    predictors = Lasso().paths(known_days(rows, targets[0], window), penalties)
+    return np.stack([predict(asked) for predict in predictors])
+
+
 def best_penalties(
     forecasts: np.ndarray, actual: np.ndarray, years: np.ndarray
 ) -> dict[int, int]:
@@ -82,7 +95,7 @@ def run_window(
 ) -> tuple[pl.DataFrame, Details]:
     """A window's forecasts from the year before ``first_year``, which the weights
     learn from, and per fiscal year the penalty chosen and why."""
-    window = WINDOWS[name]
+    window = SAVED[name]
     grid = price_grid(system_prices(prices))
     index = grid.days.index
     rows = day_ahead(build_rows(grid, lead_grids(leads, grid.days), index(train_start)))
@@ -90,7 +103,16 @@ def run_window(
     targets = np.arange(spans[0][1], spans[-1][2] + 1)
     years = np.concatenate([np.full(end - start + 1, y) for y, start, end in spans])
 
-    forecasts = daily_forecasts(rows, window, targets, penalties)
+    if name in ONCE_A_YEAR:
+        forecasts = np.concatenate(
+            [
+                yearly_forecasts(rows, window, targets[years == year], penalties)
+                for year in np.unique(years)
+            ],
+            axis=1,
+        )
+    else:
+        forecasts = daily_forecasts(rows, window, targets, penalties)
     actual = grid.prices[targets]
     errors = np.abs(forecasts - actual).mean(axis=2)
     frames, details = [], {}

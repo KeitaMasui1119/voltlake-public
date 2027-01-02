@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -26,12 +26,14 @@ from analysis.jepx.models_backtest import (
 )
 from analysis.jepx.short_windows import PENALTIES as PENALTIES_USED
 from analysis.jepx.short_windows import (
+    SAVED,
     WINDOWS,
     best_penalties,
     daily_forecasts,
     day_ahead,
     known_days,
     run_window,
+    yearly_forecasts,
 )
 from analysis.jepx.short_windows_report import (
     FIVE,
@@ -151,6 +153,41 @@ def test_a_price_of_the_day_or_later_changes_no_forecast() -> None:
     assert not np.allclose(usual, earlier)
 
 
+def test_learned_once_every_day_uses_the_prices_before_the_first() -> None:
+    first = _grid().days.index(ASKED)
+    days = np.arange(first, first + 3)
+
+    once = yearly_forecasts(_rows(_grid()), 84, days, PENALTIES)
+    changed = yearly_forecasts(_rows(_grid(ASKED)), 84, days[:1], PENALTIES)
+    daily = daily_forecasts(_rows(_grid()), 84, days, PENALTIES)
+
+    assert once.shape == (len(PENALTIES), 3, 48)
+    np.testing.assert_allclose(once[:, 0], daily[:, 0], atol=1e-9)
+    np.testing.assert_allclose(once[:, 0], changed[:, 0], atol=1e-9)
+    assert not np.allclose(once[:, 2], daily[:, 2])
+
+
+def test_the_run_learned_once_learns_at_the_start_of_every_year(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    firsts: list[int] = []
+
+    def fake(
+        rows: Rows, window: int, targets: np.ndarray, penalties: Sequence[float]
+    ) -> np.ndarray:
+        assert window == models.THREE_YEARS
+        firsts.append(int(targets[0]))
+        return np.zeros((len(penalties), len(targets), 48))
+
+    monkeypatch.setattr(short_windows, "yearly_forecasts", fake)
+    frame, details = _run(monkeypatch, later=0.0, name="lasso_3y_once")
+
+    days = [date(2022, 1, 1) + timedelta(days=first) for first in firsts]
+    assert days == [date(year, 4, 1) for year in (2023, 2024, 2025)]
+    assert frame["fy"].unique().sort().to_list() == [2024, 2025]
+    assert set(details) == {"2024", "2025"}
+
+
 def test_a_years_penalty_is_the_best_of_the_year_before() -> None:
     years = np.repeat([2023, 2024, 2025], 2)
     actual = np.zeros((6, 48))
@@ -176,7 +213,9 @@ def _fake_daily(later: float) -> object:
     return daily
 
 
-def _run(monkeypatch: pytest.MonkeyPatch, later: float) -> tuple[pl.DataFrame, Mapping]:
+def _run(
+    monkeypatch: pytest.MonkeyPatch, later: float, name: str = "lasso_56"
+) -> tuple[pl.DataFrame, Mapping]:
     monkeypatch.setattr(short_windows, "daily_forecasts", _fake_daily(later))
     first, last = date(2022, 1, 1), date(2025, 7, 31)
     monkeypatch.setattr(
@@ -187,7 +226,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, later: float) -> tuple[pl.DataFrame, M
         },
     )
     return run_window(
-        "lasso_56",
+        name,
         prices(first, last),
         pl.DataFrame(),
         first_year=2025,
@@ -234,7 +273,7 @@ def _save(folder: Path, sizes: Mapping[str, float]) -> None:
         }
     )
     judged = rows.filter(pl.col("fy") >= 2024)
-    for name in (*RUNS, *WINDOWS):
+    for name in (*RUNS, *SAVED):
         size = sizes.get(name, 4.0)
         if name == BASELINE:
             columns = ("naive", "avg4w", "avg7d", "persistence", "current")
@@ -244,7 +283,7 @@ def _save(folder: Path, sizes: Mapping[str, float]) -> None:
             )
         else:
             kept = judged if name == PROPHET else rows
-            kept = kept.filter(pl.col("h") == 1) if name in WINDOWS else kept
+            kept = kept.filter(pl.col("h") == 1) if name in SAVED else kept
             frame = kept.with_columns((pl.col("actual") + size).alias("forecast"))
         write_run(frame, {}, folder, name, UNTIL)
 
@@ -348,8 +387,9 @@ def test_the_report_has_the_verdict_the_tables_and_the_chart(
     report = run_compare_windows(tmp_path, UNTIL, out, seen=SEEN, period=PERIOD)
 
     assert "yes, clearly better" in report
-    for name in (*WINDOWS, SHORT, FIVE, "window_mean", "fitted_daily"):
+    for name in (*SAVED, SHORT, FIVE, "window_mean", "fitted_daily"):
         assert name in report
+    assert "fitted_short FY2025" in report
     assert [path.name for path in out.iterdir()] == ["23_short_windows.png"]
 
 

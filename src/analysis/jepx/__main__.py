@@ -38,7 +38,7 @@ from analysis.jepx.models_judgement import PLAN, run_judge_models
 from analysis.jepx.models_report import run_compare_models
 from analysis.jepx.outages_report import run_outages
 from analysis.jepx.report import run_report
-from analysis.jepx.short_windows import WINDOWS, run_window
+from analysis.jepx.short_windows import SAVED, run_window
 from analysis.jepx.short_windows_report import run_compare_windows
 from analysis.jepx.weather import (
     export_weather,
@@ -175,7 +175,7 @@ def _parser() -> argparse.ArgumentParser:
     windows.add_argument("--leads", type=Path, default=DEFAULT_LEADS)
     windows.add_argument("--forecasts", type=Path, default=DEFAULT_MODEL_FORECASTS)
     windows.add_argument(
-        "--windows", nargs="+", choices=tuple(WINDOWS), default=tuple(WINDOWS)
+        "--windows", nargs="+", choices=tuple(SAVED), default=tuple(SAVED)
     )
     added = commands.add_parser(
         "compare-windows",
