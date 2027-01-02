@@ -199,7 +199,7 @@ all (see below).
 | 発電情報公開システム (HJKS), https://hjks.jepx.or.jp/ | outages, unit list | run by JEPX; its 免責事項・著作権 link leads to JEPX's own site (checked 2026-12-30), so the terms above are taken to apply: state the source |
 | Japan Meteorological Agency (JMA), https://www.jma.go.jp/ | weather forecasts | secondary use, commercial included, is not restricted in principle; state 「出典：気象庁ホームページ」 with the page's URL, and say so if the content was edited. Changing a forecast and passing it on is forecasting, which needs a licence (気象業務法 第17条) ([気象庁ホームページについて](https://www.jma.go.jp/jma/kishou/info/coment.html)) |
 | Transmission operators: Hokkaido, Tohoku, Tokyo, Chubu, Hokuriku, Kansai, Chugoku, Shikoku, Okinawa | でんき予報, 需給実績, エリア需給実績 | **private use only**: every operator's terms that could be read (all but Tokyo and Tohoku, checked 2026-12-17) forbid reproducing, redistributing or deriving from their content beyond private use without permission |
-| Open-Meteo.com | weather, JEPX analysis only | CC BY 4.0 |
+| Open-Meteo.com | weather, for the JEPX analysis and its price forecast | CC BY 4.0 |
 
 None of the terms that could be read forbids downloading by a program, and no
 `robots.txt` that could be read blocks the files the pipeline fetches. Because the transmission operators allow

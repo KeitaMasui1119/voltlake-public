@@ -44,7 +44,7 @@ Environment の secret を使うジョブは、`environment:` を書かないと
 
 | | `production` | `production-admin` |
 |---|---|---|
-| 使うワークフロー | `jma-forecast` `jma-xml` `jma-pipeline` `jepx-pipeline` `occto-pipeline` `power-usage-pipeline` `supply-demand-pipeline` `hjks-pipeline`、`iceberg-maintenance`(定期と、`apply` なしの手動) | `prd-admin` `basin-migrate` `deploy-worker`、`iceberg-maintenance`(`apply` 付きの手動) |
+| 使うワークフロー | `jma-forecast` `jma-xml` `jma-pipeline` `jepx-pipeline` `occto-pipeline` `power-usage-pipeline` `supply-demand-pipeline` `hjks-pipeline` `jepx-forecast`、`iceberg-maintenance`(定期と、`apply` なしの手動) | `prd-admin` `basin-migrate` `deploy-worker`、`iceberg-maintenance`(`apply` 付きの手動) |
 | Deployment branches | `main` だけ | `main` だけ |
 | Required reviewers | なし | Keita(*Prevent self-review* は付けない。自分で承認するため) |
 | secret | `R2_PRD_*`、`BASIN_*` | `R2_PRD_*`、`BASIN_*`、`CLOUDFLARE_*` |

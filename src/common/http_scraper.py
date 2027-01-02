@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Self
 
 import requests
 
@@ -171,7 +171,7 @@ class BaseHttpScraper(ABC):
         """Close the underlying HTTP session."""
         self.session.close()
 
-    def __enter__(self) -> BaseHttpScraper:
+    def __enter__(self) -> Self:
         """Enable context manager usage."""
         return self
 

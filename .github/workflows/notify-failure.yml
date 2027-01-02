@@ -30,6 +30,7 @@ on:
       - HJKS pipeline
       - Iceberg maintenance
       - Integration
+      - JEPX forecast
       - JEPX pipeline
       - JMA forecast
       - JMA pipeline
