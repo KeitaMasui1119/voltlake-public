@@ -72,13 +72,13 @@ PYTHONPATH=src uv run python -m analysis.jepx judge-windows
 
 ## 受け入れ条件
 
-- [ ] `uv run nox` が通る
-- [ ] 2 つの条件の組み合わせごとに、決めたとおりの結論になる(テスト)
-- [ ] 3 つの再現の 1 つでも違えば、2026-12-06 以降を何も計算せずに止まる(テスト)
-- [ ] 2027-04-01 より前は、`judge-windows` も、2026-12-06 以降の `backtest-windows` も断る(テスト)
-- [ ] 価格の無い日は、3 つから同じ日を外す(テスト)
-- [ ] `models_judgement.py` とそのテストに差分が無い
-- [ ] 2026-12-06 以降の誤差を計算していない
+- [x] `uv run nox` が通る
+- [x] 2 つの条件の組み合わせごとに、決めたとおりの結論になる(テスト)
+- [x] 3 つの再現の 1 つでも違えば、2026-12-06 以降を何も計算せずに止まる(テスト)
+- [x] 2027-04-01 より前は、`judge-windows` も、2026-12-06 以降の `backtest-windows` も断る(テスト)
+- [x] 価格の無い日は、3 つから同じ日を外す(テスト)
+- [x] `models_judgement.py` とそのテストに差分が無い
+- [x] 2026-12-06 以降の誤差を計算していない
 
 ## 実装メモ
 
@@ -97,7 +97,7 @@ PYTHONPATH=src uv run python -m analysis.jepx judge-windows
 
 | # | 重要度 | 箇所 | 指摘（要約） | 対応 |
 |---|---|---|---|---|
-| 1 | blocking | src/analysis/jepx/short_windows_judgement.py:83 | 空の予測を断るのは `lasso_3y` だけ。補足の `lasso_3y_once` が空でも、止まらずに結論を出す | 表に出す 5 つすべてについて、再現を確かめる前に、価格のある日の予測が空でないかを見るようにした。テストを足した |
+| 1 | blocking | src/analysis/jepx/short_windows_judgement.py:83 | 空の予測を断るのは `lasso_3y` だけ。補足の `lasso_3y_once` が空でも、止まらずに結論を出す | 済（第2回で確認）。表に出す 5 つすべてについて、再現を確かめる前に、価格のある日の予測が空でないかを見るようにした。テストを足した |
 
 > The design requires stopping when a saved forecast is empty; for example, if `lasso_3y_once` has a null forecast on a reserved day, the command still
 > prints a verdict instead of stopping.
@@ -105,3 +105,8 @@ PYTHONPATH=src uv run python -m analysis.jepx judge-windows
 未検証: 2027-04-01 以降の判定そのもの(まだできない)。2 つの条件の組み合わせ、再現を先に確かめる順番、日付の断り方、段階8 の結論を変えないことは、
 設計どおりと確認された。
 Claude の見解: 調べると、評価済みの期間に空の予測があった場合も見逃していた(平均は空を飛ばすので、再現の確認を通りうる)。同じ直しで止まる。
+
+### 第2回 (2027-01-03) — Codex: approved / Status: approved
+ゲート: `nox` の 6 セッション全成功 (2450 passed、網羅率 93.04%)
+
+第1回の直しだけのレビュー(1f25a9f..8a2fe5c)。新しい指摘なし。
