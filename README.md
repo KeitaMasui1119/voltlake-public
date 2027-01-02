@@ -84,6 +84,7 @@ prefixes, table names and workflows per dataset are in
 | `area_market_daily` | price, demand, renewable output and capacity out of service, per area and day |
 | `jepx_spot_price_area_spread` | one 30-minute slot of one area: its price, the system price and whether the market split |
 | `jepx_spot_price_daily`, `_monthly`, `_period_profile`, `_events` | JEPX prices by day, by month, by time of day, and each run of very high or floor prices |
+| `jepx_price_forecast` | a forecast of the system price 1 to 7 days ahead, as it was made; run by hand so far |
 | `area_supply_demand_daily` | demand and supply by source, eight areas |
 | `occto_area_demand_daily` | demand, all ten areas |
 | `occto_unit_generation_daily`, `occto_generation_by_fuel_daily` | output per generating unit, and per area and fuel |

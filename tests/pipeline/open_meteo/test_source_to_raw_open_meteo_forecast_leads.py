@@ -13,9 +13,10 @@ from _open_meteo_service import HistoryService
 from analysis.jepx.weather_leads import lead_params
 from common import http_scraper
 from common.http_scraper import UnexpectedHtmlResponseError
+from pipeline.open_meteo.open_meteo_common import OpenMeteoScraper
 from pipeline.open_meteo.source_to_raw_open_meteo_forecast_leads import (
-    OpenMeteoLeadsScraper,
     months_to_fetch,
+    request_for,
 )
 
 SPAN = (date(2026, 12, 1), date(2026, 12, 2))
@@ -38,14 +39,14 @@ class _Answers:
         return response
 
 
-def _scraper(session: Any) -> OpenMeteoLeadsScraper:
-    return OpenMeteoLeadsScraper(session=session)
+def _scrape(session: Any) -> bytes:
+    return OpenMeteoScraper(session=session).scrape(request_for("tokyo", SPAN), SPAN)
 
 
 def test_the_request_is_the_one_the_model_was_evaluated_on() -> None:
     service = HistoryService(_now)
 
-    body = _scraper(service).scrape("tokyo", SPAN)
+    body = _scrape(service)
 
     assert service.asked == [lead_params("tokyo", SPAN)]
     assert len(json.loads(body)["hourly"]["time"]) == 48
@@ -53,11 +54,11 @@ def test_the_request_is_the_one_the_model_was_evaluated_on() -> None:
 
 def test_an_html_page_is_refused() -> None:
     with pytest.raises(UnexpectedHtmlResponseError):
-        _scraper(_Answers(b"<!DOCTYPE html><html></html>")).scrape("tokyo", SPAN)
+        _scrape(_Answers(b"<!DOCTYPE html><html></html>"))
 
 
 def _spoiled(change: Any) -> bytes:
-    answer = json.loads(_scraper(HistoryService(_now)).scrape("tokyo", SPAN))
+    answer = json.loads(_scrape(HistoryService(_now)))
     change(answer["hourly"])
     return json.dumps(answer).encode()
 
@@ -73,8 +74,8 @@ def _spoiled(change: Any) -> bytes:
     ids=["a series missing", "a series short", "an hour short", "other hours"],
 )
 def test_an_answer_that_is_not_what_was_asked_is_refused(change: Any) -> None:
-    with pytest.raises(ValueError, match="tokyo"):
-        _scraper(_Answers(_spoiled(change))).scrape("tokyo", SPAN)
+    with pytest.raises(ValueError, match="Open-Meteo answered"):
+        _scrape(_Answers(_spoiled(change)))
 
 
 def test_a_refusal_is_waited_out_twice_and_then_raised(
@@ -84,7 +85,7 @@ def test_a_refusal_is_waited_out_twice_and_then_raised(
     monkeypatch.setattr(http_scraper.time, "sleep", waits.append)
 
     with pytest.raises(requests.HTTPError):
-        _scraper(HistoryService(_now, refuse_after=0)).scrape("tokyo", SPAN)
+        _scrape(HistoryService(_now, refuse_after=0))
 
     # The limit is per minute, so the first wait already outlasts it.
     assert len(waits) == 2

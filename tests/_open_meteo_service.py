@@ -1,8 +1,9 @@
-"""A stand-in for Open-Meteo's history of forecasts, used in place of a session.
+"""A stand-in for Open-Meteo, used in place of a session.
 
 An hour's value names its lead, variable and hour. Until the forecast for an hour
 is settled the real service answers with the newest forecast instead; this one
-answers ``UNSETTLED``, so a test sees at once when such a value was kept.
+answers ``UNSETTLED``, so a test sees at once when such a value was kept. The
+ordinary forecast counts as made zero days before.
 """
 
 from __future__ import annotations
@@ -57,9 +58,11 @@ class HistoryService:
             "time": [hour.strftime("%Y-%m-%dT%H:%M") for hour in hours]
         }
         for asked in params["hourly"].split(","):
-            variable, lead = asked.split("_previous_day")
+            variable, _, lead = asked.partition("_previous_day")
             answer[asked] = [
                 self._answer(int(lead), variable, hour.replace(tzinfo=JST))
+                if lead
+                else value_of(0, variable, hour)
                 for hour in hours
             ]
         return answer
