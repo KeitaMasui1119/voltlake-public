@@ -8,7 +8,7 @@ days; it does not change the one planned for April 2027.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -83,10 +83,11 @@ class Verdict:
         return "yes, clearly better" if self.clear else "yes, but within chance"
 
 
-def _read_windows(
-    folder: Path, until: date
+def read_windows(
+    folder: Path, until: date, names: Iterable[str] = SAVED
 ) -> tuple[dict[str, pl.DataFrame], dict[str, str]]:
-    paths = {name: _path(folder, name, until) for name in SAVED}
+    """The saved runs, and for each a line with the penalty of every year."""
+    paths = {name: _path(folder, name, until) for name in names}
     missing = [name for name, path in paths.items() if not path.exists()]
     if missing:
         raise FileNotFoundError(
@@ -149,7 +150,7 @@ def compare_windows(
     folder: Path, until: date, runs: Mapping[str, pl.DataFrame], seen: pl.DataFrame
 ) -> Comparison:
     """Add the windows, and the mixes that hold them, to what stage 8 compared."""
-    windows, settings = _read_windows(folder, until)
+    windows, settings = read_windows(folder, until)
     wide = _side_by_side({**{name: runs[name] for name in MEMBERS}, **windows})
     years = sorted(seen["fy"].unique())
     judged = wide.filter(pl.col("fy").is_in(years))
