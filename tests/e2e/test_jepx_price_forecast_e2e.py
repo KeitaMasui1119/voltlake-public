@@ -179,6 +179,26 @@ def test_one_forecast_is_kept_and_a_second_run_changes_nothing(
     assert rows["execution_id"][0] in log["run_id"].to_list()
 
 
+def test_a_forecast_kept_by_another_run_meanwhile_is_left_alone(
+    ready: Catalog,
+    bucket_name: str,
+    catalog_name: str,
+    world: _World,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _run(bucket_name, catalog_name)
+    kept = _read(ready, gold.TABLE_IDENTIFIER)
+    # As if the other run had written after this one looked.
+    monkeypatch.setattr(pipeline, "is_kept", lambda *_: False)
+    world.now += timedelta(hours=1)
+
+    second = _run(bucket_name, catalog_name)
+
+    assert second[-1].status == STATUS_SKIPPED
+    assert second[-1].actual_row_count == 0
+    assert _read(ready, gold.TABLE_IDENTIFIER).equals(kept)
+
+
 def test_a_run_after_ten_in_the_morning_writes_nothing(
     ready: Catalog, bucket_name: str, catalog_name: str, world: _World
 ) -> None:

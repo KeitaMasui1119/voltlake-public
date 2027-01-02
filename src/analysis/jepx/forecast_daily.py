@@ -37,8 +37,8 @@ from analysis.jepx.forecast_weather import (
 from analysis.jepx.periods import SLOTS
 from analysis.jepx.weather_leads import FIRST_DAY, LEAD_VARIABLES, LEADS, lead_grids
 
-# The history of forecasts has the days since FIRST_DAY, but for a day or two at
-# the end and the odd gap. Much less than that and the download is not done.
+# Nothing was missing from the history when the model was evaluated, and the last
+# day or two are not settled yet. Much less than that: the download is not done.
 MIN_HISTORY_SHARE = 0.99
 
 
