@@ -17,6 +17,12 @@ name: JEPX forecast
 
 on:
   workflow_dispatch:
+    inputs:
+      weather_only:
+        description: "Load the weather history only; make no price forecast"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -117,9 +123,9 @@ jobs:
           BASIN_URI: ${{ secrets.BASIN_URI }}
           BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
           BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
-        run: |
-          uv run --locked python src/main.py \
-            run-jepx-price-forecast-orchestrator --catalog "$VOLTLAKE_CATALOG"
+          # A kept forecast is never replaced, so the weather can be loaded alone.
+          COMMAND: ${{ inputs.weather_only && 'ingest-open-meteo-forecast-leads-raw-to-bronze' || 'run-jepx-price-forecast-orchestrator' }}
+        run: uv run --locked python src/main.py "$COMMAND" --catalog "$VOLTLAKE_CATALOG"
       - name: Check the R2 token's expiry
         # Last, after the pipeline: from two weeks before
         # the R2_PRD_* token expires this fails the run, and GitHub's failure

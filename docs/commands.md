@@ -612,6 +612,7 @@ day, because the next day's prices come out around noon. Do not compare these ro
 with actual prices before the check of 2027-04-01 is done (the design, 決めたこと 5).
 
 Started by hand with `.github/workflows/jepx-forecast.yml`; it has no schedule.
+Its input `weather_only` loads the history and makes no forecast.
 
 ### 15) Check silver data (the five basic checks)
 
