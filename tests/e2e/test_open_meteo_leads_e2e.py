@@ -22,6 +22,7 @@ from common.raw_ingestion_log import list_unprocessed_raw_objects
 from common.storage_client import ObjectStorageClient
 from common.timezones import JST
 from pipeline.open_meteo import source_to_raw_open_meteo_forecast_leads as to_raw
+from pipeline.open_meteo.open_meteo_common import OBJECT_PREFIX
 from pipeline.open_meteo.raw_to_bronze_open_meteo_forecast_leads import (
     TABLE_IDENTIFIER,
     run_raw_to_bronze_open_meteo_forecast_leads,
@@ -148,6 +149,34 @@ def test_a_download_that_was_refused_goes_on_where_it_stopped(
     rows = _rows(provisioned_catalog)
     assert rows.height == len(POINTS) * sum(
         _expected_hours(lead, EVENING) for lead in LEADS
+    )
+
+
+def test_an_answer_that_was_saved_but_not_logged_is_fetched_again(
+    provisioned_catalog: Catalog,
+    bucket_name: str,
+    catalog_name: str,
+    clock: _Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*_: object, **__: object) -> None:
+        raise OSError("the log could not be written")
+
+    with monkeypatch.context() as patched, pytest.raises(OSError, match="log"):
+        patched.setattr(to_raw, "append_ingestion_log_entry", fail)
+        _fetch(bucket_name, clock)
+    saved = ObjectStorageClient().list_keys(bucket_name, OBJECT_PREFIX)
+    assert len(saved) == 1
+    # Bronze cannot see it, so the month does not count as fetched.
+    assert _load(bucket_name, catalog_name) == 0
+
+    clock.now += timedelta(minutes=1)
+    assert _fetch(bucket_name, clock) == 2 * len(POINTS)
+    _load(bucket_name, catalog_name)
+
+    rows = _rows(provisioned_catalog)
+    assert rows.height == len(POINTS) * sum(
+        _expected_hours(lead, clock.now) for lead in LEADS
     )
 
 
