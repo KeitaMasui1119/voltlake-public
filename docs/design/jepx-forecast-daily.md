@@ -162,3 +162,16 @@ Status: approved(2026-12-30 に Keita が方針を承認。2027-01-03 に段階 
 | 1 | advisory | source_to_raw_open_meteo_forecast_leads.py:81 | raw に置けたあと、取得の記録に失敗したとき、次の実行がその月を取り直すことを確かめるテストが無い | 済（`test_an_answer_that_was_saved_but_not_logged_is_fetched_again` を追加） |
 
 未検証: 24 時間で値が確定すること（半日以上あとの取り直し。初回の本番の取り込みの前に行う）
+
+### 第2回 (2027-01-03、段階 1 の後半: 予測) — Codex: changes-requested / Status: changes-requested
+ゲート: nox の全セッション成功 (2508 passed、網羅率 93.20%)
+
+| # | 重要度 | 箇所 | 指摘（要約） | 対応 |
+|---|---|---|---|---|
+| 1 | blocking | src/analysis/jepx/forecast_daily.py:116 | 1 日に 48 行あっても、同じコマが重複して別のコマが欠けていると `price_grid()` を通り、ずれたコマのまま予測を作って書く | 済（`price_grid()` が、毎日 1〜48 のコマが 1 つずつあることを確かめる。テストを先に足して、通ってしまうことを確認してから直した） |
+
+> If a day has 48 rows but one duplicated time code and another missing, the grid can reshape them into incorrect slots; the model may then produce a complete forecast that is written to gold.
+
+受け入れ条件 1 は一部だけ確認済みという判定。起点日は渡した価格の最後の日なので、それより後の価格は計算に渡らない。そのことのテスト（`test_the_last_day_with_a_price_is_the_origin`）を足した。
+
+未検証: 24 時間で値が確定すること、本番の 2 回の実行（どちらもマージのあと）

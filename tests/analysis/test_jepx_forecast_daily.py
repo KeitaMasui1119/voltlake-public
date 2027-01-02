@@ -116,6 +116,17 @@ def test_it_is_the_forecast_the_evaluation_makes(
         np.testing.assert_allclose(both[f"{name}_price"], both[name])
 
 
+def test_the_last_day_with_a_price_is_the_origin(
+    system: pl.DataFrame, leads: pl.DataFrame
+) -> None:
+    """So no price of a day it forecasts can be among its inputs."""
+    daily = _forecast(system, leads, _issued(leads))
+
+    assert daily["origin_date"].unique().to_list() == [ORIGIN]
+    ahead = [ORIGIN + timedelta(days=h) for h in range(1, 8)]
+    assert sorted(daily["target_date"].unique()) == ahead
+
+
 def test_the_history_after_the_origin_changes_nothing(
     system: pl.DataFrame, leads: pl.DataFrame
 ) -> None:

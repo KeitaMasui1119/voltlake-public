@@ -62,8 +62,9 @@ class Samples:
 def price_grid(system: pl.DataFrame) -> PriceGrid:
     ordered = system.sort("delivery_date", "time_code")
     days = ordered["delivery_date"].unique(maintain_order=True).to_list()
-    if ordered.height != len(days) * SLOTS:
-        raise ValueError(f"every delivery day needs {SLOTS} slots")
+    slots = np.tile(np.arange(1, SLOTS + 1), len(days))
+    if not np.array_equal(ordered["time_code"].to_numpy(), slots):
+        raise ValueError(f"every delivery day needs each of its {SLOTS} slots once")
     if (days[-1] - days[0]).days + 1 != len(days):
         raise ValueError("delivery days must be consecutive")
     values = ordered["system_price"].to_numpy().reshape(len(days), SLOTS)

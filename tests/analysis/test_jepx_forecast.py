@@ -43,6 +43,18 @@ def test_grid_rejects_a_short_day() -> None:
         price_grid(system.head(system.height - 1))
 
 
+def test_grid_rejects_a_slot_that_stands_in_for_another() -> None:
+    """The day still has 48 rows, so counting them is not enough."""
+    system = system_prices(prices(FIRST_DAY, date(2022, 1, 3)))
+    tenth = (pl.col("delivery_date") == date(2022, 1, 2)) & (pl.col("time_code") == 10)
+    doubled = system.with_columns(
+        pl.when(tenth).then(9).otherwise(pl.col("time_code")).alias("time_code")
+    )
+
+    with pytest.raises(ValueError, match="48"):
+        price_grid(doubled)
+
+
 @pytest.mark.parametrize(
     ("day", "expected"),
     [
