@@ -32,6 +32,7 @@ PYTHONPATH=src uv run python -m analysis.jepx export-weather-leads --until 2026-
 PYTHONPATH=src uv run python -m analysis.jepx backtest-areas --until 2026-12-05 && PYTHONPATH=src uv run python -m analysis.jepx forecast-areas --until 2026-12-05   # stage 6: the nine area prices and a P10-P90 band; about 5 minutes a series, `--series tokyo ...` runs some of them
 PYTHONPATH=src uv run python -m analysis.jepx battery --until 2026-12-05   # stage 7: what the stage 6 forecasts would earn with a battery; after `export` and `backtest-areas`
 OMP_NUM_THREADS=2 PYTHONPATH=src uv run --group models python -m analysis.jepx backtest-models --until 2026-12-05 && PYTHONPATH=src uv run python -m analysis.jepx compare-models --until 2026-12-05   # stage 8: compare models and average them; about 3 hours, `--models lasso ...` runs some of them; LightGBM needs libgomp1 from apt
+PYTHONPATH=src uv run python -m analysis.epf download && OMP_NUM_THREADS=2 PYTHONPATH=src uv run --group models python -m analysis.epf backtest && PYTHONPATH=src uv run python -m analysis.epf report   # stage 9: stage 8's models on five open European and US markets (docs/analysis/epf/); `--markets NP ...` runs some of them
 ```
 
 ## Git Workflow

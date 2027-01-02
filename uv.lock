@@ -3636,6 +3636,7 @@ dependencies = [
 
 [package.dev-dependencies]
 analysis = [
+    { name = "holidays" },
     { name = "matplotlib" },
     { name = "scikit-learn" },
 ]
@@ -3674,6 +3675,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 analysis = [
+    { name = "holidays", specifier = ">=0.111" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "scikit-learn", specifier = ">=1.9.1" },
 ]

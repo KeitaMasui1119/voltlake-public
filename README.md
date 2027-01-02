@@ -176,6 +176,7 @@ Most design documents are written in Japanese.
 | [`docs/design/`](docs/design/) | one design note per feature |
 | [`docs/pipelines/`](docs/pipelines/) | how each dataset runs on schedule |
 | [`docs/analysis/jepx/`](docs/analysis/jepx/README.md) | an analysis of JEPX spot prices |
+| [`docs/analysis/epf/`](docs/analysis/epf/README.md) | the same forecasting methods on five European and US markets |
 | [`docs/secrets.md`](docs/secrets.md) | every secret, where it lives and how to reissue it |
 | [`.github/workflows/CLAUDE.md`](.github/workflows/CLAUDE.md) | the scheduled runs and their history |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | branch, commit and pull request conventions |
@@ -229,6 +230,9 @@ asks for.
 - `docs/analysis/jepx/img/`: charts made from JEPX prices, Open-Meteo weather
   and HJKS outages, processed by this project. The stage 3 charts, drawn from the
   operators' area supply and demand, are not included.
+- `docs/analysis/epf/img/`: charts of forecast errors, computed from the open
+  benchmark of Lago et al. (2021) and its published forecasts. No prices are
+  included.
 - `docs/images/dashboard_intraday.png`: the dashboard's JEPX price page, made from
   JEPX prices, processed by this project.
 

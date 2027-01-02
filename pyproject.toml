@@ -30,6 +30,7 @@ dependencies = [
 [dependency-groups]
 # src/analysis/ only. No pipeline imports these.
 analysis = [
+    "holidays>=0.111",
     "matplotlib>=3.11.2",
     "scikit-learn>=1.9.1",
 ]
