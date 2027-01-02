@@ -22,7 +22,7 @@
 - **更新頻度**: 当月のファイルが日々伸びる。公表値は後から修正され、修正前の値は提供されない。修正データは翌月中に月次ファイルへ公表される
 - **重要度**: 低。全社で過去分を取り直せる(JMA のような「最新のみ」ではない)ので、急がず確実さを優先する
 - **稼働状況**: 8 社すべて `supply-demand-pipeline.yml` で毎日(05:40 JST 目安)。東北・北陸・中国・四国は 2026-12-18 に過去分を dev へ取り込み、同日に定期実行へ加えた
-- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`)。prd は未構築
+- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_basin`)。prd は未構築
 - **設計書**: `docs/design/area-supply-demand.md`
 
 ## 2. 処理フロー図
@@ -54,7 +54,7 @@ flowchart TB
 - **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver,gold}/area_supply_demand/`
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に `area_supply_demand_<area>` として記録する。area × 月ごとに `is_latest` を 1 つにする。取り込み済みの印は、取り込みログの `bronze_status`。書き込みは条件付き書き込みの再試行ループを通る
 - **実行の記録**: `metadata.pipeline_run_log` に `area_supply_demand_<area>` のステップが残り、`execution_id` で 1 回の実行をたどれる
-- **カタログ**: SQLite のカタログ DB は git 管理外のローカル状態。手元から流す前に `restore-catalog --force`、流した後は `backup-catalog` が自動で走る(カタログを使うコマンドの成功後)
+- **カタログ**: Basin Catalog(`dlh_basin`)。サービス側がカタログを持つので、実行の前後の復元や書き戻しは要らない。接続には `BASIN_*` の 3 つが要る(`docs/secrets.md`)
 
 ## 4. 起動と運用
 
@@ -67,8 +67,8 @@ flowchart TB
   ```
 - **取得する月**: 毎回「当月」と「前月」を取る(前月は、翌月中の修正を拾うため)。東北だけは月の終わりから数週間たって公表する(2026-12-18 の最新は 2026-10)ので、3 か月前から当月までを取る(`lookback_months`)。過去分は `--from-month YYYYMM --to-month YYYYMM` で取り戻す。Silver の範囲は `--from-date` / `--to-date`
 - **まだ公表されていない月**: サイトに無い月(404、中部は ZIP にも無い月)は、その run で見つかったどの月よりも新しければ「未公表」(`not_published`)とし、失敗にしない。見つかった月より古い月が無いとき(途中の抜け)と、どの月も見つからないとき(URL が変わった疑い)は、失敗にする
-- **排他 / 同時実行**: ワークフローは `dlh-dev-catalog` の `concurrency` グループに入る。手元から流すときは、それが効かない。取り込みログは条件付き書き込みになったので、JMA の窓を避ける必要は無くなった。カタログに書くので、JEPX(13:20 / 21:20 JST)・OCCTO(16:40 JST)の前後 30 分と、power_usage(10:10 JST)の実行中は避ける
-- **手動実行の前に**: cron の時刻どおりには始まらないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる。カタログを書くので、先に `restore-catalog --force` を実行する
+- **排他 / 同時実行**: カタログを書く全ワークフローと、`concurrency` の group `dlh-dev-catalog`(名前は切り替え前のカタログのまま)を共有する。手元のトークンは読み取り専用なので、手元からは書かない
+- **手動実行の前に**: cron の時刻どおりには始まらないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる
 - **シークレット / 期限**: 定期実行は `R2_PRD_*`(GitHub の `production` environment)。手元の `AWS_*` は読み取り専用で、本番には書けない(`docs/secrets.md`)
 - **確認方法**: Silver の行数が、月の日数 × 48 になる。同じ月をもう一度取り込むと、Raw はスキップされ、Bronze への追記は 0 行になる
 
@@ -97,7 +97,6 @@ flowchart TB
 - **復旧手順**(手元のトークンは読み取り専用なので、本番で行うには、書き込めるトークンか、月を指定できるワークフローが別に要る):
   1. 月を取り直すとき: `scrape-area-supply-demand --area <area> --from-month <YYYYMM> --to-month <YYYYMM>`、続けて Bronze と Silver
   2. Silver だけを作り直すとき: `ingest-area-supply-demand-bronze-to-silver --area <area> --from-date <from> --to-date <to>`
-  3. 手動で書き込む前: `restore-catalog --force`
 
 ## 7. 既知のリスクと未決事項
 

@@ -29,8 +29,8 @@
 - **到達 layer**: gold まで
 - **更新頻度**: 日別ファイルは、前日分が翌日までに出そろう。中部だけは前日分を昼ごろにも更新する(2026-12-05 の観測では、前日分の更新時刻が北陸 08:00、中部 11:35、沖縄 00:13)
 - **重要度**: 低〜中。公開済みの日別ファイルは各社のサイトに残るので、取り逃しても取り直せる。ただし関西のように古い日から消える会社があり、止めたまま長く放置すると取り直せない日が出る
-- **稼働状況**: 稼働中(dev)。北海道・東京・北陸・中部・中国・関西の 6 社は、毎日 GitHub Actions の `schedule` で動く。沖縄は定期実行に入れておらず、必要なときに手元から流す
-- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_dev`)。prd は未構築
+- **稼働状況**: 稼働中(dev)。北海道・東京・北陸・中部・中国・関西の 6 社は、毎日 GitHub Actions の `schedule` で動く。沖縄は定期実行に入れていない。Actions のランナーは 403 で断られ、手元のトークンは読み取り専用なので、今の構成では新しい日を取り込めない(§7)
+- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_basin`)。prd は未構築
 - **設計書**: `docs/design/power-usage-areas.md`、`docs/design/power-usage-chugoku-kansai.md`、`docs/design/power-usage-scheduled-pipeline.md`、`docs/design/power-usage-silver-read.md`、`docs/design/power-usage-bronze-range-commit.md`、`docs/design/power-demand-orchestrators.md`
 
 ## 2. 処理フロー図
@@ -119,7 +119,7 @@ ZIP に目的の日が無ければ失敗する。
 - **スキーマの正本**: `configuration/iceberg/schema/{bronze,silver}/power_usage_<area>/`。会社ごとのフォルダに置くが、中身が全社で同じことをテストで守っている。gold は `configuration/iceberg/schema/gold/power_usage/`
 - **取り込みログ**: `metadata/raw_ingestion_log.parquet` に、取得したファイルと bronze への取り込み状況を記録する。書き込みは条件付き書き込みの再試行ループを通る
 - **実行の記録**: `metadata.pipeline_run_log` に、`power_usage_<area>` という名前で orchestrator の各ステップ(= hop)の結果が残り、`execution_id` で 1 回の実行をたどれる
-- **カタログ**: SQLite のカタログ DB は git 管理外のローカル状態。Actions は実行の最初に `restore-catalog` で復元し、最後に `backup-catalog` で書き戻す
+- **カタログ**: Basin Catalog(`dlh_basin`)。サービス側がカタログを持つので、実行の前後の復元や書き戻しは要らない。接続には `BASIN_*` の 3 つが要る(`docs/secrets.md`)
 
 ## 4. 起動と運用
 
@@ -128,12 +128,12 @@ ZIP に目的の日が無ければ失敗する。
 - **スケジュール**: 01:10 UTC(10:10 JST)。`schedule` は大きくずれ、2026-12-18〜12-27 の定期実行は 15:04〜16:35 JST に始まった。7 日分を重ねて取るので、ずれても取りこぼさない
 - **対象日**: 既定は D-7〜D-1(JST)。取得済みで内容が変わらない日は、source to raw でスキップされる
 - **所要時間**: 6 社で 9〜30 分(2026-12-19〜12-27 の定期実行)。ジョブの制限は 60 分
-- **排他 / 同時実行**: `concurrency` の group `dlh-dev-catalog` を、カタログを復元して書き戻す全ワークフローで共有している。JEPX(13:20 / 21:20 JST)と OCCTO(16:40 JST)から時刻を離してある
-- **手動実行の前に**: 09:40 JST からこの実行が終わるまでは、カタログを書くコマンドを手で実行しない。10:10 は cron の時刻にすぎないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる。カタログを書くなら、先に `restore-catalog --force` を実行する
+- **排他 / 同時実行**: `concurrency` の group `dlh-dev-catalog` を、カタログを書く全ワークフローで共有している。JEPX(13:20 / 21:20 JST)と OCCTO(16:40 JST)から時刻を離してある
+- **手動実行の前に**: 09:40 JST からこの実行が終わるまでは、カタログを書くコマンドを手で実行しない。10:10 は cron の時刻にすぎないので、`gh run list --status in_progress` と `--status queued` で動いている run が無いことを確かめる
 - **シークレット / 期限**: `R2_PRD_*`(GitHub の `production` environment。期限はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON`、`docs/secrets.md`)。ワークフロー末尾のステップが、期限の 2 週間前から run を失敗させて知らせる
 - **確認方法**: `gh run list --workflow power-usage-pipeline.yml` で直近の run を見る。会社ごとの結果は、実行ログの `::group::<area>` ごとに分かれる
 
-ワークフローのステップ: R2 secrets の確認 → 対象日と会社の決定(入力は検証してからコマンドに渡す)→ `restore-catalog` → 会社ごとに `run-power-usage-orchestrator` → `backup-catalog`(失敗しても実行する)→ トークン期限の確認。
+ワークフローのステップ: R2 と Basin の secrets の確認 → 対象日と会社の決定(入力は検証してからコマンドに渡す)→ 会社ごとに `run-power-usage-orchestrator` → `run-gold-orchestrator --dataset power_usage`(前の段が失敗しても実行する)→ トークン期限の確認。
 
 ## 5. テストと品質チェック
 
@@ -183,17 +183,16 @@ ZIP に目的の日が無ければ失敗する。
 - **復旧手順**:
   1. 範囲を取り直すとき: `power-usage-pipeline.yml` を `workflow_dispatch` で起動し、`from_date`、`to_date`、`areas` を指定する。silver だけをもっと古い日から作り直すときは `silver_from_date` も指定する(1 社だけを指定した run で使える)。手元のトークンは読み取り専用なので、本番は Actions から流す
   2. bronze to silver だけをやり直すとき: `ingest-power-usage-<area>-bronze-to-silver --from-date <from> --to-date <to>`(`--to-date` だけの指定は使用エラー)。orchestrator で silver の範囲を変えるときは `--silver-from-date` / `--silver-to-date`、全期間は `--silver-all-dates`
-  3. 手動で書き込む前: `restore-catalog --force`。bronze to silver は、カタログの現在のスナップショットから bronze を読むので、古いカタログのまま流すと古い bronze を読む
 
 ## 7. 既知のリスクと未決事項
 
-- **沖縄**: `www.okiden.co.jp` は、2026-12-05 に GitHub Actions のランナーに 403 を返した。同じスクレイパーは自宅の PC から取得できた。原因は未確認で、拒否を回避する方法は取らない。そのため定期実行の既定に入れていない
+- **沖縄**: `www.okiden.co.jp` は、2026-12-05 に GitHub Actions のランナーに 403 を返した。同じスクレイパーは自宅の PC から取得できた。原因は未確認で、拒否を回避する方法は取らない。そのため定期実行の既定に入れていない。2026-12-28 から手元のトークンは読み取り専用なので、手元からも本番には書けない
 - **東京の月別 ZIP**: `www.tepco.co.jp` は、2026-12-31 に GitHub Actions のランナーへ、月別 ZIP に 2 回とも 403 を返した(未明に `202304_power_usage.zip`、夕方に 2024-03-31 の 1 日分だけを頼んで `202403_power_usage.zip`)。日別ファイルは同じ未明に 986 日分を取れていて、ZIP も自宅の PC からは同じスクレイパーで取得できた。原因は未確認。Actions からの取得は、これ以上試さない。沖縄と同じく、拒否を回避する方法は取らない。毎日の実行は日別ファイルだけで足りる
 - **前日の予想が分からない日がある**: 会社によっては、ZIP や後から取ったファイルの「翌日の予想」の欄が、翌日になってから当日の予想で上書きされている。前日の時点の予想は残っていないので、`gold.power_usage_daily` の `day_ahead_*` の 3 列は、欄の更新日が報告の対象日と同じ日のときだけ載せ、ほかは null にする(2026-12-31 に直した。それまでは上書き後の値を前日の予想として載せていた)。null になるのは、北海道の全部、北陸の 2,189 日のうち 1,115 日、東京の 2 日(2024-05-28、2025-03-15)。silver には、上書き後の値と更新日がそのまま入っている
 - **利用条件**: 北海道・東京・北陸・中部・沖縄・中国・関西とも、私的使用を超える複製・二次利用を認めていない(関西は許諾制、2026-12-17 確認)。個人の分析に留め、実ファイルはリポジトリにコミットせず、再配布しない。テストのファイルは、形式だけを写して数値を作り替えた合成データ(`tests/fixtures/power_usage_hokuriku/`)
 - **九州は対象外**: 利用規約がプログラムによる取得を禁止している(2026-12-05 の調査)
 - **東北・四国は対象外**: 東北は 1 時間の需要実績だけのファイルで、日別のスナップショットではない。四国は当日分の 1 ファイルしかなく、直近 7 日を取り直す今の方式に合わない(`docs/design/power-usage-areas.md`)
-- **取り込みログは会社をまたいで共有**: 条件付き書き込みで競合は防いでいるが、カタログ DB は WSL と CI の両方が書くため、手動実行を避ける時間帯の運用に頼っている
+- **取り込みログは会社をまたいで共有**: 条件付き書き込みで競合を防いでいる。カタログ(Basin)への同時の書き込みは、負けた側が再試行する。再試行には上限があるので、ワークフローは `dlh-dev-catalog` の group で 1 つずつ動かす
 - **Iceberg の保守**: 区間置換で古い snapshot のデータファイルが残るので、毎週日曜の `iceberg-maintenance.yml` が、期限を過ぎた snapshot(bronze は 30 日、silver は 7 日)と、使われなくなったデータファイルを消す(`docs/design/iceberg-maintenance.md`)
 - **prd は未構築**: prd に上げるときは raw のスナップショットを R2 の Bucket Lock で守る予定 → #161
 

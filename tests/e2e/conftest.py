@@ -55,7 +55,10 @@ def catalog_name() -> str:
 
 @pytest.fixture
 def isolated_s3(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bucket_name: str
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    bucket_name: str,
+    catalog_name: str,
 ) -> Iterator[str]:
     """A moto S3 server holding the dev bucket, with the env pointed at it.
 
@@ -72,6 +75,9 @@ def isolated_s3(
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
         monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
         monkeypatch.setenv("AWS_REGION", "us-east-1")
+        # An entrypoint given no catalog must take the redirected SQLite one,
+        # not the default, which is the Basin service.
+        monkeypatch.setenv("VOLTLAKE_CATALOG", catalog_name)
         monkeypatch.setattr(catalog_module, "ICEBERG_CATALOG_DIR", tmp_path / "catalog")
 
         # moto keeps its backend state per process, not per server instance,

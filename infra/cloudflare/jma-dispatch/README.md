@@ -188,13 +188,14 @@ posted and otherwise works as before.
 | OCCTO unit generation | `raw/occto/unit_generation/manifests/target_date=<D>/latest.json` | no manifest for D-1 or D-2 |
 | OCCTO area demand (the last step of the supply-demand pipeline) | `raw/occto/area_demand_actuals/target_range=<from>_<to>/` | no range ending D-1 or D-2 |
 | HJKS outages | `raw/hjks/manifests/outages/latest.json` upload time | older than 72 h |
-| Catalog | `metadata/catalog_backup/dlh_dev/latest.db` upload time | older than 30 h |
 
 D is the JST date the check runs on. The daily datasets are late only after
 about two days without a successful fetch: GitHub starts their `schedule` hours
 late or drops a day, and every run re-fetches D-7..D-1, so one missed day loses
-nothing. The catalog row stands in for every bronze/silver/gold step, the JMA
-bronze/silver pipeline included. Not checked: the JMA XML feed, the yearly and
+nothing. Not checked: the JMA bronze/silver pipeline, which has no raw
+data of its own (until the Basin cutover the age of the catalog backup stood in
+for it; a run that never started loses nothing, because raw stays pending until
+the next one, and a run that failed sends its own notice), the JMA XML feed, the yearly and
 monthly supply-demand files (saved only when they change, so their age says
 nothing; the OCCTO row proves their workflow ran) and the HJKS unit list.
 

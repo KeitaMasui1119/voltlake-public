@@ -142,13 +142,13 @@ Each kind of state has exactly one owner. A layer reads the layer upstream of it
 | Silver tables | Silver transforms | Iceberg, `silver.*` | Window replace: the target window is deleted and re-written in one commit |
 | Gold tables | Gold aggregation (JEPX), `run-gold-orchestrator` (the dbt marts) | Iceberg, `gold.*` | JEPX: window replace, as Silver. The dbt marts: the whole table is replaced in one commit |
 | Run log (`metadata.pipeline_run_log`) | Orchestrators, through `record_pipeline_run()` | Iceberg, append only | Append only |
-| Iceberg catalog DB | The machine that runs a writing command | A local SQLite file (not in git), backed up to `metadata/catalog_backup/<catalog>/` | Yes. CI restores it before a run and backs it up after, so a manual run must `restore-catalog --force` first |
+| Iceberg catalog | Basin Catalog, a service (`dlh_basin`) | Beside the data, under `__r2_data_catalog/` | Yes, one catalog for every writer. A losing commit is retried (`common/iceberg/commit_retry.py`) |
 
 Rules that follow from this:
 
 - **Raw is the only source of truth.** Bronze and Silver (and Gold) are derived and can be dropped and rebuilt (`replay_strategy.md`).
-- **The catalog DB is state, not source.** Table data and metadata live in object storage; the SQLite file only points at them. A catalog that is behind storage must be restored (`restore-catalog`) or repaired (`verify-catalog --repair`) before anything writes through it.
-- **A layer is responsible for its own idempotence.** Raw skips an unchanged file by hash, bronze skips what the ingestion log lists as processed (or what it already holds), silver and gold replace their window. Re-running any step with the same input leaves the same result.
+- **Never delete a file under `__r2_data_catalog/` by hand.** The service tracks those files, and removing one directly corrupts the catalog; go through `expire-snapshots` or the catalog. The SQLite catalogs (`dlh_sandbox`, and `dlh_dev` until the rollback period ends) are local state that points at files in storage.
+- **A layer is responsible for its own idempotence.** Raw skips an unchanged file by hash, bronze skips what the ingestion log lists as processed (or what it already holds), silver and the JEPX gold tables replace their window, and the dbt marts replace the whole table. Re-running any step with the same input leaves the same result.
 - **One step, one writer.** Two writers to the same table or the same log must go through the same conflict-safe path (the conditional write for the log, the catalog backup/restore protocol for the DB).
 
 ## Layer Entry / Exit Criteria
@@ -160,8 +160,8 @@ A layer may start only when its entry criteria hold, and it is done only when it
 | Raw | The source is reachable and answers with the expected content | The body is not an HTML error page (`reject_html_body()`). The snapshot, its `metadata.json` and the ingestion log entry are written, and the manifest last. An unchanged file (same sha256) is skipped, not re-saved |
 | Bronze | The ingestion log lists a snapshot that is not processed yet (or, for sources that reuse a key, the target date is not in bronze yet). The schema CSV is provisioned | Every column of the schema CSV is written (all strings) and the five audit fields (`source_data`, `status`, `ingestion_time`, `ingestion_date`, `execution_id`) are set. Rows are appended (only new or changed rows where the source is revised later). The snapshot is marked processed. A parse error fails the step; only "nothing unprocessed" is `SKIPPED` |
 | Silver | Bronze holds rows for the target window | One row per business key (`ensure_unique_keys()` rejects duplicates). Rows that fail validation are not written and are counted in the log. The window is replaced in one commit, with the audit fields stamped (`status = loaded`) |
-| Gold | The silver tables it joins are current for the window | The frames are key-checked before any table is written. The window is replaced. `check-jepx-gold` verifies the result and fails the run when it does not hold |
-| Run | A run has one `execution_id` | Every step's result is in `metadata.pipeline_run_log`, including failed ones. A failed step makes the command exit with 1. The catalog is backed up after a successful command that took `--catalog` |
+| Gold | The silver tables it joins are current for the window | JEPX: the frames are key-checked before any table is written, the window is replaced, and `check-jepx-gold` verifies the result and fails the run when it does not hold. The dbt marts: the data tests run first, and the whole table is replaced only if all of them passed |
+| Run | A run has one `execution_id` | Every step's result is in `metadata.pipeline_run_log`, including failed ones. A failed step makes the command exit with 1. A SQLite catalog is backed up after a command that took it as `--catalog`; Basin needs no backup |
 
 The Gold row above is JEPX's. A dbt mart is built and tested before it is written: the table is replaced only if every data test passed, the columns match the schema CSV, the keys are unique, and the row count has not fallen below nine tenths of the published table (`docs/design/gold-dbt.md`).
 

@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
-  CATALOG_LATEST_KEY,
   POWER_USAGE_AREAS,
   addDays,
   checkFreshness,
@@ -42,7 +41,6 @@ function healthyObjects() {
   const objects = {
     "raw/jepx/spot_price/manifests/year=2026/latest.json": hoursAgo(5),
     "raw/hjks/manifests/outages/latest.json": hoursAgo(19),
-    [CATALOG_LATEST_KEY]: hoursAgo(2),
     "raw/occto/area_demand_actuals/target_range=2026-12-12_2026-12-18/ingested_at=20261218T210000Z/a.csv":
       hoursAgo(12),
     "raw/occto/unit_generation/manifests/target_date=2026-12-18/latest.json":
@@ -120,7 +118,6 @@ test("OCCTO area demand passes on yesterday's range and fails without it", async
 test("maxAge datasets fail past their limit or when missing", async () => {
   const objects = healthyObjects();
   objects["raw/jepx/spot_price/manifests/year=2026/latest.json"] = hoursAgo(31);
-  objects[CATALOG_LATEST_KEY] = hoursAgo(29);
   objects["raw/jma/forecast/manifests/office=130000/latest.json"] = hoursAgo(13);
   delete objects["raw/hjks/manifests/outages/latest.json"];
 
@@ -191,11 +188,20 @@ test("without the R2 binding the check throws", async () => {
   await assert.rejects(checkFreshness({}, { now: () => NOW }), /RAW_BUCKET/);
 });
 
+test("the backup of the retired SQLite catalog is not watched", () => {
+  // Nothing has written it since the Basin cutover, so watching its age would
+  // post a false alert every day.
+  const keys = freshnessChecks().flatMap((check) =>
+    check.keys ? check.keys("2026-12-19") : [],
+  );
+  assert.deepEqual(keys.filter((key) => key.startsWith("metadata/catalog_backup/")), []);
+});
+
 test("a late dataset is posted even without a webhook URL set, it is only logged", async () => {
   const objects = healthyObjects();
-  delete objects[CATALOG_LATEST_KEY];
+  delete objects["raw/hjks/manifests/outages/latest.json"];
   const results = await runFreshnessCheck({ RAW_BUCKET: fakeBucket(objects) }, { now: () => NOW });
-  assert.deepEqual(lateNames(results), ["カタログ (latest.db)"]);
+  assert.deepEqual(lateNames(results), ["HJKS 停止情報"]);
 });
 
 test("the power usage areas are the workflow's default areas", () => {

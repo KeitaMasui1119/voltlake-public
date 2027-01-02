@@ -127,7 +127,7 @@ silver failure is recovered.
 | Cloudflare Worker (`infra/cloudflare/jma-dispatch/`) | its cron | every ten minutes for the hour after each issuance | saves the forecast JSON to raw; dispatches `jma-forecast.yml` only if that fell short |
 | `jma-forecast.yml` | the Worker, plus a sparse `schedule` as backup | :10 and :40 of 05 / 11 / 17 for the backup | `scrape-jma-forecast` (JSON, raw only) |
 | `jma-xml.yml` | `schedule` | 05:20 / 11:20 / 17:20 and 18:30 | `scrape-jma-xml` (XML feed, raw only) |
-| `jma-pipeline.yml` | `schedule`, or by hand | 19:20 | `restore-catalog`, `run-jma-orchestrator --from-raw`, `backup-catalog` |
+| `jma-pipeline.yml` | `schedule`, or by hand | 19:20 | `run-jma-orchestrator --from-raw` |
 
 GitHub starts `schedule` runs late or drops them, so these times are nominal.
 The operating detail is in `docs/pipelines/jma.md`.
@@ -136,7 +136,7 @@ Without `--from-raw` the command runs all three layers by hand. Two things
 to know when doing so:
 
 - **It writes the catalog.** Check that no catalog-writing workflow is running
-  and run `restore-catalog --force` first. The ingestion log itself is safe to
+  first. The ingestion log itself is safe to
   write concurrently (issue #210).
 - **Catching up is free.** Snapshots stay pending in raw until bronze loads
   them, so a dropped or late `jma-pipeline.yml` run loses nothing: the next one

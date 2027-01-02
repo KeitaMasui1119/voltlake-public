@@ -5,12 +5,13 @@
 #   s3.endpoint  -> $AWS_ENDPOINT_URL (R2 today; required)
 #   s3.region    -> $AWS_REGION (default us-east-1, which R2 treats as auto)
 #
-# Two catalogs, one per environment (docs/design/dev-prd-environment-separation.md).
+# One catalog per environment (docs/design/dev-prd-environment-separation.md).
 # The catalog is the only switch (VOLTLAKE_CATALOG): the bucket, table locations
 # and catalog backups are all derived from its warehouse, so the two cannot
-# disagree. `dlh_dev` is named for history -- it is the production catalog
-# (the bucket is `jp-power-grid-dev`, kept because Iceberg metadata holds
-# absolute s3:// paths and cannot be renamed); `dlh_sandbox` is the dev one.
+# disagree. Production is `dlh_basin`, on the bucket `jp-power-grid-dev` (named
+# for history); `dlh_sandbox` is the dev one. `dlh_dev` is the SQLite catalog
+# production used until the Basin cutover: nothing writes it any more, and it
+# stays only as the rollback copy (docs/design/basin-catalog-migration.md).
 catalog:
   dlh_dev:
     type: sql
@@ -32,12 +33,11 @@ catalog:
     warehouse_env: BASIN_POC_WAREHOUSE
     token_env: BASIN_POC_TOKEN
     s3.path-style-access: "true"
-  # Basin Catalog (Iceberg REST) on the production bucket itself, the target of
-  # the migration (docs/design/basin-catalog-migration.md). Not the default yet:
-  # nothing uses it until the cutover sets VOLTLAKE_CATALOG / the default to it.
+  # Basin Catalog (Iceberg REST) on the production bucket itself, the
+  # production catalog and the default (docs/design/basin-catalog-migration.md).
   # Its tables live under __r2_data_catalog/ in jp-power-grid-dev, beside dlh_dev's,
-  # and the S3 side uses the same AWS_* token. The name stays dlh_basin after
-  # the cutover (no rename back to dlh_dev).
+  # and the S3 side uses the same AWS_* token. The name stays dlh_basin
+  # (no rename back to dlh_dev).
   dlh_basin:
     type: rest
     bucket: jp-power-grid-dev

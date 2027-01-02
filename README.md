@@ -49,8 +49,7 @@ flowchart TB
 
 - **Storage**: any S3-compatible store. Four `AWS_*` variables decide which one;
   dev is Cloudflare R2.
-- **Tables**: PyIceberg with a local SQLite catalog, backed up to the bucket
-  after every command that writes it.
+- **Tables**: PyIceberg on the Cloudflare Basin Catalog, an Iceberg REST catalog.
 - **Transforms**: Polars for bronze, DuckDB for silver and gold, with dbt on top
   for the gold tables other than JEPX's: a table is published only when its data
   tests passed.

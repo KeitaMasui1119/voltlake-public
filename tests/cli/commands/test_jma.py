@@ -191,7 +191,7 @@ def test_the_orchestrator_passes_its_options_to_the_pipeline(
     main_module.main()
 
     assert calls[0]["bucket_name"] == "jp-power-grid-dev"
-    assert calls[0]["catalog_name"] == "dlh_dev"
+    assert calls[0]["catalog_name"] == "dlh_basin"
     assert calls[0]["allow_duplicate_source"] is True
     assert calls[0]["silver_from_date"] == date(2026, 11, 1)
     assert calls[0]["silver_to_date"] == date(2026, 11, 2)

@@ -1,9 +1,8 @@
 """The gold dashboard: two pages, prices and the power system behind them.
 
-Run it with ``streamlit run src/dashboard/app.py``. It reads the gold tables
-straight off object storage, so the same AWS_* environment the pipelines use is
-all it needs -- no Iceberg catalog, because ``iceberg_scan`` resolves a table
-from its location.
+Run it with ``streamlit run src/dashboard/app.py``. It asks the
+catalog where each gold table is, then reads it off object storage, so it needs
+the same AWS_* and BASIN_* environment as the pipelines; read-only tokens do.
 
 Design: docs/design/dashboard-power-system.md.
 """

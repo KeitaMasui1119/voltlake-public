@@ -23,7 +23,7 @@
 ├── **configuration/**
 │   └── **iceberg/**
 │       ├── `.pyiceberg.yaml` — カタログ設定。マシンに依存しない項目だけ（`type` / `warehouse`）
-│       ├── **local_catalog/** — SQLite カタログの実体（`dlh_dev.db` など）。**Git 管理外**の
+│       ├── **local_catalog/** — SQLite カタログの実体（`dlh_sandbox.db`、切り替え前の `dlh_dev.db`）。**Git 管理外**の
 │       │   ローカル状態で、R2 に自動バックアップされる
 │       └── **schema/** — **全テーブルスキーマの正本**（CSV）
 │           ├── **bronze/** — 29 ファイル
@@ -43,7 +43,7 @@
 ├── **infra/cloudflare/jma-dispatch/** — 気象庁の予報の保存と、ワークフローを起動する Worker
 ├── **src/** — `main.py`（唯一の CLI エントリポイント、40 行未満）
 │   ├── **cli/** — argparse の配線。`registry.py`（振り分け）、`catalog_backup_hook.py`
-│   │   │   （成功した `--catalog` コマンドの後にカタログをバックアップ）、共通ヘルパー
+│   │   │   （SQLite のカタログを `--catalog` に取ったコマンドの後にバックアップ。Basin では何もしない）、共通ヘルパー
 │   │   └── **commands/** — データセットごとのコマンド定義（`jepx` / `occto` / `power_usage` /
 │   │       `supply_demand` / `area_supply_demand` / `occto_area_demand` / `hjks` / `jma`）と
 │   │       管理系（`storage` / `silver_admin` / `metadata_admin` / `catalog_admin`）
