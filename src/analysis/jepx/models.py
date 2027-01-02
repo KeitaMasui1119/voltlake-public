@@ -197,7 +197,7 @@ class Lasso(_Grid):
     def settings(self) -> list[Setting]:
         return _combinations(window=self.windows, penalty=self.penalties)
 
-    def _paths(self, train: Rows, penalties: Sequence[float]) -> list[Predictor]:
+    def paths(self, train: Rows, penalties: Sequence[float]) -> list[Predictor]:
         """A forecaster per penalty, strongest first."""
         scale = day_inputs(train)
         inputs, change = scale(train), train.change
@@ -232,13 +232,13 @@ class Lasso(_Grid):
     def fit(self, train: Rows, setting: Setting) -> Predictor:
         # The path down to the chosen penalty, as practise() walks it.
         path = [p for p in _strongest_first(self.penalties) if p >= setting["penalty"]]
-        return self._paths(self._recent(train, setting["window"]), path)[-1]
+        return self.paths(self._recent(train, setting["window"]), path)[-1]
 
     def practise(self, train: Rows, practice: Rows) -> list[tuple[Setting, float]]:
         penalties = _strongest_first(self.penalties)
         scores = []
         for window in self.windows:
-            predictors = self._paths(self._recent(train, window), penalties)
+            predictors = self.paths(self._recent(train, window), penalties)
             for penalty, predict in zip(penalties, predictors, strict=True):
                 setting = {"window": window, "penalty": penalty}
                 error = mean_absolute_error(predict(practice), practice)

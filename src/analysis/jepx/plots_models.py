@@ -40,6 +40,19 @@ LABELS = {
     "recent": "最近の成績で重み",
     "fitted": "学習した重み",
 }
+WINDOW_LABELS = {
+    **LABELS,
+    "lasso": "LASSO（年に1回学習）",
+    "lasso_3y_once": "LASSO（年1回、罰則変更）",
+    "lasso_56": "LASSO（毎日、直近56日）",
+    "lasso_84": "LASSO（毎日、直近84日）",
+    "lasso_3y": "LASSO（毎日、直近3年）",
+    "lasso_all": "LASSO（毎日、全期間）",
+    "window_mean": "毎日学習の4つの平均",
+    "fitted": "学習した重み（5つ）",
+    "fitted_daily": "5つ＋全期間",
+    "fitted_short": "5つ＋56日＋84日",
+}
 MEAN, CURRENT = "mean", "scaled_weather"
 GRAY = "#a8a8a8"
 # Blue where a model is closer than the one in use, orange where it is further.
@@ -225,4 +238,48 @@ def plot_every_average(
         axes.set_xticks(range(1, whole + 1))
         axes.set_xlabel("混ぜたモデルの数")
         axes.grid(axis="y")
+    _save(figure, path)
+
+
+def plot_short_windows(errors: pl.DataFrame, period: str, path: Path) -> None:
+    """Every method's day-ahead error, with the judged pair in colour."""
+    figure = _figure(
+        "短い期間で学習した LASSO を足した場合の、1日先の誤差",
+        f"30分コマの平均絶対誤差（円/kWh、小さいほど良い）。{period}",
+        NOTE,
+    )
+    years = sorted(errors["fy"].unique())
+    usual = pl.col("mae").mean().over("fy")
+    order = (
+        errors.with_columns((pl.col("mae") / usual).alias("relative"))
+        .group_by("method")
+        .agg(pl.col("relative").mean())
+        .sort("relative", "method", descending=True)["method"]
+        .to_list()
+    )
+    emphasis = {"fitted_short": BLUE, "fitted": ORANGE}
+    for year, axes in _two_years(figure, years, 0.24):
+        part = errors.filter(pl.col("fy") == year)
+        sizes = dict(part.select("method", "mae").iter_rows())
+        for position, name in enumerate(order):
+            axes.scatter(
+                sizes[name], position, s=70, color=emphasis.get(name, GRAY), zorder=3
+            )
+            axes.annotate(
+                f"{sizes[name]:.3f}",
+                (sizes[name], position),
+                xytext=(9, 0),
+                textcoords="offset points",
+                va="center",
+                fontsize=10,
+                color=INK if name in emphasis else SUB,
+            )
+        axes.set_yticks(range(len(order)), [WINDOW_LABELS[name] for name in order])
+        low, high = min(sizes.values()), max(sizes.values())
+        margin = max(high - low, 0.05)
+        axes.set_xlim(low - 0.15 * margin, high + 0.35 * margin)
+        axes.grid(axis="x")
+        axes.tick_params(axis="y", length=0)
+        if year != years[0]:
+            axes.set_yticklabels([])
     _save(figure, path)
