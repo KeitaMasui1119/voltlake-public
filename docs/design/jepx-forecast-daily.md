@@ -168,10 +168,14 @@ Status: approved(2026-12-30 に Keita が方針を承認。2027-01-03 に段階 
 
 | # | 重要度 | 箇所 | 指摘（要約） | 対応 |
 |---|---|---|---|---|
-| 1 | blocking | src/analysis/jepx/forecast_daily.py:116 | 1 日に 48 行あっても、同じコマが重複して別のコマが欠けていると `price_grid()` を通り、ずれたコマのまま予測を作って書く | 済（`price_grid()` が、毎日 1〜48 のコマが 1 つずつあることを確かめる。テストを先に足して、通ってしまうことを確認してから直した） |
+| 1 | blocking | src/analysis/jepx/forecast_daily.py:116 | 1 日に 48 行あっても、同じコマが重複して別のコマが欠けていると `price_grid()` を通り、ずれたコマのまま予測を作って書く | 済（`price_grid()` が、毎日 1〜48 のコマが 1 つずつあることを確かめる。テストを先に足して、通ってしまうことを確認してから直した。第3回で確認） |
 
 > If a day has 48 rows but one duplicated time code and another missing, the grid can reshape them into incorrect slots; the model may then produce a complete forecast that is written to gold.
 
 受け入れ条件 1 は一部だけ確認済みという判定。起点日は渡した価格の最後の日なので、それより後の価格は計算に渡らない。そのことのテスト（`test_the_last_day_with_a_price_is_the_origin`）を足した。
 
 未検証: 24 時間で値が確定すること、本番の 2 回の実行（どちらもマージのあと）
+
+### 第3回 (2027-01-03、第2回の修正だけ) — Codex: approved / Status: approved
+指摘なし。修正で第2回の 1 は解消、受け入れ条件 1 も確認済みという判定。直したあとの実際の価格(システムプライス 7,918 日と 9 エリア)は新しい確認を
+そのまま通り、起点日 2026-03-31 の 336 行は段階4b の評価と一致したまま。
