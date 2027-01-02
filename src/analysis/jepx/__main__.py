@@ -17,6 +17,7 @@ import polars as pl
 from analysis.jepx.battery_report import run_battery
 from analysis.jepx.drivers_report import DEFAULT_SPLIT, run_drivers
 from analysis.jepx.forecast_areas import (
+    RESERVED_FROM,
     SERIES,
     read_series,
     refuse_reserved_days,
@@ -37,6 +38,8 @@ from analysis.jepx.models_judgement import PLAN, run_judge_models
 from analysis.jepx.models_report import run_compare_models
 from analysis.jepx.outages_report import run_outages
 from analysis.jepx.report import run_report
+from analysis.jepx.short_windows import WINDOWS, run_window
+from analysis.jepx.short_windows_report import run_compare_windows
 from analysis.jepx.weather import (
     export_weather,
     read_weather,
@@ -165,6 +168,25 @@ def _parser() -> argparse.ArgumentParser:
         f"needs backtest-models --until {PLAN.reserved[1]} --score-reserved-days",
     )
     judged.add_argument("--forecasts", type=Path, default=DEFAULT_MODEL_FORECASTS)
+    windows = commands.add_parser(
+        "backtest-windows", help="stage 10: LASSO learned every day on recent days"
+    )
+    windows.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    windows.add_argument("--leads", type=Path, default=DEFAULT_LEADS)
+    windows.add_argument("--forecasts", type=Path, default=DEFAULT_MODEL_FORECASTS)
+    windows.add_argument(
+        "--windows", nargs="+", choices=tuple(WINDOWS), default=tuple(WINDOWS)
+    )
+    added = commands.add_parser(
+        "compare-windows",
+        help="stage 10: what they add to the average; after backtest-models",
+    )
+    added.add_argument("--forecasts", type=Path, default=DEFAULT_MODEL_FORECASTS)
+    added.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    for command in (windows, added):
+        command.add_argument(
+            "--until", type=date.fromisoformat, required=True, help="last delivery day"
+        )
     drivers = commands.add_parser("drivers", help="stage 3: what moves the price")
     drivers.add_argument("--data", type=Path, default=DEFAULT_DATA)
     drivers.add_argument("--supply", type=Path, default=DEFAULT_SUPPLY)
@@ -230,6 +252,22 @@ def _models(args: argparse.Namespace) -> None:
         print(f"wrote {frame.height} rows to {path}", flush=True)
 
 
+def _windows(args: argparse.Namespace) -> None:
+    if args.until >= RESERVED_FROM:
+        raise ValueError(
+            f"{RESERVED_FROM} and later is kept for the check of April 2027, "
+            "which these forecasts are not part of"
+        )
+    if args.command == "compare-windows":
+        print(run_compare_windows(args.forecasts, args.until, args.out))
+        return
+    prices, leads = read_prices(args.data, args.until), read_weather(args.leads)
+    for name in args.windows:
+        frame, details = run_window(name, prices, leads)
+        path = write_run(frame, details, args.forecasts, name, args.until)
+        print(f"wrote {frame.height} rows to {path}", flush=True)
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     args = _parser().parse_args(argv)
     if args.command in ("export", "export-supply", "export-outages"):
@@ -267,6 +305,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     if args.command in ("backtest-models", "compare-models", "judge-models"):
         _models(args)
+        return
+    if args.command in ("backtest-windows", "compare-windows"):
+        _windows(args)
         return
     if args.command == "drivers":
         print(
