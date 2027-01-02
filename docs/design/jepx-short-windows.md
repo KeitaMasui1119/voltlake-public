@@ -114,6 +114,20 @@ Status: approved(ユーザー、2027-01-02。計画を承認)
 
 ## レビュー指摘
 
+### 第1回 (2027-01-02、コードだけ) — Codex: changes-requested / Status: changes-requested
+ゲート: `nox` の lint、format_check、typecheck、test 全成功 (2366 passed、網羅率 93.02%)
+
+評価する年度の結果を見る前の、コードだけのレビュー(542a5f9..b36ada2)。
+
+| # | 重要度 | 箇所 | 指摘（要約） | 対応 |
+|---|---|---|---|---|
+| 1 | blocking | src/analysis/jepx/short_windows_report.py:216 | 今の 5 つの「学習した重み」の確認が、新しい混ぜ方の重みを求めた後にある。確認に失敗しても、その前に新しい計算が動く | 先に確認し、通ってから新しい混ぜ方を計算する順に直した。失敗したときに何も混ぜないことのテストを足した |
+
+> The baseline check runs after `compare_windows()` has already fitted the new mixes' weights.
+
+未検証: 評価する年度の結果。未来の価格の漏れ、罰則の選び方、4 月の答え合わせのコードには、指摘なし。
+Claude の見解: 直したのは確認の順番だけで、予測の計算(`short_windows.py`)は変えていない。並行して走らせていた計算は、そのまま使う。
+
 ## 出典
 
 - 価格: 一般社団法人日本卸電力取引所(JEPX)のスポット市場の取引結果(https://www.jepx.jp/)。

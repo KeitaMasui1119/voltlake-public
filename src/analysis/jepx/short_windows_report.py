@@ -138,11 +138,17 @@ def _mixed(
     return np.concatenate(mixed), weights
 
 
-def compare_windows(folder: Path, until: date) -> Comparison:
-    runs, _ = read_runs(folder, until)
+def day_ahead_of(runs: Mapping[str, pl.DataFrame]) -> pl.DataFrame:
+    """Stage 8's own comparison of its models and averages, one day ahead."""
+    return compare_forecasts(runs).frame.filter(pl.col("h") == 1).sort(*KEYS)
+
+
+def compare_windows(
+    folder: Path, until: date, runs: Mapping[str, pl.DataFrame], seen: pl.DataFrame
+) -> Comparison:
+    """Add the windows, and the mixes that hold them, to what stage 8 compared."""
     windows, settings = _read_windows(folder, until)
     wide = _side_by_side({**{name: runs[name] for name in MEMBERS}, **windows})
-    seen = compare_forecasts(runs).frame.filter(pl.col("h") == 1).sort(*KEYS)
     years = sorted(seen["fy"].unique())
     judged = wide.filter(pl.col("fy").is_in(years))
 
@@ -213,11 +219,14 @@ def run_compare_windows(
     period: tuple[date, date] = JUDGED_PERIOD,
 ) -> str:
     """Find stage 8's errors again, then judge. Returns the tables as text."""
-    compared = compare_windows(folder, until)
-    frame = compared.frame
-    if not holds_every_slot(frame, period):
+    runs, _ = read_runs(folder, until)
+    known = day_ahead_of(runs)
+    if not holds_every_slot(known, period):
         raise ValueError(f"not every half-hour of {period[0]} to {period[1]} is there")
-    check_seen(frame, seen)
+    check_seen(known, seen)
+
+    compared = compare_windows(folder, until, runs, known)
+    frame = compared.frame
     verdict = judge(frame)
 
     errors = (

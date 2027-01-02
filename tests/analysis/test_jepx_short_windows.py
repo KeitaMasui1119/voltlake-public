@@ -11,13 +11,19 @@ import polars as pl
 import pytest
 from _jepx_synthetic import prices
 
-from analysis.jepx import models, plots, short_windows
+from analysis.jepx import models, plots, short_windows, short_windows_report
 from analysis.jepx.__main__ import main
 from analysis.jepx.forecast import PriceGrid, price_grid
 from analysis.jepx.load import system_prices
 from analysis.jepx.model_days import Rows, build_rows
 from analysis.jepx.models import MEMBERS, Lasso
-from analysis.jepx.models_backtest import BASELINE, PROPHET, RUNS, write_run
+from analysis.jepx.models_backtest import (
+    BASELINE,
+    PROPHET,
+    RUNS,
+    read_runs,
+    write_run,
+)
 from analysis.jepx.short_windows import PENALTIES as PENALTIES_USED
 from analysis.jepx.short_windows import (
     WINDOWS,
@@ -32,7 +38,9 @@ from analysis.jepx.short_windows_report import (
     JUDGED_PERIOD,
     SEEN_ERRORS,
     SHORT,
+    Comparison,
     compare_windows,
+    day_ahead_of,
     judge,
     run_compare_windows,
 )
@@ -241,6 +249,11 @@ def _save(folder: Path, sizes: Mapping[str, float]) -> None:
         write_run(frame, {}, folder, name, UNTIL)
 
 
+def _compare(folder: Path) -> Comparison:
+    runs, _ = read_runs(folder, UNTIL)
+    return compare_windows(folder, UNTIL, runs, day_ahead_of(runs))
+
+
 BEST = next(iter(MEMBERS))
 SEEN = {2024: 1.0, 2025: 1.0}
 
@@ -253,7 +266,7 @@ def test_the_errors_to_find_again_are_the_designs() -> None:
 def test_a_closer_short_window_lowers_the_error_in_both_years(tmp_path: Path) -> None:
     _save(tmp_path, {BEST: 1.0, "lasso_56": 0.4})
 
-    compared = compare_windows(tmp_path, UNTIL)
+    compared = _compare(tmp_path)
     verdict = judge(compared.frame)
 
     assert verdict.better and verdict.clear
@@ -275,7 +288,7 @@ def test_weights_come_from_the_year_before(tmp_path: Path) -> None:
     )
     late.write_parquet(path)
 
-    weights = compare_windows(tmp_path, UNTIL).weights
+    weights = _compare(tmp_path).weights
 
     used = weights.filter(
         pl.col("mix") == SHORT, pl.col("fy") == 2025, pl.col("model") == "lasso_56"
@@ -340,13 +353,19 @@ def test_the_report_has_the_verdict_the_tables_and_the_chart(
     assert [path.name for path in out.iterdir()] == ["23_short_windows.png"]
 
 
-def test_no_new_error_is_shown_when_the_known_one_is_not_found(
-    tmp_path: Path, out: Path
+def test_nothing_new_is_mixed_when_the_known_error_is_not_found(
+    tmp_path: Path, out: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _save(tmp_path, {BEST: 1.1, "lasso_56": 0.4})
 
+    mixed: list[object] = []
+    monkeypatch.setattr(
+        short_windows_report, "compare_windows", lambda *args: mixed.append(args)
+    )
+
     with pytest.raises(ValueError, match=r"fitted scores 1\.1000 in 2024, not 1\.0"):
         run_compare_windows(tmp_path, UNTIL, out, seen=SEEN, period=PERIOD)
+    assert mixed == []
     assert not out.exists()
 
 
@@ -364,7 +383,7 @@ def test_windows_that_cover_other_days_are_refused(tmp_path: Path) -> None:
     pl.read_parquet(path).filter(pl.col("slot") != 7).write_parquet(path)
 
     with pytest.raises(ValueError, match="lasso_84 covers other"):
-        compare_windows(tmp_path, UNTIL)
+        _compare(tmp_path)
 
 
 def test_a_window_not_run_says_how_to_run_it(tmp_path: Path) -> None:
@@ -372,7 +391,7 @@ def test_a_window_not_run_says_how_to_run_it(tmp_path: Path) -> None:
     (tmp_path / f"lasso_84_{UNTIL}.parquet").unlink()
 
     with pytest.raises(FileNotFoundError, match=r"lasso_84.*backtest-windows"):
-        compare_windows(tmp_path, UNTIL)
+        _compare(tmp_path)
 
 
 @pytest.mark.parametrize("command", ["backtest-windows", "compare-windows"])
