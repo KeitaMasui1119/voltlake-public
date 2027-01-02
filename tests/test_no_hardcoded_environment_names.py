@@ -1,7 +1,7 @@
 """Ratchet: the bucket and catalog names must not spread any further.
 
-`jp-power-grid-*` (the object-storage buckets) and `dlh_dev` / `dlh_sandbox` (the
-Iceberg catalogs) tie code to one environment.
+`jp-power-grid-*` (the object-storage buckets) and `dlh_basin` / `dlh_sandbox` /
+`dlh_dev` (the Iceberg catalogs) tie code to one environment.
 docs/design/dev-prd-environment-separation.md removed them from `src/`: the
 target is chosen by VOLTLAKE_CATALOG
 (`common.target_env`), and buckets and table locations are derived from the
@@ -30,7 +30,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOT = REPO_ROOT / "src"
-ENVIRONMENT_NAME = re.compile(r"jp-power-grid|dlh_dev|dlh_sandbox")
+ENVIRONMENT_NAME = re.compile(r"jp-power-grid|dlh_dev|dlh_sandbox|dlh_basin")
 
 # Path (relative to the repo root) -> occurrences allowed today. Only ever lower
 # these. Entries that are legitimate rather than debt are noted.
@@ -43,6 +43,8 @@ ALLOWED_OCCURRENCES: dict[str, int] = {
     "src/cli/commands/storage.py": 1,
     # A comment about the catalog DB file name.
     "src/common/repo_paths.py": 1,
+    # A docstring saying why the REST catalog on this bucket is never backed up.
+    "src/common/iceberg/catalog_backup.py": 1,
 }
 
 

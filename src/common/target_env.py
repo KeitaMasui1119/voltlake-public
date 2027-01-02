@@ -11,8 +11,9 @@ VOLTLAKE_CATALOG names production. See docs/design/dev-prd-environment-separatio
 The variable is read when a function is called, not when the module is
 imported, so a test can change it with `monkeypatch.setenv`.
 
-Stage 1 of that design: when the variable is unset, the target is the current
-production catalog, so nothing that runs today changes. Stage 2 removes
+Stage 1 of that design: when the variable is unset, the target is the production
+catalog. Since the cutover that is Basin, a REST catalog, so a command that opens
+it needs the BASIN_* variables (docs/design/basin-catalog-migration.md). Stage 2 removes
 STAGE1_DEFAULT_CATALOG and makes an unset variable an error.
 """
 
@@ -25,7 +26,7 @@ from pathlib import Path
 from common.iceberg.catalog import CATALOG_CONFIG_PATH, warehouse_bucket
 
 CATALOG_ENV_VAR = "VOLTLAKE_CATALOG"
-STAGE1_DEFAULT_CATALOG = "dlh_dev"
+STAGE1_DEFAULT_CATALOG = "dlh_basin"
 
 
 def target_catalog(environ: Mapping[str, str] | None = None) -> str:

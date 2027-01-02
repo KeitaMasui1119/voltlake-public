@@ -11,7 +11,7 @@
 - **更新頻度**: 日中に随時。15〜16 時台が最も多い。1 日に 5〜178 行が更新される(2026-12-12 の調査)
 - **重要度**: 中。CSV は全期間を含むので、取り逃しても次の取得で今の内容には追い付く。ただし公表元は行をその場で書き換えるため、**取得と取得の間に書き換えられた版は戻らない**
 - **稼働状況**: 稼働中(dev)。毎日、GitHub Actions の `schedule` で動く
-- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`)。prd は未構築
+- **環境**: dev のみ(Cloudflare R2 の `jp-power-grid-dev`、カタログ `dlh_basin`)。prd は未構築
 - **設計書**: `docs/design/hjks-outages.md`、`docs/design/gold-dbt.md`(gold)
 
 ## 2. 処理フロー図
@@ -100,7 +100,7 @@ gold の数え方で、決めごとになっている点(理由は `docs/design/
 - **trigger**: `hjks-pipeline.yml` の `schedule` だけ(Worker は使わない)。`workflow_dispatch` でも同じ処理を流せる(入力は無い)
 - **orchestrator**: `run-hjks-orchestrator --list outages` と `--list units`(source to raw から bronze to silver まで)
 - **スケジュール**: 14:40 UTC(23:40 JST)。更新が日中に集中するので、夜に 1 回取る。`schedule` は数時間遅れることがある
-- **排他 / 同時実行**: カタログを書く全ワークフローと、`concurrency` の group `dlh-dev-catalog` を共有する
+- **排他 / 同時実行**: カタログを書く全ワークフローと、`concurrency` の group `dlh-dev-catalog`(名前は切り替え前のカタログのまま)を共有する
 - **連続で取らない**: 約 25 秒後の 2 回目の取得が 403 になった。2 つの一覧の間は 1 分あけ、1 回の run では各 1 回だけ取る
 - **手動実行の前に**: `gh run list --status in_progress` と `--status queued` で、動いている run が無いことを確かめる。手元のトークンは読み取り専用なので、本番は Actions から流す
 - **シークレット / 期限**: `R2_PRD_*`(GitHub の `production` environment。期限はリポジトリ変数 `R2_PRD_TOKEN_EXPIRES_ON`、`docs/secrets.md`)。取得には認証が要らない

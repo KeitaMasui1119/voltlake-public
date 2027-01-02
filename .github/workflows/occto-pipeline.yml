@@ -7,9 +7,9 @@ name: OCCTO pipeline
 # existed the pipeline was run by hand and dev held a few scattered days.
 # Design: docs/design/occto-scheduled-pipeline.md.
 #
-# Runs against the dev bucket with the R2_PRD_* secrets, like the JEPX job. The
-# Iceberg catalog DB is local state, so the job restores it from the newest
-# backup first; the CLI backs it up again after the orchestrator writes to it.
+# Runs against the dev bucket with the R2_PRD_* secrets, like the JEPX job. It writes the
+# Basin Catalog (dlh_basin) with the BASIN_* secrets; the service keeps the
+# catalog, so there is no DB to restore first or back up afterwards.
 
 on:
   schedule:
@@ -18,8 +18,8 @@ on:
     # below. If the previous day is not out yet the run fails after taking the
     # six days before it to bronze (silver runs once, at the end, so it waits),
     # and the next day's run fetches that day and rebuilds silver. Do not run
-    # OCCTO commands by hand within 30 minutes of this time: the WSL and CI
-    # copies of the catalog would collide.
+    # OCCTO commands by hand within 30 minutes of this time: two writers
+    # of one table can lose a commit to each other.
     - cron: "40 7 * * *"
   workflow_dispatch:
     inputs:
@@ -36,16 +36,15 @@ permissions:
   contents: read
 
 concurrency:
-  # Shared with every workflow that restores and backs up the dlh_dev catalog
-  # DB (see jepx-pipeline.yml): two such runs at once would erase one's catalog
-  # updates.
+  # Shared with every workflow that writes the catalog (see jepx-pipeline.yml):
+  # one writer at a time.
   group: dlh-dev-catalog
   cancel-in-progress: false
 
 env:
   # Stated rather than left to the stage 1 default, so stage 2 (an unset
   # VOLTLAKE_CATALOG is an error) needs no change here.
-  VOLTLAKE_CATALOG: dlh_dev
+  VOLTLAKE_CATALOG: dlh_basin
 
 jobs:
   pipeline:
@@ -60,16 +59,22 @@ jobs:
     # can write to the dev bucket, and checkout and setup-uv (third-party
     # code) have no need to see it.
     steps:
-      - name: Require the R2 secrets
+      - name: Require the R2 and Basin secrets
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: |
           missing=()
           [ -n "$AWS_ENDPOINT_URL" ] || missing+=("R2_PRD_ENDPOINT_URL")
           [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("R2_PRD_ACCESS_KEY_ID")
           [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("R2_PRD_SECRET_ACCESS_KEY")
+          [ -n "$BASIN_URI" ] || missing+=("BASIN_URI")
+          [ -n "$BASIN_WAREHOUSE" ] || missing+=("BASIN_WAREHOUSE")
+          [ -n "$BASIN_TOKEN" ] || missing+=("BASIN_TOKEN")
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::Secrets not set in this job's GitHub Environment (docs/secrets.md): ${missing[*]}"
             exit 1
@@ -116,20 +121,16 @@ jobs:
           echo "Target dates: $from .. $to"
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-python-with-uv
-      - name: Restore the catalog DB
-        id: restore
-        env:
-          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-        run: uv run --locked python src/main.py restore-catalog
+        id: setup
       - name: Raw, bronze and silver
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
           FROM_DATE: ${{ steps.dates.outputs.from }}
           TO_DATE: ${{ steps.dates.outputs.to }}
         run: >-
@@ -139,27 +140,20 @@ jobs:
         # Also after a failure above: the tables are rebuilt whole from the
         # silver there is, and nothing is published if one of their tests fails
         # (docs/design/gold-dbt.md).
-        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
           AWS_REGION: auto
+          BASIN_URI: ${{ secrets.BASIN_URI }}
+          BASIN_WAREHOUSE: ${{ secrets.BASIN_WAREHOUSE }}
+          BASIN_TOKEN: ${{ secrets.BASIN_TOKEN }}
         run: |
           uv run --locked python src/main.py run-gold-orchestrator \
             --dataset occto_unit_generation --catalog "$VOLTLAKE_CATALOG"
-      - name: Back up the catalog DB
-        # Also after a failed step: the orchestrator may have written some
-        # days before it failed, and the backup must not fall behind storage.
-        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
-        env:
-          AWS_ENDPOINT_URL: ${{ secrets.R2_PRD_ENDPOINT_URL }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_PRD_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRD_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-        run: uv run --locked python src/main.py backup-catalog
       - name: Check the R2 token's expiry
-        # Last, after the pipeline and the catalog backup: from two weeks before
+        # Last, after the pipeline: from two weeks before
         # the R2_PRD_* token expires this fails the run, and GitHub's failure
         # email is the reminder. The date lives in the action (issue #169).
         if: ${{ !cancelled() }}

@@ -5,7 +5,6 @@
 ## 使い方
 
 ```bash
-uv run python src/main.py restore-catalog --force     # 先にカタログを最新にする
 uv run python src/main.py check-silver                # 登録済みの全データセット
 uv run python src/main.py check-silver --dataset power_usage --area tokyo
 ```

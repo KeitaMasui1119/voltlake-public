@@ -27,7 +27,7 @@ PYTHONPATH=src uv run python -m analysis.jepx outages --until 2026-12-05        
 ```
 
 `export` は元の行を `data/analysis/jepx/`(git 対象外)に保存する。手元のカタログが古いと古いデータを読むので、
-必要なら先に `restore-catalog --force`。`report` は予測の学習を含み、数分かかる。グラフの日本語は Meiryo
+`BASIN_*` が要る(`docs/secrets.md`)。`report` は予測の学習を含み、数分かかる。グラフの日本語は Meiryo
 (WSL から見える Windows のフォント)が無いと正しく出ない。
 
 段階8 の LightGBM は、OS の `libgomp.so.1` を使う(Ubuntu なら `sudo apt install libgomp1`)。`OMP_NUM_THREADS=2` を付けないと、ニューラルネットの
