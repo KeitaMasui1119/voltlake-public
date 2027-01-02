@@ -261,6 +261,35 @@ def test_nothing_of_the_unseen_days_is_judged_when_not_reproduced(
     assert judged == []
 
 
+@pytest.mark.parametrize("name", [DAILY, "lasso_3y_once", "lasso"])
+@pytest.mark.parametrize("day", [UNTIL, SHORT.reproduced[0]], ids=["unseen", "seen"])
+@pytest.mark.parametrize("empty", [None, float("nan")], ids=["null", "nan"])
+def test_an_empty_forecast_of_any_shown_method_stops_everything(
+    name: str,
+    day: date,
+    empty: float | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    save_runs(tmp_path, UNTIL, SIZES)
+    path = tmp_path / f"{name}_{UNTIL}.parquet"
+    blank = (pl.col("day") == day) & (pl.col("slot") == 7) & (pl.col("h") == 1)
+    pl.read_parquet(path).with_columns(
+        pl.when(blank)
+        .then(pl.lit(empty, dtype=pl.Float64))
+        .otherwise(pl.col("forecast"))
+        .alias("forecast")
+    ).write_parquet(path)
+    judged: list[object] = []
+    monkeypatch.setattr(
+        short_windows_judgement, "judge", lambda *args: judged.append(args)
+    )
+
+    with pytest.raises(ValueError, match=rf"{name} has no forecast for {day}"):
+        _judge(tmp_path, monkeypatch)
+    assert judged == []
+
+
 def test_a_window_not_run_says_how_to_run_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

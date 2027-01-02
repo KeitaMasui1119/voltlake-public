@@ -8,7 +8,7 @@ of these days was computed.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -97,13 +97,26 @@ def beside(frame: pl.DataFrame, windows: Mapping[str, pl.DataFrame]) -> pl.DataF
     return rows
 
 
+def _refuse_empty(priced: pl.DataFrame, names: Iterable[str]) -> None:
+    """A mean skips what is not there, so an error could look right without it."""
+    empty = {
+        name: priced.filter(_is_empty(name))["day"].unique().sort().to_list()
+        for name in names
+    }
+    found = [
+        f"{name} has no forecast for {_listed(days)}"
+        for name, days in empty.items()
+        if days
+    ]
+    if found:
+        raise ValueError("; ".join(found))
+
+
 def judge_daily(frame: pl.DataFrame, period: tuple[date, date]) -> DailyVerdict:
     """The rule fixed beforehand: clear of the current model, and closer than the
     fitted average. Days without a price are left out of all three."""
     priced, _ = without_unpriced_days(_whole_day_ahead(frame, period))
-    empty = priced.filter(_is_empty(DAILY))["day"].unique().sort().to_list()
-    if empty:
-        raise ValueError(f"{DAILY} has no forecast for {_listed(empty)}")
+    _refuse_empty(priced, (DAILY,))
     return DailyVerdict(
         over_current=gain_interval(priced, CANDIDATE, DAILY),
         over_fitted=gain_interval(priced, FITTED, DAILY),
@@ -124,6 +137,7 @@ def run_judge_windows(folder: Path, plan: CheckPlan = DAILY_PLAN) -> str:
     runs, _ = read_runs(folder, last)
     windows, penalties = read_windows(folder, last, (DAILY, ONCE))
     frame = beside(compare_forecasts(runs).frame, windows)
+    _refuse_empty(without_unpriced_days(frame)[0], SHOWN)
     check_reproduced(frame, plan)
 
     known = judge(frame, plan.reserved)

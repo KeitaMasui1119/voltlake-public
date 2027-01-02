@@ -91,3 +91,17 @@ PYTHONPATH=src uv run python -m analysis.jepx judge-windows
 - 段階8 の計算と価格が違う行があれば止める。2 つの計算の間に `export` をやり直して、別の価格で比べてしまうことを防ぐため。
 
 ## レビュー指摘
+
+### 第1回 (2027-01-03) — Codex: changes-requested / Status: changes-requested
+ゲート: `nox` の lint、format_check、typecheck、test、worker、audit 全成功 (2438 passed、網羅率 93.04%)
+
+| # | 重要度 | 箇所 | 指摘（要約） | 対応 |
+|---|---|---|---|---|
+| 1 | blocking | src/analysis/jepx/short_windows_judgement.py:83 | 空の予測を断るのは `lasso_3y` だけ。補足の `lasso_3y_once` が空でも、止まらずに結論を出す | 表に出す 5 つすべてについて、再現を確かめる前に、価格のある日の予測が空でないかを見るようにした。テストを足した |
+
+> The design requires stopping when a saved forecast is empty; for example, if `lasso_3y_once` has a null forecast on a reserved day, the command still
+> prints a verdict instead of stopping.
+
+未検証: 2027-04-01 以降の判定そのもの(まだできない)。2 つの条件の組み合わせ、再現を先に確かめる順番、日付の断り方、段階8 の結論を変えないことは、
+設計どおりと確認された。
+Claude の見解: 調べると、評価済みの期間に空の予測があった場合も見逃していた(平均は空を飛ばすので、再現の確認を通りうる)。同じ直しで止まる。
